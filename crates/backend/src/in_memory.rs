@@ -6,15 +6,17 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Mutex;
 
-use crate::models::{Account, ReviewVerdict, RunRecord, Session};
+use crate::models::{
+    Account, AccountId, ReviewVerdict, RunRecord, RunRecordId, Session, SessionId,
+};
 use crate::{Store, StoreError};
 
 #[derive(Default)]
 struct Inner {
-    sessions: HashMap<String, Session>,
+    sessions: HashMap<SessionId, Session>,
     verdicts: Vec<ReviewVerdict>,
-    accounts: HashMap<String, Account>,
-    run_records: HashMap<String, RunRecord>,
+    accounts: HashMap<AccountId, Account>,
+    run_records: HashMap<RunRecordId, RunRecord>,
 }
 
 /// The in-memory implementation of the store contract.
@@ -59,7 +61,7 @@ impl Store for InMemoryStore {
 
     fn get_session(
         &self,
-        id: &str,
+        id: &SessionId,
     ) -> impl Future<Output = Result<Option<Session>, StoreError>> + Send {
         async move {
             let inner = self
@@ -70,7 +72,10 @@ impl Store for InMemoryStore {
         }
     }
 
-    fn delete_session(&self, id: &str) -> impl Future<Output = Result<(), StoreError>> + Send {
+    fn delete_session(
+        &self,
+        id: &SessionId,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
         async move {
             let mut inner = self
                 .inner
@@ -121,7 +126,7 @@ impl Store for InMemoryStore {
 
     fn get_account(
         &self,
-        id: &str,
+        id: &AccountId,
     ) -> impl Future<Output = Result<Option<Account>, StoreError>> + Send {
         async move {
             let inner = self
@@ -148,7 +153,7 @@ impl Store for InMemoryStore {
 
     fn get_run_record(
         &self,
-        id: &str,
+        id: &RunRecordId,
     ) -> impl Future<Output = Result<Option<RunRecord>, StoreError>> + Send {
         async move {
             let inner = self
@@ -163,7 +168,7 @@ impl Store for InMemoryStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::Verdict;
+    use crate::models::{PullRequestNumber, Verdict};
     use std::time::SystemTime;
 
     fn now() -> SystemTime {
@@ -174,28 +179,31 @@ mod tests {
     async fn session_round_trip_and_delete() {
         let store = InMemoryStore::new();
         let session = Session {
-            id: "s1".into(),
+            id: SessionId::new("s1"),
             data: "payload".into(),
             expires_at: now(),
         };
         store.create_session(session.clone()).await.unwrap();
         assert_eq!(
-            store.get_session("s1").await.unwrap(),
+            store.get_session(&SessionId::new("s1")).await.unwrap(),
             Some(session.clone())
         );
         assert!(matches!(
             store.create_session(session.clone()).await,
             Err(StoreError::Conflict(_))
         ));
-        store.delete_session("s1").await.unwrap();
-        assert_eq!(store.get_session("s1").await.unwrap(), None);
+        store.delete_session(&SessionId::new("s1")).await.unwrap();
+        assert_eq!(
+            store.get_session(&SessionId::new("s1")).await.unwrap(),
+            None
+        );
     }
 
     #[tokio::test]
     async fn verdicts_list_in_order() {
         let store = InMemoryStore::new();
         let verdict = ReviewVerdict {
-            pull_request: 63,
+            pull_request: PullRequestNumber(63),
             verdict: Verdict::Accepted,
             reason: None,
             recorded_at: now(),
@@ -208,20 +216,26 @@ mod tests {
     async fn account_and_run_record_round_trip() {
         let store = InMemoryStore::new();
         let account = Account {
-            id: "a1".into(),
+            id: AccountId::new("a1"),
             display_name: "alban".into(),
             created_at: now(),
         };
         store.create_account(account.clone()).await.unwrap();
-        assert_eq!(store.get_account("a1").await.unwrap(), Some(account));
+        assert_eq!(
+            store.get_account(&AccountId::new("a1")).await.unwrap(),
+            Some(account)
+        );
 
         let record = RunRecord {
-            id: "r1".into(),
-            owner: "a1".into(),
+            id: RunRecordId::new("r1"),
+            owner: AccountId::new("a1"),
             request: "{\"scenario\":\"window\"}".into(),
             created_at: now(),
         };
         store.put_run_record(record.clone()).await.unwrap();
-        assert_eq!(store.get_run_record("r1").await.unwrap(), Some(record));
+        assert_eq!(
+            store.get_run_record(&RunRecordId::new("r1")).await.unwrap(),
+            Some(record)
+        );
     }
 }

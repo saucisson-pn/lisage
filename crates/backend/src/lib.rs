@@ -11,7 +11,10 @@ pub mod in_memory;
 pub mod models;
 
 pub use in_memory::InMemoryStore;
-pub use models::{Account, ReviewVerdict, RunRecord, Session, Verdict};
+pub use models::{
+    Account, AccountId, PullRequestNumber, ReviewVerdict, RunRecord, RunRecordId, Session,
+    SessionId, Verdict,
+};
 
 use std::fmt;
 
@@ -45,9 +48,10 @@ pub trait Store: Send + Sync {
     ) -> impl Future<Output = Result<(), StoreError>> + Send;
     fn get_session(
         &self,
-        id: &str,
+        id: &SessionId,
     ) -> impl Future<Output = Result<Option<Session>, StoreError>> + Send;
-    fn delete_session(&self, id: &str) -> impl Future<Output = Result<(), StoreError>> + Send;
+    fn delete_session(&self, id: &SessionId)
+    -> impl Future<Output = Result<(), StoreError>> + Send;
 
     fn record_verdict(
         &self,
@@ -61,7 +65,7 @@ pub trait Store: Send + Sync {
     ) -> impl Future<Output = Result<(), StoreError>> + Send;
     fn get_account(
         &self,
-        id: &str,
+        id: &AccountId,
     ) -> impl Future<Output = Result<Option<Account>, StoreError>> + Send;
 
     fn put_run_record(
@@ -70,7 +74,7 @@ pub trait Store: Send + Sync {
     ) -> impl Future<Output = Result<(), StoreError>> + Send;
     fn get_run_record(
         &self,
-        id: &str,
+        id: &RunRecordId,
     ) -> impl Future<Output = Result<Option<RunRecord>, StoreError>> + Send;
 }
 
