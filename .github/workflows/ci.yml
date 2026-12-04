@@ -54,7 +54,7 @@ jobs:
       - name: Install the pinned cargo tools
         uses: taiki-e/install-action@v2
         with:
-          tool: cargo-nextest,cargo-llvm-cov,cargo-deny
+          tool: cargo-nextest,cargo-llvm-cov,cargo-deny,cargo-audit
 
       - name: cargo fmt --check
         run: cargo fmt --all --check
