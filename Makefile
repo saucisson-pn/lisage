@@ -10,7 +10,7 @@ GABARIT := $(UV) run gabarit
 DAY_TAG := daily-$(shell date +%F)
 
 .DEFAULT_GOAL := help
-.PHONY: help install fmt clippy nextest cov deny bench-smoke web-lint web-test web-build \
+.PHONY: help install fmt clippy nextest cov deny bench-smoke mutants-gate web-lint web-test web-build \
         english-only adr-sequence audit-cards labels check day-start \
         review merge-pr sync-main verify-protection probe-merge night day clean
 
@@ -44,6 +44,20 @@ deny: ## cargo-deny + cargo-audit over the locked graph (M1-3).
 bench-smoke: ## criterion smoke bench (M1-3).
 	cargo bench -p lisage-bench -- --test
 
+mutants: ## cargo-mutants run on the core kernel (M1-4).
+	cargo mutants -p lisage-core --no-times
+
+mutants-gate: ## Fail when the mutation score drops below mutants-baseline.txt (M1-4).
+	@cargo mutants -p lisage-core --no-times > mutants-run.log 2>&1 || { tail -5 mutants-run.log; exit 1; }
+	@run=$$(grep -oE '[0-9]+ mutants tested: [0-9]+ caught' mutants-run.log | tail -1); \
+	base=$$(grep -oE '[0-9]+ mutants tested: [0-9]+ caught' mutants-baseline.txt | tail -1); \
+	awk -v run="$$run" -v base="$$base" 'BEGIN { \
+	  split(run, r, /[^0-9]+/); split(base, b, /[^0-9]+/); \
+	  if (r[2] == 0 || r[3]/r[2] < b[3]/b[2]) { \
+	    printf "mutants-gate: %s is below the baseline %s\n", run, base > "/dev/stderr"; exit 1; \
+	  } \
+	  printf "mutants-gate: %s meets the baseline %s\n", run, base; }'
+
 web-lint: ## eslint over the web/ front (M1-3).
 	npm run lint --prefix web
 
@@ -67,7 +81,7 @@ audit-cards: ## List the card-less changes on daily since the morning restore po
 labels: ## Create the protocol labels on GitHub when missing (gh).
 	$(GABARIT) labels
 
-check: english-only adr-sequence fmt clippy nextest cov deny bench-smoke web-lint web-test web-build ## Full quality gate: run before reporting work (M1-3 chain).
+check: english-only adr-sequence fmt clippy nextest cov deny bench-smoke mutants-gate web-lint web-test web-build ## Full quality gate: run before reporting work (M1-3 chain).
 
 day-start: ## Tag the morning restore point on `daily` (docs/protocol.md).
 	git tag "$(DAY_TAG)"

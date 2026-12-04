@@ -54,7 +54,7 @@ jobs:
       - name: Install the pinned cargo tools
         uses: taiki-e/install-action@v2
         with:
-          tool: cargo-nextest,cargo-llvm-cov,cargo-deny,cargo-audit
+          tool: cargo-nextest,cargo-llvm-cov,cargo-deny,cargo-audit,cargo-mutants
 
       - name: cargo fmt --check
         run: cargo fmt --all --check
@@ -76,6 +76,9 @@ jobs:
 
       - name: criterion smoke
         run: cargo bench -p lisage-bench -- --test
+
+      - name: mutation baseline gate (M1-4)
+        run: make mutants-gate
 
       - name: Web harness (tsc + vitest + eslint)
         uses: actions/setup-node@v6

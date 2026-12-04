@@ -21,6 +21,7 @@ deny.toml
 docs
 gates.yaml
 license-allowlist.txt
+mutants-baseline.txt
 pyproject.toml
 uv.lock
 web
