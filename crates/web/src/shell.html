@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lisage</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        display: grid;
+        place-items: center;
+        min-height: 100vh;
+        background: #fff;
+        color: #111;
+      }
+      @media (prefers-color-scheme: dark) {
+        body { background: #111; color: #f5f5f5; }
+      }
+      .shell { text-align: center; }
+      .shell svg { display: block; margin: 0 auto 1rem; }
+      h1 { font-size: 2rem; margin: 0 0 0.5rem; letter-spacing: 0.02em; }
+      p { margin: 0; opacity: 0.7; }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true">
+        <circle cx="32" cy="12" r="6" />
+        <circle cx="14" cy="48" r="6" />
+        <circle cx="50" cy="48" r="6" />
+        <path d="M32 18 14 42M32 18l18 24M20 48h24" />
+      </svg>
+      <h1>Lisage</h1>
+      <p>The attributed decision-diagram engine.</p>
+    </main>
+  </body>
+</html>
