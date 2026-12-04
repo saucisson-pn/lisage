@@ -39,7 +39,10 @@ impl InMemoryStore {
 
 impl Store for InMemoryStore {
     async fn create_session(&self, session: Session) -> Result<(), StoreError> {
-        let mut inner = self.inner.lock().map_err(|e| StoreError::Unavailable(e.to_string()))?;
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
         if inner.sessions.insert(session.id.clone(), session).is_some() {
             return Err(StoreError::Conflict("session id already exists".into()));
         }
@@ -47,29 +50,44 @@ impl Store for InMemoryStore {
     }
 
     async fn get_session(&self, id: &str) -> Result<Option<Session>, StoreError> {
-        let inner = self.inner.lock().map_err(|e| StoreError::Unavailable(e.to_string()))?;
+        let inner = self
+            .inner
+            .lock()
+            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
         Ok(inner.sessions.get(id).cloned())
     }
 
     async fn delete_session(&self, id: &str) -> Result<(), StoreError> {
-        let mut inner = self.inner.lock().map_err(|e| StoreError::Unavailable(e.to_string()))?;
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
         inner.sessions.remove(id);
         Ok(())
     }
 
     async fn record_verdict(&self, verdict: ReviewVerdict) -> Result<(), StoreError> {
-        let mut inner = self.inner.lock().map_err(|e| StoreError::Unavailable(e.to_string()))?;
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
         inner.verdicts.push(verdict);
         Ok(())
     }
 
     async fn list_verdicts(&self) -> Result<Vec<ReviewVerdict>, StoreError> {
-        let inner = self.inner.lock().map_err(|e| StoreError::Unavailable(e.to_string()))?;
+        let inner = self
+            .inner
+            .lock()
+            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
         Ok(inner.verdicts.clone())
     }
 
     async fn create_account(&self, account: Account) -> Result<(), StoreError> {
-        let mut inner = self.inner.lock().map_err(|e| StoreError::Unavailable(e.to_string()))?;
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
         if inner.accounts.insert(account.id.clone(), account).is_some() {
             return Err(StoreError::Conflict("account id already exists".into()));
         }
@@ -77,18 +95,27 @@ impl Store for InMemoryStore {
     }
 
     async fn get_account(&self, id: &str) -> Result<Option<Account>, StoreError> {
-        let inner = self.inner.lock().map_err(|e| StoreError::Unavailable(e.to_string()))?;
+        let inner = self
+            .inner
+            .lock()
+            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
         Ok(inner.accounts.get(id).cloned())
     }
 
     async fn put_run_record(&self, record: RunRecord) -> Result<(), StoreError> {
-        let mut inner = self.inner.lock().map_err(|e| StoreError::Unavailable(e.to_string()))?;
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
         inner.run_records.insert(record.id.clone(), record);
         Ok(())
     }
 
     async fn get_run_record(&self, id: &str) -> Result<Option<RunRecord>, StoreError> {
-        let inner = self.inner.lock().map_err(|e| StoreError::Unavailable(e.to_string()))?;
+        let inner = self
+            .inner
+            .lock()
+            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
         Ok(inner.run_records.get(id).cloned())
     }
 }
@@ -111,7 +138,10 @@ mod tests {
             expires_at: now(),
         };
         store.create_session(session.clone()).await.unwrap();
-        assert_eq!(store.get_session("s1").await.unwrap(), Some(session.clone()));
+        assert_eq!(
+            store.get_session("s1").await.unwrap(),
+            Some(session.clone())
+        );
         assert!(matches!(
             store.create_session(session.clone()).await,
             Err(StoreError::Conflict(_))
