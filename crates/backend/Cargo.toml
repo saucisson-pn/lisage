@@ -6,3 +6,6 @@ license.workspace = true
 
 [dependencies]
 lisage-core = { path = "../core" }
+
+[dev-dependencies]
+tokio.workspace = true
