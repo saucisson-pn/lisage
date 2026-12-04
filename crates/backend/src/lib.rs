@@ -1,4 +1,82 @@
-//! lisage-backend: durable stores behind the store contract.
+//! lisage-backend: durable stores behind the store contract (ADR-0101,
+//! drafted at M1-6).
+//!
+//! The contract ([`Store`]) is the single seam for all server-side state:
+//! sessions, review verdicts, accounts, run records. No server state lives
+//! in files or in uncontracted memory. The in-memory implementation
+//! ([`InMemoryStore`]) is the permanent local fallback; the PostgreSQL
+//! implementation lands at M1-9 behind the same contract.
+
+pub mod in_memory;
+pub mod models;
+
+pub use in_memory::InMemoryStore;
+pub use models::{
+    Account, AccountId, PullRequestNumber, ReviewVerdict, RunRecord, RunRecordId, Session,
+    SessionId, Verdict,
+};
+
+use std::fmt;
+
+/// Typed store error: nothing is swallowed, the cause stays visible.
+#[derive(Debug)]
+pub enum StoreError {
+    /// The backend refused the operation (e.g. unique constraint).
+    Conflict(String),
+    /// The backend is unreachable or misconfigured.
+    Unavailable(String),
+}
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StoreError::Conflict(reason) => write!(f, "store conflict: {reason}"),
+            StoreError::Unavailable(reason) => write!(f, "store unavailable: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {}
+
+/// The store contract: every server-side state kind, behind one seam.
+/// Signatures are desugared async (Send futures), not `async fn`, so the
+/// auto-trait bounds are explicit (clippy `async_fn_in_trait`).
+pub trait Store: Send + Sync {
+    fn create_session(
+        &self,
+        session: Session,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    fn get_session(
+        &self,
+        id: &SessionId,
+    ) -> impl Future<Output = Result<Option<Session>, StoreError>> + Send;
+    fn delete_session(&self, id: &SessionId)
+    -> impl Future<Output = Result<(), StoreError>> + Send;
+
+    fn record_verdict(
+        &self,
+        verdict: ReviewVerdict,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    fn list_verdicts(&self) -> impl Future<Output = Result<Vec<ReviewVerdict>, StoreError>> + Send;
+
+    fn create_account(
+        &self,
+        account: Account,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    fn get_account(
+        &self,
+        id: &AccountId,
+    ) -> impl Future<Output = Result<Option<Account>, StoreError>> + Send;
+
+    fn put_run_record(
+        &self,
+        record: RunRecord,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    fn get_run_record(
+        &self,
+        id: &RunRecordId,
+    ) -> impl Future<Output = Result<Option<RunRecord>, StoreError>> + Send;
+}
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
 pub fn crate_name() -> &'static str {
