@@ -42,3 +42,7 @@ htmlcov/
 
 # Rust (cargo build output)
 /target/
+
+# Node (web/ front)
+node_modules/
+web/dist/

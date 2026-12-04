@@ -1,0 +1,31 @@
+# Lisage workspace root.
+#
+# Dependency direction is unidirectional, top-down; every edge is commented
+# at its source crate. The one hard boundary: lisage-web never depends on
+# lisage-backend (enforced by crates/web/tests/boundary.rs, run in CI):
+#
+#   lisage-web     -> lisage-reader, lisage-core   (never lisage-backend)
+#   lisage-reader  -> lisage-core
+#   lisage-bench   -> lisage-core
+#   lisage-backend -> lisage-core
+#   lisage-core    -> lisage-plan, lisage-algebra, lisage-lang
+#   lisage-plan    -> lisage-lang
+#   lisage-algebra -> lisage-lang
+#   lisage-lang    -> (no internal dependency)
+#
+# `web/` (React + Vite + TypeScript) lives outside the workspace on purpose:
+# the front is a node project with its own committed lockfile, and no crate
+# ever depends on it.
+
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/saucisson-pn/lisage"
+
+[workspace.dependencies]
+serde_json = "1"
