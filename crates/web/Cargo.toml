@@ -1,0 +1,15 @@
+[package]
+name = "lisage-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Boundary (M1-2): lisage-web never depends on lisage-backend. It talks to
+# the durable stores through lisage-core's interfaces only; the boundary
+# test in tests/boundary.rs enforces this over `cargo metadata`.
+[dependencies]
+lisage-core = { path = "../core" }
+lisage-reader = { path = "../reader" }
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -1,0 +1,10 @@
+[package]
+name = "lisage-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+lisage-lang = { path = "../lang" }
+lisage-algebra = { path = "../algebra" }
+lisage-plan = { path = "../plan" }
