@@ -17,6 +17,7 @@ Makefile
 README.md
 allowed-root.txt
 crates
+deny.toml
 docs
 gates.yaml
 license-allowlist.txt

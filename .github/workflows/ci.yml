@@ -44,6 +44,50 @@ jobs:
       - name: ADR sequence gate
         run: uv run gabarit adr-sequence
 
+      # --- The Rust + web verification chain (M1-3): this job replays the
+      # --- local `make check` chain one-to-one.
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt, llvm-tools
+
+      - name: Install the pinned cargo tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest,cargo-llvm-cov,cargo-deny
+
+      - name: cargo fmt --check
+        run: cargo fmt --all --check
+
+      - name: clippy -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: nextest
+        run: cargo nextest run --workspace
+
+      - name: llvm-cov coverage floor
+        run: cargo llvm-cov --workspace --lcov --output-path lcov.info --fail-under-lines 80
+
+      - name: cargo-deny (licenses, advisories, bans)
+        run: cargo deny check
+
+      - name: cargo-audit
+        run: cargo audit
+
+      - name: criterion smoke
+        run: cargo bench -p lisage-bench -- --test
+
+      - name: Web harness (tsc + vitest + eslint)
+        uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - name: npm ci
+        working-directory: web
+        run: npm ci
+      - name: web lint + test + build
+        working-directory: web
+        run: npm run lint && npm test && npm run build
+
   security:
     name: security gates
     runs-on: ubuntu-latest

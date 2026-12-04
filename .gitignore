@@ -46,3 +46,4 @@ htmlcov/
 # Node (web/ front)
 node_modules/
 web/dist/
+lcov.info

@@ -6,3 +6,10 @@ license.workspace = true
 
 [dependencies]
 lisage-core = { path = "../core" }
+
+[dev-dependencies]
+criterion = "0.7"
+
+[[bench]]
+name = "smoke"
+harness = false

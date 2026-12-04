@@ -2,14 +2,16 @@
 # The protocol drivers are the pinned `saucisson-gabarit` package (ADR-0018):
 # every protocol target below is thin sugar over one `gabarit` subcommand,
 # and no copy of the drivers lives in this repository.
-# The day cycle target (day-start) implements docs/protocol.md.
+# The verification chain targets implement M1-3; day-start implements
+# docs/protocol.md.
 
 UV := uv
 GABARIT := $(UV) run gabarit
 DAY_TAG := daily-$(shell date +%F)
 
 .DEFAULT_GOAL := help
-.PHONY: help install english-only adr-sequence audit-cards labels day-start \
+.PHONY: help install fmt clippy nextest cov deny bench-smoke web-lint web-test web-build \
+        english-only adr-sequence audit-cards labels check day-start \
         review merge-pr sync-main verify-protection probe-merge night day clean
 
 help: ## List available targets with their description.
@@ -20,6 +22,38 @@ install: ## Install the environment and the pre-commit hooks.
 	$(UV) sync --locked
 	$(UV) run pre-commit install --hook-type pre-commit --hook-type commit-msg \
 		--hook-type pre-push
+
+# --- Verification chain (M1-3); one CI job replays it one-to-one. ---
+
+fmt: ## rustfmt check (M1-3).
+	cargo fmt --all --check
+
+clippy: ## clippy with warnings denied (M1-3).
+	cargo clippy --workspace --all-targets -- -D warnings
+
+nextest: ## nextest run over the workspace (M1-3).
+	cargo nextest run --workspace
+
+cov: ## llvm-cov with the line-coverage floor (M1-3).
+	cargo llvm-cov --workspace --lcov --output-path lcov.info --fail-under-lines 80
+
+deny: ## cargo-deny + cargo-audit over the locked graph (M1-3).
+	cargo deny check
+	cargo audit
+
+bench-smoke: ## criterion smoke bench (M1-3).
+	cargo bench -p lisage-bench -- --test
+
+web-lint: ## eslint over the web/ front (M1-3).
+	npm run lint --prefix web
+
+web-test: ## vitest over the web/ front (M1-3).
+	npm test --prefix web
+
+web-build: ## tsc --noEmit + vite build (M1-3).
+	npm run build --prefix web
+
+# --- Protocol gates ---
 
 english-only: ## Fail on French artifacts over the repository (ADR-0008 G4/N4).
 	$(GABARIT) english-only
@@ -33,7 +67,7 @@ audit-cards: ## List the card-less changes on daily since the morning restore po
 labels: ## Create the protocol labels on GitHub when missing (gh).
 	$(GABARIT) labels
 
-check: english-only adr-sequence ## Quality gate of the seed; the product chain lands with M1-3.
+check: english-only adr-sequence fmt clippy nextest cov deny bench-smoke web-lint web-test web-build ## Full quality gate: run before reporting work (M1-3 chain).
 
 day-start: ## Tag the morning restore point on `daily` (docs/protocol.md).
 	git tag "$(DAY_TAG)"
@@ -60,6 +94,6 @@ day: ## Run the attended day loop: poll the day-control issue, one session per r
 	$(GABARIT) day
 
 clean: ## Remove caches and build outputs.
-	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov \
-		build dist .review .night .day target
+	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov lcov.info \
+		build dist .review .night .day target web/dist
 	find . -name __pycache__ -type d -prune -exec rm -rf {} +
