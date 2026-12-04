@@ -2,7 +2,8 @@
 #
 # Dependency direction is unidirectional, top-down; every edge is commented
 # at its source crate. The one hard boundary: lisage-web never depends on
-# lisage-backend (enforced by crates/web/tests/boundary.rs, run in CI):
+# lisage-backend (enforced by crates/web/tests/boundary.rs; wired into CI
+# with the M1-3 verification chain):
 #
 #   lisage-web     -> lisage-reader, lisage-core   (never lisage-backend)
 #   lisage-reader  -> lisage-core

@@ -1,11 +1,16 @@
-//! lisage-web: the axum server crate (born with M1-5) and the public HTTP
-//! surface. Skeleton for now: it depends on lisage-core and lisage-reader,
-//! never on lisage-backend (see tests/boundary.rs).
+//! lisage-web: the axum server crate and the public HTTP surface. Skeleton: depends on lisage-core and lisage-reader, never on lisage-backend (see tests/boundary.rs).
+
+/// The crate name, pinned so the skeleton test asserts crate behavior.
+pub fn crate_name() -> &'static str {
+    "lisage-web"
+}
 
 #[cfg(test)]
 mod tests {
+    use super::crate_name;
+
     #[test]
-    fn skeleton_compiles() {
-        assert_eq!(2 + 2, 4);
+    fn pins_crate_name() {
+        assert_eq!(crate_name(), "lisage-web");
     }
 }
