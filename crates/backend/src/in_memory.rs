@@ -3,8 +3,8 @@
 //! store - never in files or uncontracted memory.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::Mutex;
-use std::time::SystemTime;
 
 use crate::models::{Account, ReviewVerdict, RunRecord, Session};
 use crate::{Store, StoreError};
@@ -37,42 +37,62 @@ impl InMemoryStore {
     }
 }
 
+// The trait desugars to `impl Future + Send` (async_fn_in_trait is denied
+// on public traits); the matching impl cannot use `async fn` syntax.
+#[allow(clippy::manual_async_fn)]
 impl Store for InMemoryStore {
-    async fn create_session(&self, session: Session) -> Result<(), StoreError> {
-        let mut inner = self
-            .inner
-            .lock()
-            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
-        if inner.sessions.insert(session.id.clone(), session).is_some() {
-            return Err(StoreError::Conflict("session id already exists".into()));
+    fn create_session(
+        &self,
+        session: Session,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        async move {
+            let mut inner = self
+                .inner
+                .lock()
+                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+            if inner.sessions.insert(session.id.clone(), session).is_some() {
+                return Err(StoreError::Conflict("session id already exists".into()));
+            }
+            Ok(())
         }
-        Ok(())
     }
 
-    async fn get_session(&self, id: &str) -> Result<Option<Session>, StoreError> {
-        let inner = self
-            .inner
-            .lock()
-            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
-        Ok(inner.sessions.get(id).cloned())
+    fn get_session(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<Option<Session>, StoreError>> + Send {
+        async move {
+            let inner = self
+                .inner
+                .lock()
+                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+            Ok(inner.sessions.get(id).cloned())
+        }
     }
 
-    async fn delete_session(&self, id: &str) -> Result<(), StoreError> {
-        let mut inner = self
-            .inner
-            .lock()
-            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
-        inner.sessions.remove(id);
-        Ok(())
+    fn delete_session(&self, id: &str) -> impl Future<Output = Result<(), StoreError>> + Send {
+        async move {
+            let mut inner = self
+                .inner
+                .lock()
+                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+            inner.sessions.remove(id);
+            Ok(())
+        }
     }
 
-    async fn record_verdict(&self, verdict: ReviewVerdict) -> Result<(), StoreError> {
-        let mut inner = self
-            .inner
-            .lock()
-            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
-        inner.verdicts.push(verdict);
-        Ok(())
+    fn record_verdict(
+        &self,
+        verdict: ReviewVerdict,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        async move {
+            let mut inner = self
+                .inner
+                .lock()
+                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+            inner.verdicts.push(verdict);
+            Ok(())
+        }
     }
 
     async fn list_verdicts(&self) -> Result<Vec<ReviewVerdict>, StoreError> {
@@ -83,40 +103,60 @@ impl Store for InMemoryStore {
         Ok(inner.verdicts.clone())
     }
 
-    async fn create_account(&self, account: Account) -> Result<(), StoreError> {
-        let mut inner = self
-            .inner
-            .lock()
-            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
-        if inner.accounts.insert(account.id.clone(), account).is_some() {
-            return Err(StoreError::Conflict("account id already exists".into()));
+    fn create_account(
+        &self,
+        account: Account,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        async move {
+            let mut inner = self
+                .inner
+                .lock()
+                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+            if inner.accounts.insert(account.id.clone(), account).is_some() {
+                return Err(StoreError::Conflict("account id already exists".into()));
+            }
+            Ok(())
         }
-        Ok(())
     }
 
-    async fn get_account(&self, id: &str) -> Result<Option<Account>, StoreError> {
-        let inner = self
-            .inner
-            .lock()
-            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
-        Ok(inner.accounts.get(id).cloned())
+    fn get_account(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<Option<Account>, StoreError>> + Send {
+        async move {
+            let inner = self
+                .inner
+                .lock()
+                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+            Ok(inner.accounts.get(id).cloned())
+        }
     }
 
-    async fn put_run_record(&self, record: RunRecord) -> Result<(), StoreError> {
-        let mut inner = self
-            .inner
-            .lock()
-            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
-        inner.run_records.insert(record.id.clone(), record);
-        Ok(())
+    fn put_run_record(
+        &self,
+        record: RunRecord,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        async move {
+            let mut inner = self
+                .inner
+                .lock()
+                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+            inner.run_records.insert(record.id.clone(), record);
+            Ok(())
+        }
     }
 
-    async fn get_run_record(&self, id: &str) -> Result<Option<RunRecord>, StoreError> {
-        let inner = self
-            .inner
-            .lock()
-            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
-        Ok(inner.run_records.get(id).cloned())
+    fn get_run_record(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<Option<RunRecord>, StoreError>> + Send {
+        async move {
+            let inner = self
+                .inner
+                .lock()
+                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+            Ok(inner.run_records.get(id).cloned())
+        }
     }
 }
 
@@ -124,6 +164,7 @@ impl Store for InMemoryStore {
 mod tests {
     use super::*;
     use crate::models::Verdict;
+    use std::time::SystemTime;
 
     fn now() -> SystemTime {
         SystemTime::now()

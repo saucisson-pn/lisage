@@ -36,19 +36,42 @@ impl fmt::Display for StoreError {
 impl std::error::Error for StoreError {}
 
 /// The store contract: every server-side state kind, behind one seam.
+/// Signatures are desugared async (Send futures), not `async fn`, so the
+/// auto-trait bounds are explicit (clippy `async_fn_in_trait`).
 pub trait Store: Send + Sync {
-    async fn create_session(&self, session: Session) -> Result<(), StoreError>;
-    async fn get_session(&self, id: &str) -> Result<Option<Session>, StoreError>;
-    async fn delete_session(&self, id: &str) -> Result<(), StoreError>;
+    fn create_session(
+        &self,
+        session: Session,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    fn get_session(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<Option<Session>, StoreError>> + Send;
+    fn delete_session(&self, id: &str) -> impl Future<Output = Result<(), StoreError>> + Send;
 
-    async fn record_verdict(&self, verdict: ReviewVerdict) -> Result<(), StoreError>;
-    async fn list_verdicts(&self) -> Result<Vec<ReviewVerdict>, StoreError>;
+    fn record_verdict(
+        &self,
+        verdict: ReviewVerdict,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    fn list_verdicts(&self) -> impl Future<Output = Result<Vec<ReviewVerdict>, StoreError>> + Send;
 
-    async fn create_account(&self, account: Account) -> Result<(), StoreError>;
-    async fn get_account(&self, id: &str) -> Result<Option<Account>, StoreError>;
+    fn create_account(
+        &self,
+        account: Account,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    fn get_account(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<Option<Account>, StoreError>> + Send;
 
-    async fn put_run_record(&self, record: RunRecord) -> Result<(), StoreError>;
-    async fn get_run_record(&self, id: &str) -> Result<Option<RunRecord>, StoreError>;
+    fn put_run_record(
+        &self,
+        record: RunRecord,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    fn get_run_record(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<Option<RunRecord>, StoreError>> + Send;
 }
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
