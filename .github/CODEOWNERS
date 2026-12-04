@@ -1,0 +1,20 @@
+# CODEOWNERS - the human owner guards the constitutional files (ADR-0010).
+# Any touch to a CODEOWNERS file is a needs-human escalation (owner
+# directive of 2026-12-04).
+
+# By default, the human owner reviews everything.
+* @saucisson
+
+# Constitutional files are never changed by agents.
+/AGENTS.md @saucisson
+/docs/protocol.md @saucisson
+/docs/rules.md @saucisson
+/docs/engineering-rules.md @saucisson
+/docs/decisions/ @saucisson
+/gates.yaml @saucisson
+/pyproject.toml @saucisson
+/uv.lock @saucisson
+/.pre-commit-config.yaml @saucisson
+/.github/workflows/ @saucisson
+/allowed-root.txt @saucisson
+/license-allowlist.txt @saucisson

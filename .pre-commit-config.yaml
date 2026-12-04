@@ -1,0 +1,57 @@
+# Local gates (ADR-0004): a secret or a style violation stops
+# at commit time, before CI ever sees it - and the full quality
+# gate stops a push while it is red (issue #38): a piped or buried
+# exit code changes nothing, the hook sees make's own.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.4
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v2.4.1
+    hooks:
+      - id: mypy
+        args: ["tools/notify/src", "tools/notify/tests", "tools/gabarit/src", "tools/gabarit/tests"]
+        pass_filenames: false
+        additional_dependencies:
+          - pydantic>=2.11
+          - pydantic-settings>=2.9
+          - structlog>=25.1
+          - httpx>=0.28
+          - hypothesis>=6.130
+          - pytest>=8.0
+
+  # The secret scan at commit time (ADR-0004): the hook rides the
+  # installed binary - the same contract as `make security` - while
+  # CI keeps its own pinned, checksum-verified surface in ci.yml.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks-system
+        pass_filenames: false
+
+  - repo: local
+    hooks:
+      - id: lint-imports
+        name: import-linter onion contract
+        entry: uv run lint-imports
+        language: system
+        pass_filenames: false
+
+      - id: english-subject
+        name: commit subjects are English (ADR-0008 N4)
+        entry: uv run gabarit english-only --subject-file
+        language: system
+        stages: [commit-msg]
+        always_run: true
+
+      - id: push-gate
+        name: the full quality gate runs before every push (ADR-0004)
+        entry: make check
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

@@ -1,0 +1,21 @@
+[project]
+name = "lisage"
+version = "0.1.0"
+description = "Lisage - the attributed decision-diagram engine. Agent tooling manifest: the gabarit drivers are a pinned package dependency (ADR-0018), never a copied directory."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Alban Linard" }]
+requires-python = ">=3.15"
+dependencies = [
+    # ADR-0018: the template drivers, consumed as the published package
+    # through the single `gabarit` CLI surface. Pinned exactly; Dependabot
+    # owns the bumps (ADR-0013).
+    "saucisson-gabarit==0.1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.2",
+    "ruff>=0.17.6",
+]

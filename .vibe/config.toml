@@ -1,0 +1,130 @@
+default_agent = "smart-approve"
+outside_workdir = "deny"
+applied_migrations = [
+    "bash_read_only_defaults_v1",
+]
+
+[tools.bash]
+permission = "ask"
+allowlist = [
+    "awk",
+    "basename",
+    "cat",
+    "comm",
+    "cp",
+    "cut",
+    "date",
+    "diff",
+    "dirname",
+    "docker build",
+    "docker images",
+    "docker inspect",
+    "docker logs",
+    "docker ps",
+    "docker tag",
+    "du",
+    "file",
+    "find",
+    "fmt",
+    "fold",
+    "gh",
+    # The unattended loop's pull-request write path: approved by the
+    # permission rules, never by classifier judgment (issue #28,
+    # ADR-0006, ADR-0007).
+    "gh pr create",
+    "git add",
+    "git branch",
+    "git checkout",
+    "git commit",
+    "git diff",
+    "git fetch",
+    "git log",
+    "git push",
+    "git rebase",
+    "git show",
+    "git stash",
+    "git status",
+    "git switch",
+    "git tag",
+    "gitleaks",
+    "grep",
+    "head",
+    "join",
+    "less",
+    "ls",
+    "make",
+    "md5sum",
+    "mkdir",
+    "mktemp",
+    "more",
+    "mv",
+    "mypy",
+    "nl",
+    "od",
+    "paste",
+    "pre-commit run",
+    "pwd",
+    "pytest",
+    "python",
+    "python3",
+    "readlink",
+    "rg",
+    "ruff",
+    "sed",
+    "sha1sum",
+    "sha256sum",
+    "shasum",
+    "sort",
+    "stat",
+    "sum",
+    "tac",
+    "tail",
+    "tee",
+    "touch",
+    "tr",
+    "uname",
+    "uniq",
+    "uv build",
+    "uv export",
+    "uv lock",
+    "uv run",
+    "uv sync",
+    "uv tree",
+    "uvx",
+    "wc",
+    "which",
+]
+denylist = [
+    "sudo",
+    "rm -rf /",
+]
+
+# ---------------------------------------------------------------------------
+# Model presets (ADR-0014): the shared vocabulary of the routing tables and
+# the session cost exports. Aliases are data: scripts and .vibe/routing.toml
+# refer to `large` and `small`, never to a provider model ID.
+#
+# Prices are USD per million tokens, mirrored from
+# https://docs.mistral.ai/inference/pricing (retrieved 2026-12-01). They are
+# data with a refresh duty, not law: Mistral's pricing page is the source,
+# and a price change there is a routine edit here, not an ADR.
+#
+# The `name` values must match the provider's current model IDs: verify them
+# against the CLI's model list (`/model`) on the machine before the first
+# run (ADR-0014, verification step).
+# ---------------------------------------------------------------------------
+
+[[models]]
+name = "mistral-large-latest"
+alias = "large"
+display_name = "Mistral Large 4"
+input_price = 0.7
+cached_input_price = 0.07
+output_price = 2.1
+
+[[models]]
+name = "mistral-small-latest"
+alias = "small"
+display_name = "Mistral Small 4"
+input_price = 0.15
+output_price = 0.6
