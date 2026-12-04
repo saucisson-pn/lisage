@@ -52,8 +52,9 @@ mutants-gate: ## Fail when the mutation score drops below mutants-baseline.txt (
 	@run=$$(grep -oE '[0-9]+ mutants tested: [0-9]+ caught' mutants-run.log | tail -1); \
 	base=$$(grep -oE '[0-9]+ mutants tested: [0-9]+ caught' mutants-baseline.txt | tail -1); \
 	awk -v run="$$run" -v base="$$base" 'BEGIN { \
-	  split(run, r, /[^0-9]+/); split(base, b, /[^0-9]+/); \
-	  if (r[2] == 0 || r[3]/r[2] < b[3]/b[2]) { \
+	  n = split(run, r, /[^0-9]+/); m = split(base, b, /[^0-9]+/); \
+	  tested = r[1]; caught = r[2]; btested = b[1]; bcaught = b[2]; \
+	  if (tested == 0 || caught/tested < bcaught/btested) { \
 	    printf "mutants-gate: %s is below the baseline %s\n", run, base > "/dev/stderr"; exit 1; \
 	  } \
 	  printf "mutants-gate: %s meets the baseline %s\n", run, base; }'
