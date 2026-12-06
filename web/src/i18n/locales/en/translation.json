@@ -1,0 +1,15 @@
+{
+  "app.locale.switch": "Passer en français",
+  "app.tagline": "The attributed decision-diagram engine.",
+  "app.title": "Lisage",
+  "register.bdd.scaffold.run": "Run the scenario",
+  "register.bdd.scaffold.toast": "The workshop scenario runs end to end in {milestone}.",
+  "register.novice.scaffold.run": "Run",
+  "register.novice.scaffold.toast": "The workshop lands with {milestone}.",
+  "scaffold.badge": "M1-5",
+  "scaffold.card.title": "Scaffold",
+  "scaffold.field.name": "Name",
+  "scaffold.field.name.placeholder": "philosophers",
+  "scaffold.run": "Run",
+  "scaffold.toast": "The workshop lands with {milestone}."
+}

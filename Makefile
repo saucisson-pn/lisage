@@ -10,7 +10,7 @@ GABARIT := $(UV) run gabarit
 DAY_TAG := daily-$(shell date +%F)
 
 .DEFAULT_GOAL := help
-.PHONY: help install fmt clippy nextest cov deny bench-smoke mutants-gate web-lint web-test web-build \
+.PHONY: help install fmt clippy nextest cov deny bench-smoke mutants-gate web-lint web-test web-build web-i18n \
         english-only adr-sequence audit-cards labels check day-start \
         review merge-pr sync-main verify-protection probe-merge night day clean
 
@@ -68,6 +68,9 @@ web-test: ## vitest over the web/ front (M1-3).
 web-build: ## tsc --noEmit + vite build (M1-3).
 	npm run build --prefix web
 
+web-i18n: ## i18n completeness gate over the locale dictionaries (M1-7).
+	npm run i18n:check --prefix web
+
 # --- Protocol gates ---
 
 english-only: ## Fail on French artifacts over the repository (ADR-0008 G4/N4).
@@ -82,7 +85,7 @@ audit-cards: ## List the card-less changes on daily since the morning restore po
 labels: ## Create the protocol labels on GitHub when missing (gh).
 	$(GABARIT) labels
 
-check: english-only adr-sequence fmt clippy nextest cov deny bench-smoke mutants-gate web-lint web-test web-build ## Full quality gate: run before reporting work (M1-3 chain).
+check: english-only adr-sequence fmt clippy nextest cov deny bench-smoke mutants-gate web-lint web-test web-build web-i18n ## Full quality gate: run before reporting work (M1-3 chain).
 
 day-start: ## Tag the morning restore point on `daily` (docs/protocol.md).
 	git tag "$(DAY_TAG)"

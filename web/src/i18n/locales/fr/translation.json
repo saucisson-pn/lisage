@@ -1,0 +1,15 @@
+{
+  "app.locale.switch": "Switch to English",
+  "app.tagline": "Le moteur de diagrammes de décision attribués.",
+  "app.title": "Lisage",
+  "register.bdd.scaffold.run": "Exécuter le scénario",
+  "register.bdd.scaffold.toast": "Le scénario de l'atelier s'exécute de bout en bout en {milestone}.",
+  "register.novice.scaffold.run": "Exécuter",
+  "register.novice.scaffold.toast": "L'atelier arrive avec {milestone}.",
+  "scaffold.badge": "M1-5",
+  "scaffold.card.title": "Échafaudage",
+  "scaffold.field.name": "Nom",
+  "scaffold.field.name.placeholder": "philosophes",
+  "scaffold.run": "Exécuter",
+  "scaffold.toast": "L'atelier arrive avec {milestone}."
+}

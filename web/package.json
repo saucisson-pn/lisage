@@ -9,11 +9,17 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "i18n:extract": "i18next-cli extract",
+    "i18n:check": "node scripts/check-i18n.mjs"
   },
   "dependencies": {
+    "i18next": "^27.2.11",
+    "i18next-icu": "^2.7.1",
+    "intl-messageformat": "^12.2.1",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "react-i18next": "^18.0.3"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
@@ -22,6 +28,7 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.0",
     "eslint": "^9.39.0",
+    "i18next-cli": "^1.97.0",
     "jsdom": "^27.0.0",
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.46.0",
