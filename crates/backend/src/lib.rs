@@ -47,10 +47,12 @@ impl std::error::Error for StoreError {}
 /// Signatures are desugared async (Send futures), not `async fn`, so the
 /// auto-trait bounds are explicit (clippy `async_fn_in_trait`).
 pub trait Store: Send + Sync {
+    /// Persist a session; `Conflict` when the id already exists.
     fn create_session(
         &self,
         session: Session,
     ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Fetch a session by id; `Ok(None)` when absent.
     fn get_session(
         &self,
         id: &SessionId,
@@ -59,28 +61,35 @@ pub trait Store: Send + Sync {
     // continuation of the one-line parameter list, rustfmt 2021 requires
     // the deeper indent - skip keeps both editions clean.
     #[rustfmt::skip]
+    /// Drop a session; a no-op when absent.
     fn delete_session(&self, id: &SessionId)
     -> impl Future<Output = Result<(), StoreError>> + Send;
 
+    /// Record a review verdict, appended in order.
     fn record_verdict(
         &self,
         verdict: ReviewVerdict,
     ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// List all recorded verdicts, in recording order.
     fn list_verdicts(&self) -> impl Future<Output = Result<Vec<ReviewVerdict>, StoreError>> + Send;
 
+    /// Persist an account; `Conflict` when the id already exists.
     fn create_account(
         &self,
         account: Account,
     ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Fetch an account by id; `Ok(None)` when absent.
     fn get_account(
         &self,
         id: &AccountId,
     ) -> impl Future<Output = Result<Option<Account>, StoreError>> + Send;
 
+    /// Persist a run record, replacing any existing one with the same id.
     fn put_run_record(
         &self,
         record: RunRecord,
     ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// Fetch a run record by id; `Ok(None)` when absent.
     fn get_run_record(
         &self,
         id: &RunRecordId,

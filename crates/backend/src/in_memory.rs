@@ -202,16 +202,46 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn verdicts_list_in_order() {
+    async fn verdicts_list_in_insertion_order() {
         let store = InMemoryStore::new();
-        let verdict = ReviewVerdict {
+        let first = ReviewVerdict {
             pull_request: PullRequestNumber::new(63),
             verdict: Verdict::Accepted,
             reason: None,
             recorded_at: now(),
         };
-        store.record_verdict(verdict.clone()).await.unwrap();
-        assert_eq!(store.list_verdicts().await.unwrap(), vec![verdict]);
+        let second = ReviewVerdict {
+            pull_request: PullRequestNumber::new(64),
+            verdict: Verdict::Refused,
+            reason: Some("flaky".into()),
+            recorded_at: now(),
+        };
+        store.record_verdict(first.clone()).await.unwrap();
+        store.record_verdict(second.clone()).await.unwrap();
+        assert_eq!(
+            store.list_verdicts().await.unwrap(),
+            vec![first, second],
+            "verdicts must come back in recording order"
+        );
+    }
+
+    #[tokio::test]
+    async fn poisoned_lock_surfaces_as_lock_poisoned() {
+        let store = InMemoryStore::new();
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let _guard = store.inner.lock().unwrap();
+                    panic!("poison the store lock on purpose");
+                })
+                .join()
+                .expect_err("the poison thread must panic while holding the lock");
+        });
+        let result = store.get_session(&SessionId::new("s1")).await;
+        assert!(
+            matches!(result, Err(StoreError::LockPoisoned(_))),
+            "a poisoned lock must surface as LockPoisoned, got: {result:?}"
+        );
     }
 
     #[tokio::test]

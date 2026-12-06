@@ -1,6 +1,6 @@
 //! The store contract's data types (ADR-0101). Domain primitives are
-//! distinct newtypes at the boundary (rules.md C2): identifiers are never
-//! bare strings or integers.
+//! distinct newtypes at the boundary (docs/engineering-rules.md, ADR-0008 C2):
+//! identifiers are never bare strings or integers.
 
 use std::fmt;
 use std::time::SystemTime;
