@@ -25,6 +25,10 @@ pub enum StoreError {
     Conflict(String),
     /// The backend is unreachable or misconfigured.
     Unavailable(String),
+    /// A store lock was poisoned by a panic while held. The poisoning
+    /// marker's message is preserved verbatim (PoisonError carries no
+    /// inner cause, so the chain ends here by construction).
+    LockPoisoned(String),
 }
 
 impl fmt::Display for StoreError {
@@ -32,6 +36,7 @@ impl fmt::Display for StoreError {
         match self {
             StoreError::Conflict(reason) => write!(f, "store conflict: {reason}"),
             StoreError::Unavailable(reason) => write!(f, "store unavailable: {reason}"),
+            StoreError::LockPoisoned(reason) => write!(f, "store lock poisoned: {reason}"),
         }
     }
 }
@@ -50,6 +55,10 @@ pub trait Store: Send + Sync {
         &self,
         id: &SessionId,
     ) -> impl Future<Output = Result<Option<Session>, StoreError>> + Send;
+    // Edition-stable form: rustfmt 2024 would reindent the return-type
+    // continuation of the one-line parameter list, rustfmt 2021 requires
+    // the deeper indent - skip keeps both editions clean.
+    #[rustfmt::skip]
     fn delete_session(&self, id: &SessionId)
     -> impl Future<Output = Result<(), StoreError>> + Send;
 

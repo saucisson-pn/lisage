@@ -40,7 +40,7 @@ impl InMemoryStore {
 }
 
 // The trait desugars to `impl Future + Send` (async_fn_in_trait is denied
-// on public traits); the matching impl cannot use `async fn` syntax.
+// on public traits); every impl method below is desugared the same way.
 #[allow(clippy::manual_async_fn)]
 impl Store for InMemoryStore {
     fn create_session(
@@ -51,7 +51,7 @@ impl Store for InMemoryStore {
             let mut inner = self
                 .inner
                 .lock()
-                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+                .map_err(|e| StoreError::LockPoisoned(e.to_string()))?;
             if inner.sessions.insert(session.id.clone(), session).is_some() {
                 return Err(StoreError::Conflict("session id already exists".into()));
             }
@@ -67,7 +67,7 @@ impl Store for InMemoryStore {
             let inner = self
                 .inner
                 .lock()
-                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+                .map_err(|e| StoreError::LockPoisoned(e.to_string()))?;
             Ok(inner.sessions.get(id).cloned())
         }
     }
@@ -80,7 +80,7 @@ impl Store for InMemoryStore {
             let mut inner = self
                 .inner
                 .lock()
-                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+                .map_err(|e| StoreError::LockPoisoned(e.to_string()))?;
             inner.sessions.remove(id);
             Ok(())
         }
@@ -94,18 +94,20 @@ impl Store for InMemoryStore {
             let mut inner = self
                 .inner
                 .lock()
-                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+                .map_err(|e| StoreError::LockPoisoned(e.to_string()))?;
             inner.verdicts.push(verdict);
             Ok(())
         }
     }
 
-    async fn list_verdicts(&self) -> Result<Vec<ReviewVerdict>, StoreError> {
-        let inner = self
-            .inner
-            .lock()
-            .map_err(|e| StoreError::Unavailable(e.to_string()))?;
-        Ok(inner.verdicts.clone())
+    fn list_verdicts(&self) -> impl Future<Output = Result<Vec<ReviewVerdict>, StoreError>> + Send {
+        async move {
+            let inner = self
+                .inner
+                .lock()
+                .map_err(|e| StoreError::LockPoisoned(e.to_string()))?;
+            Ok(inner.verdicts.clone())
+        }
     }
 
     fn create_account(
@@ -116,7 +118,7 @@ impl Store for InMemoryStore {
             let mut inner = self
                 .inner
                 .lock()
-                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+                .map_err(|e| StoreError::LockPoisoned(e.to_string()))?;
             if inner.accounts.insert(account.id.clone(), account).is_some() {
                 return Err(StoreError::Conflict("account id already exists".into()));
             }
@@ -132,7 +134,7 @@ impl Store for InMemoryStore {
             let inner = self
                 .inner
                 .lock()
-                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+                .map_err(|e| StoreError::LockPoisoned(e.to_string()))?;
             Ok(inner.accounts.get(id).cloned())
         }
     }
@@ -145,7 +147,7 @@ impl Store for InMemoryStore {
             let mut inner = self
                 .inner
                 .lock()
-                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+                .map_err(|e| StoreError::LockPoisoned(e.to_string()))?;
             inner.run_records.insert(record.id.clone(), record);
             Ok(())
         }
@@ -159,7 +161,7 @@ impl Store for InMemoryStore {
             let inner = self
                 .inner
                 .lock()
-                .map_err(|e| StoreError::Unavailable(e.to_string()))?;
+                .map_err(|e| StoreError::LockPoisoned(e.to_string()))?;
             Ok(inner.run_records.get(id).cloned())
         }
     }
@@ -203,7 +205,7 @@ mod tests {
     async fn verdicts_list_in_order() {
         let store = InMemoryStore::new();
         let verdict = ReviewVerdict {
-            pull_request: PullRequestNumber(63),
+            pull_request: PullRequestNumber::new(63),
             verdict: Verdict::Accepted,
             reason: None,
             recorded_at: now(),

@@ -37,7 +37,25 @@ identifier!(RunRecordId, "A workshop run record identifier.");
 
 /// A pull request number, distinct from any other integer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct PullRequestNumber(pub u64);
+pub struct PullRequestNumber(u64);
+
+impl PullRequestNumber {
+    /// Wrap a raw pull request number.
+    pub fn new(raw: u64) -> Self {
+        Self(raw)
+    }
+
+    /// The raw pull request number.
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
+impl fmt::Display for PullRequestNumber {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
 
 /// A server-side session (M3 wires it to the httpOnly cookie).
 #[derive(Debug, Clone, PartialEq, Eq)]
