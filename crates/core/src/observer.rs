@@ -60,6 +60,7 @@ impl Observer for NoOpObserver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::interface::{Anchor, ControllerId, NodeId};
     use std::sync::Mutex;
 
