@@ -47,7 +47,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh api -X PATCH "orgs/saucisson-pn/packages/container/lisage" -f visibility=public             || echo "visibility change not permitted for GITHUB_TOKEN - the package must be made public once by the org admin"
+          # Fail closed (D5): if the visibility change does not happen, the
+          # deploy must not proceed to an opaque unauthorized pull.
+          gh api -X PATCH "orgs/saucisson-pn/packages/container/lisage" -f visibility=public \
+            || { echo "visibility change failed - the org admin must make ghcr.io/saucisson-pn/lisage public once"; exit 1; }
 
   deploy:
     name: Deploy to the VPS and canary-check
