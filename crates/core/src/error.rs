@@ -40,6 +40,7 @@ impl From<PoolError> for CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::interface::{Anchor, ControllerId, Handle, NodeId};
     use std::error::Error as _;
 
