@@ -12,6 +12,8 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::{Router, routing::get};
 use rust_embed::RustEmbed;
 
+pub mod auth;
+
 /// The embedded front assets (web/dist, embedded by build.rs).
 #[derive(RustEmbed)]
 #[folder = "../../web/dist"]
@@ -61,12 +63,25 @@ async fn healthz() -> &'static str {
 }
 
 /// Build the application router.
+///
+/// The `/auth/*` routes mount only when the ADR-0108 flag is on
+/// (`AUTH_ISSUER` set, `AUTH_DISABLED` not `1`): default off (N1). A
+/// misconfiguration (e.g. `AUTH_DISABLED=1` outside dev/test) aborts startup
+/// loudly instead of silently disabling auth.
 pub fn app() -> Router {
-    Router::new()
+    let router = Router::new()
         .route("/", get(index))
         .route("/healthz", get(healthz))
         .route("/health", get(healthz))
-        .fallback(get(asset))
+        .fallback(get(asset));
+    match auth::AuthState::from_env() {
+        Ok(Some(state)) => {
+            tracing::info!(issuer = %state.config.issuer, "auth routes mounted (ADR-0108)");
+            router.merge(auth::auth_router(state))
+        }
+        Ok(None) => router,
+        Err(error) => panic!("auth configuration: {error}"),
+    }
 }
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
