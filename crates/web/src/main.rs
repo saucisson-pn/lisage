@@ -5,8 +5,11 @@ use lisage_web::app;
 
 #[tokio::main]
 async fn main() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:8080")
+    // Loopback-only by contract (M1-10); the reverse proxy, TLS and DNS stay
+    // with the human. The compose file maps this to 127.0.0.1:8095 on the host.
+    let addr = std::env::var("LISAGE_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".to_string());
+    let listener = tokio::net::TcpListener::bind(&addr)
         .await
-        .expect("bind loopback");
+        .unwrap_or_else(|error| panic!("bind {addr}: {error}"));
     axum::serve(listener, app()).await.expect("serve");
 }

@@ -11,6 +11,7 @@ license.workspace = true
 lisage-core = { path = "../core" }
 lisage-reader = { path = "../reader" }
 axum.workspace = true
+rust-embed.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

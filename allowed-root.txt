@@ -18,6 +18,7 @@ README.md
 allowed-root.txt
 crates
 deny.toml
+docker
 docs
 gates.yaml
 license-allowlist.txt

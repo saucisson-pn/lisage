@@ -1,20 +1,72 @@
 //! lisage-web: the axum server crate and the public HTTP surface.
 //!
-//! Born with M1-5 with its real page: the branded shell served at `/`.
-//! Skeleton boundary: depends on lisage-core and lisage-reader, never on
-//! lisage-backend (see tests/boundary.rs).
+//! Born with M1-5 with its real page: the branded shell served at `/`. Since
+//! M1-8 the front assets are embedded into the binary (crates/web/build.rs
+//! embeds `web/dist`, built from `web/`). Skeleton boundary: depends on
+//! lisage-core and lisage-reader, never on lisage-backend (see
+//! tests/boundary.rs).
 
+use axum::extract::OriginalUri;
+use axum::http::{StatusCode, header};
+use axum::response::{Html, IntoResponse, Response};
 use axum::{Router, routing::get};
+use rust_embed::RustEmbed;
 
-/// The branded shell page, served at `/` (M1-5: the real page, no
-/// placeholder).
-pub const SHELL_HTML: &str = include_str!("shell.html");
+/// The embedded front assets (web/dist, embedded by build.rs).
+#[derive(RustEmbed)]
+#[folder = "../../web/dist"]
+struct Assets;
+
+/// The branded shell page, served at `/`.
+async fn index() -> Response {
+    match Assets::get("index.html") {
+        Some(file) => Html(String::from_utf8_lossy(&file.data).into_owned()).into_response(),
+        None => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "embedded index.html missing",
+        )
+            .into_response(),
+    }
+}
+
+fn content_type(path: &str) -> &'static str {
+    match path.rsplit('.').next() {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("ico") => "image/x-icon",
+        Some("json") => "application/json; charset=utf-8",
+        Some("woff2") => "font/woff2",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Static assets from the embedded front build.
+async fn asset(original_uri: OriginalUri) -> Response {
+    let path = original_uri.path().trim_start_matches('/').to_string();
+    match Assets::get(&path) {
+        Some(file) => {
+            let mime = content_type(&path);
+            ([(header::CONTENT_TYPE, mime)], file.data.into_owned()).into_response()
+        }
+        None => (StatusCode::NOT_FOUND, "not found").into_response(),
+    }
+}
+
+/// Liveness probe (M1-10's canary hits `/healthz`).
+async fn healthz() -> &'static str {
+    "ok"
+}
 
 /// Build the application router.
 pub fn app() -> Router {
     Router::new()
-        .route("/", get(|| async { axum::response::Html(SHELL_HTML) }))
-        .route("/health", get(|| async { "ok" }))
+        .route("/", get(index))
+        .route("/healthz", get(healthz))
+        .route("/health", get(healthz))
+        .fallback(get(asset))
 }
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
@@ -50,15 +102,26 @@ mod tests {
 
     #[tokio::test]
     async fn health_route() {
+        for uri in ["/healthz", "/health"] {
+            let response = app()
+                .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{uri} answers 200");
+        }
+    }
+
+    #[tokio::test]
+    async fn unknown_asset_is_a_404() {
         let response = app()
             .oneshot(
                 Request::builder()
-                    .uri("/health")
+                    .uri("/assets/does-not-exist.js")
                     .body(Body::empty())
                     .unwrap(),
             )
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 }

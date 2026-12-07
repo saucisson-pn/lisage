@@ -1,0 +1,37 @@
+# Local development stack (M1-8): the app plus PostgreSQL.
+#   docker compose -f docker/compose.yml up --build
+# App on http://127.0.0.1:8095 (loopback only), Postgres on 127.0.0.1:5545.
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    ports:
+      - "127.0.0.1:8095:8080"
+    environment:
+      # Bind all interfaces INSIDE the container; the loopback contract is
+      # enforced host-side by the 127.0.0.1:8095 port mapping.
+      LISAGE_ADDR: 0.0.0.0:8080
+      DATABASE_URL: postgres://lisage:lisage@db:5432/lisage
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: lisage
+      POSTGRES_PASSWORD: lisage
+      POSTGRES_DB: lisage
+    ports:
+      - "127.0.0.1:5545:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lisage -d lisage"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - lisage-db:/var/lib/postgresql/data
+
+volumes:
+  lisage-db:
