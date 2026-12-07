@@ -1,14 +1,28 @@
-//! Charge dumper of the witness harness (M2-15, issue #27,
-//! ADR-0107): `confrontation dump-charge <charge> <argument>`
-//! serializes a charge in the standard stdin protocol on stdout - the
-//! exact input the orchestrator feeds to every containerized
-//! witness, so every tool builds its diagram from the same bytes. The
-//! lisage measurement lane lands with M2-16 (issue #28); this binary
-//! carries no measurement.
+//! Charge dumper and measurement lane of the witness harness
+//! (M2-15, issue #27, ADR-0107; the measurement lane lands with
+//! M2-16, issue #28): `confrontation dump-charge <charge>
+//! <argument>` serializes a charge in the standard stdin protocol on
+//! stdout - the exact input the orchestrator feeds to every
+//! containerized witness, so every tool builds its diagram from the
+//! same bytes. `confrontation measure-charge <charge> <argument>`
+//! runs the lisage lane: the same table the dumper serializes,
+//! compiled into the pool's classic BDD instance, measured - one
+//! JSON protocol line on stdout, the same keys the witnesses report.
+//! The lisage process runs on the host (no container cap): the
+//! orchestrator enforces the 1 GB rule on the reported peak.
 
 use std::process::ExitCode;
+use std::time::Instant;
 
-use lisage_bench::confrontation::{Charge, serialize_charge};
+use lisage_bench::confrontation::{
+    Charge, ChargeError, MAXIMUM_TRUTH_TABLE_VARIABLES, load_cnf, load_pnml, serialize_charge,
+    table_lcg,
+};
+use lisage_core::arena::Arena;
+use lisage_core::bdd::{BddController, compiler_bdd, count_nodes, count_satisfying};
+use lisage_core::interface::ControllerId;
+use lisage_core::observer::NoOpObserver;
+use lisage_core::transduction::ANCHOR;
 
 /// Exit code: incorrect usage.
 const CODE_USAGE: u8 = 2;
@@ -18,23 +32,42 @@ const USAGE_CHARGES: &str = "charges: alea-lcg <n> | cnf <path> | pnml <path>";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    if arguments.first().map(String::as_str) != Some("dump-charge") {
-        eprintln!("usage: confrontation dump-charge <charge> <argument>");
-        eprintln!("{USAGE_CHARGES}");
-        return ExitCode::from(CODE_USAGE);
+    match arguments.first().map(String::as_str) {
+        Some("dump-charge") => run_dump_charge(&arguments[1..]),
+        Some("measure-charge") => run_measure_charge(&arguments[1..]),
+        _ => usage(),
     }
-    let (name_charge, argument) = match (arguments.get(1), arguments.get(2)) {
+}
+
+/// Usage error: the line and the exit code, printed once.
+fn usage() -> ExitCode {
+    eprintln!("usage: confrontation <dump-charge|measure-charge> <charge> <argument>");
+    eprintln!("{USAGE_CHARGES}");
+    ExitCode::from(CODE_USAGE)
+}
+
+/// Parses the charge name and argument of a subcommand.
+fn parse_charge(arguments: &[String]) -> Result<(Charge, &str), ExitCode> {
+    let (name_charge, argument) = match (arguments.first(), arguments.get(1)) {
         (Some(name_charge), Some(argument)) => (name_charge, argument),
-        _ => {
-            eprintln!("usage: confrontation dump-charge <charge> <argument>");
-            eprintln!("{USAGE_CHARGES}");
-            return ExitCode::from(CODE_USAGE);
-        }
+        _ => return Err(usage()),
     };
-    let Some(charge) = Charge::from_name(name_charge) else {
-        eprintln!("unknown charge: {name_charge}");
-        eprintln!("{USAGE_CHARGES}");
-        return ExitCode::from(CODE_USAGE);
+    match Charge::from_name(name_charge) {
+        Some(charge) => Ok((charge, argument.as_str())),
+        None => {
+            eprintln!("unknown charge: {name_charge}");
+            eprintln!("{USAGE_CHARGES}");
+            Err(ExitCode::from(CODE_USAGE))
+        }
+    }
+}
+
+/// `dump-charge`: serializes the charge in the standard stdin
+/// protocol on stdout.
+fn run_dump_charge(arguments: &[String]) -> ExitCode {
+    let (charge, argument) = match parse_charge(arguments) {
+        Ok(parsed) => parsed,
+        Err(code) => return code,
     };
     match serialize_charge(&charge, argument) {
         Ok(serialized) => {
@@ -46,4 +79,105 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `measure-charge`: builds the charge table through the same
+/// generators the dumper reads, compiles the classic BDD instance of
+/// the pool, counts the nodes and the satisfying assignments, and
+/// prints the JSON protocol line.
+fn run_measure_charge(arguments: &[String]) -> ExitCode {
+    let (charge, argument) = match parse_charge(arguments) {
+        Ok(parsed) => parsed,
+        Err(code) => return code,
+    };
+    let started = Instant::now();
+    let (number_variables, table) = match charge_table(&charge, argument) {
+        Ok(built) => built,
+        Err(error) => {
+            eprintln!("confrontation: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut pool = Arena::new(
+        ControllerId(0),
+        BddController::new(number_variables),
+        Box::new(NoOpObserver),
+    );
+    let root = compiler_bdd(&mut pool, ANCHOR, number_variables, &table);
+    let nodes = count_nodes(&pool, root);
+    let satisfactions = match count_satisfying(&pool, root, number_variables) {
+        Ok(counted) => counted,
+        Err(error) => {
+            eprintln!("confrontation: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let time_ms = started.elapsed().as_secs_f64() * 1000.0;
+    println!(
+        "{{"tool":"lisage","variant":"classic-bdd","charge":"{}","parameters":"{}","time_ms":{:.3},"rss_max_kib":{},"nodes":{},"satisfactions":{}}}",
+        charge.label(),
+        escape_json(argument),
+        time_ms,
+        peak_rss_kib(),
+        nodes,
+        satisfactions
+    );
+    ExitCode::SUCCESS
+}
+
+/// Builds the charge table - the same generator the serialization
+/// reads, so the lane measures the same input the witnesses receive.
+fn charge_table(charge: &Charge, argument: &str) -> Result<(u32, Vec<bool>), ChargeError> {
+    match charge {
+        Charge::AleaLcg => {
+            let number_variables = argument.parse::<u32>().map_err(|_| {
+                ChargeError::GuardViolated {
+                    charge: charge.label(),
+                    detail: format!("unreadable variable count: {argument}"),
+                }
+            })?;
+            if number_variables == 0 || number_variables > MAXIMUM_TRUTH_TABLE_VARIABLES {
+                return Err(ChargeError::GuardViolated {
+                    charge: charge.label(),
+                    detail: format!(
+                        "variable count {number_variables} outside 1..={MAXIMUM_TRUTH_TABLE_VARIABLES}"
+                    ),
+                });
+            }
+            Ok((number_variables, table_lcg(number_variables)))
+        }
+        Charge::Cnf => load_cnf(argument),
+        Charge::Pnml => load_pnml(argument),
+    }
+}
+
+/// Escapes a string for the JSON protocol line (the charge arguments
+/// are plain paths; the escape stays minimal and honest).
+fn escape_json(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// Peak resident set of the process in KiB - the whole-process peak
+/// the containerized witnesses report equivalently. On Linux it
+/// reads VmHWM of /proc/self/status.
+#[cfg(target_os = "linux")]
+fn peak_rss_kib() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmHWM:") {
+            let kib = rest.trim().trim_end_matches("kB").trim();
+            if let Ok(value) = kib.parse::<u64>() {
+                return value;
+            }
+        }
+    }
+    0
+}
+
+/// Peak resident set elsewhere: the lane targets the Linux hosts of
+/// the confrontation (the containerized witnesses report the same
+/// whole-process peak); the honest report is zero, never a guess.
+#[cfg(not(target_os = "linux"))]
+fn peak_rss_kib() -> u64 {
+    0
 }
