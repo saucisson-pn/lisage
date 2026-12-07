@@ -1,5 +1,6 @@
 //! lisage-bench: differential harness, PBT, corpus benches, BDD witnesses.
 
+pub mod forms;
 pub mod philosophers;
 pub mod window;
 
