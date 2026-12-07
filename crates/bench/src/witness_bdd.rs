@@ -5,8 +5,8 @@
 //! the charges (BDD node count, satisfying assignments) are enforced
 //! in CI through this witness; the containerized external witnesses
 //! (CUDD, Sylvan, OxiDD, libDDD - ADR-0107) replay the same counts
-//! outside CI, and the kernel-side differential lands with the
-//! classic BDD instance (M2-16, issue #28).
+//! outside CI, and the kernel-side differential is enforced in CI
+//! since the classic BDD instance of M2-16 (issue #28).
 
 use std::collections::HashMap;
 
