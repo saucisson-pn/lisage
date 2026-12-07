@@ -40,20 +40,28 @@ impl From<PoolError> for CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::interface::{Anchor, ControllerId, Handle, NodeId};
     use std::error::Error as _;
 
     #[test]
     fn pool_errors_wrap_with_their_cause() {
         let error = CoreError::from(PoolError::UnknownNode(NodeId(9)));
-        assert_eq!(error.to_string(), "core pool error: unknown node: NodeId(9)");
+        assert_eq!(
+            error.to_string(),
+            "core pool error: unknown node: NodeId(9)"
+        );
         let source = error.source().expect("the cause is preserved");
         assert_eq!(source.to_string(), "unknown node: NodeId(9)");
     }
 
     #[test]
     fn handles_flow_through_the_same_cause() {
-        let handle = Handle { controller: ControllerId(0), anchor: Anchor(0), node: NodeId(4) };
+        let handle = Handle {
+            controller: ControllerId(0),
+            anchor: Anchor(0),
+            node: NodeId(4),
+        };
         let error = CoreError::from(PoolError::UnknownHandle(handle));
         assert!(error.to_string().contains("unknown handle"));
         assert!(error.source().is_some());
