@@ -1,4 +1,17 @@
-//! lisage-plan: orders, conversions, the profitability oracle.
+//! lisage-plan: level 2 - the representation plan (M2-10, issue
+//! #22). The orders are first-class values typed against the
+//! reference schemas of lisage-lang: alignment is typing, the
+//! conversions between orders are predicted before they are paid,
+//! the level tracks carry their tree shapes (the order view of the
+//! reader, M2-9). The planner consumes this contract downstream; the
+//! physical conversion at the pool is the M2-11 work (issue #23).
+//! This crate predicts, it never touches a diagram.
+
+pub mod error;
+pub mod order;
+pub mod vtree;
+
+pub use error::PlanError;
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
 pub fn crate_name() -> &'static str {
