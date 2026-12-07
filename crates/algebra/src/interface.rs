@@ -74,12 +74,8 @@ pub enum PoolError {
 impl std::fmt::Display for PoolError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            PoolError::UnknownNode(node) => {
-                write!(formatter, "unknown node: {node:?}")
-            }
-            PoolError::UnknownHandle(handle) => {
-                write!(formatter, "unknown handle: {handle:?}")
-            }
+            PoolError::UnknownNode(node) => write!(formatter, "unknown node: {node:?}"),
+            PoolError::UnknownHandle(handle) => write!(formatter, "unknown handle: {handle:?}"),
         }
     }
 }
@@ -493,11 +489,7 @@ mod tests {
                 1 => controller.transparent = !controller.transparent,
                 _ => controller.generalized = !controller.generalized,
             }
-            assert_ne!(
-                controller.fingerprint(),
-                baseline,
-                "axis {axis} must flip the fingerprint"
-            );
+            assert_ne!(controller.fingerprint(), baseline, "axis {axis} flips the fingerprint");
         }
     }
 
@@ -529,22 +521,20 @@ mod tests {
         let right = 5;
         let key = 1;
         let composed = group.compose(&left, &right);
-        assert_eq!(
-            group.apply(&composed, &key),
-            group.apply(&left, &group.apply(&right, &key))
-        );
+        let right_first = group.apply(&right, &key);
+        let left_first = group.apply(&left, &right_first);
+        assert_eq!(group.apply(&composed, &key), left_first);
     }
 
     #[test]
     fn cycle_group_neutral_and_inverse() {
         let group = ShiftGroup;
         let argument = 3;
-        assert_eq!(group.apply(&group.neutral(), &1), 1);
+        let neutral = group.neutral();
+        assert_eq!(group.apply(&neutral, &1), 1);
         let inverse = group.invert(&argument).expect("shifts are invertible");
-        assert_eq!(
-            group.apply(&group.compose(&argument, &inverse), &1),
-            group.apply(&group.neutral(), &1)
-        );
+        let undone = group.compose(&argument, &inverse);
+        assert_eq!(group.apply(&undone, &1), group.apply(&neutral, &1));
     }
 
     #[test]
@@ -560,15 +550,8 @@ mod tests {
 
     #[test]
     fn pool_error_display_names_the_cause() {
-        assert_eq!(
-            PoolError::UnknownNode(NodeId(3)).to_string(),
-            "unknown node: NodeId(3)"
-        );
-        let handle = Handle {
-            controller: ControllerId(0),
-            anchor: Anchor(0),
-            node: NodeId(3),
-        };
+        assert_eq!(PoolError::UnknownNode(NodeId(3)).to_string(), "unknown node: NodeId(3)");
+        let handle = Handle { controller: ControllerId(0), anchor: Anchor(0), node: NodeId(3) };
         let rendered = PoolError::UnknownHandle(handle).to_string();
         assert!(rendered.contains("unknown handle"));
         assert!(rendered.contains("NodeId(3)"));
