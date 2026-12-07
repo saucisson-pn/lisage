@@ -35,7 +35,9 @@
 //!
 //! Amended at M2-16 (issue #28): the classic BDD instance ([`bdd`])
 //! - the witness reading of identical reproduction (statement C6)
-//! over the amended contract, the arcs always explicit.
+//! over the amended contract, the arcs always explicit - and the
+//! structured orders of the sentential installations (re-exported
+//! as [`vtree`]).
 
 pub mod arena;
 pub mod bdd;
@@ -56,6 +58,7 @@ pub use lisage_algebra::reduction;
 pub use lisage_algebra::region;
 pub use lisage_algebra::relative;
 pub use lisage_algebra::transduction;
+pub use lisage_algebra::vtree;
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
 pub fn crate_name() -> &'static str {

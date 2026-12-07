@@ -23,6 +23,11 @@
 //! integer segments and the difference bound matrices with canonical
 //! closure. The keys read regions, the pool stays blind, the fold
 //! becomes an integral.
+//!
+//! The structured orders arrive at M2-16 (issue #28, [`vtree`]):
+//! the vtree of the sentential installations, the variables bare
+//! ordinals - the order is a framework parameter, the pool stays
+//! blind.
 
 pub mod class_bits;
 pub mod dbm;
@@ -31,6 +36,7 @@ pub mod reduction;
 pub mod region;
 pub mod relative;
 pub mod transduction;
+pub mod vtree;
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
 pub fn crate_name() -> &'static str {
