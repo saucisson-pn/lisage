@@ -9,8 +9,8 @@
 //! instantiated against the arena since M2-5 (issue #17): every
 //! one-, two- and three-arc form over the pinned universe is interned
 //! by value and by target and read back through the whole universe;
-//! the ZDD instance that exercises the generalized form with the
-//! installations stays at M2-16 (issue #28).
+//! the ZDD instance of M2-16 (issue #28) exercises the generalized
+//! form with the installations (crates/bench/src/zdd.rs).
 
 mod common;
 
