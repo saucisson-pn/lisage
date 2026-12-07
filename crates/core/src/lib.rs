@@ -23,6 +23,9 @@
 //! (re-exported as [`relative`]) - the pool stays blind, the reading
 //! stays on the algebra side.
 //!
+//! Amended at M2-13 (issue #25): the continuous delta (re-exported
+//! as [`region`] and [`dbm`]) - the region keys and the difference
+//! bound matrices declared on the controller side, the pool does not
 //! Amended at M2-14 (issue #26): the workshop kernel ([`workshop`]) -
 //! the typed request over the real pool, the measured triptych
 //! (shared, paths, unfolded), no phantom control; the pool does not
@@ -40,8 +43,10 @@ pub mod trace;
 pub(crate) mod unique;
 pub mod workshop;
 
+pub use lisage_algebra::dbm;
 pub use lisage_algebra::interface;
 pub use lisage_algebra::reduction;
+pub use lisage_algebra::region;
 pub use lisage_algebra::relative;
 pub use lisage_algebra::transduction;
 
