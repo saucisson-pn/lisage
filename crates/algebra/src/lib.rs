@@ -11,10 +11,16 @@
 //! The class and tag bits of the `NodeId` budget arrive at M2-11
 //! (issue #23, [`class_bits`]): the tripartite identifier arbitrated
 //! by the storage port (ADR-0105, proposed).
+//!
+//! The relative forms arrive at M2-12 (issue #24, [`relative`]): the
+//! composite anchors, the relative encoding and the canonical
+//! section of the sequence numbers - algebra side only, the pool
+//! stays blind.
 
 pub mod class_bits;
 pub mod interface;
 pub mod reduction;
+pub mod relative;
 pub mod transduction;
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
