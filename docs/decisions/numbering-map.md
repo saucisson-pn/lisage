@@ -12,7 +12,7 @@ next free, recorded in this map before the pull request opens.
 | 0100 | Rust adaptation of the gabarit mechanics (what is adapted, what is inert) | M1-2 | reserved (fixed by the plan) |
 | 0101 | Store contract | M1-6 | reserved (fixed by the plan) |
 | 0102 | SOCLE reduction chain (five rules as a total chain, adjacent guards) | M2-5 | reserved (fixed by the plan) |
-| 0103 | Core interface (Pool, KeyAlgebra, extended controller, Observer, blind pool) | M2-2 | reserved (fixed by the plan) |
+| 0103 | Core interface (Pool, KeyAlgebra, extended controller, Observer, blind pool) | M2-2 | draft (date-opened 2026-12-07, issue #14) |
 | 0104 | Memory observability (trace v1 events) | M2-9 | proposed |
 | 0105 | Arc store port, per-controller-instance layouts | M2-11 | proposed |
 | 0106 | Inline exact-class entries and owned resolve | M2-11 | proposed |
