@@ -15,6 +15,12 @@
 //! wait for their delivering issue are committed red (`#[ignore]`),
 //! fail when un-ignored, and name the issue that turns them green.
 //!
+//! The reading controllers (M2-5, issue #17) instantiate the arena of
+//! `lisage-core` over the same pinned universe: the corpus reading
+//! over the shift group and its complemented twin, with the
+//! designated group and the three reduction flags as data, so the
+//! per-statement properties run against a real pool.
+//!
 //! The module is linked into several test targets, each using a
 //! different subset, so the dead-code lint would fire on the unused
 //! subset per target: the allow is the standard shape for a shared
@@ -26,10 +32,14 @@
 use std::collections::BTreeMap;
 
 use lisage_bench::philosophers::Cell;
+use lisage_core::interface::Controller;
 use lisage_core::interface::CycleGroup;
+use lisage_core::interface::Fingerprint;
+use lisage_core::interface::FixingPolicy;
 use lisage_core::interface::KeyAlgebra;
 use lisage_core::interface::Level;
 use lisage_core::interface::NodeId;
+use lisage_core::reduction::rebase_over;
 
 /// Cardinality of the small swept universe of the test instances:
 /// five keys per level, wide enough that the normal form is not the
@@ -154,11 +164,20 @@ impl CycleGroup for ShiftGroup {
             .map(|(key, target)| (self.apply(argument, key), *target))
             .collect()
     }
+
+    fn rebase(&self, arcs: &BTreeMap<u8, NodeId>) -> (i64, BTreeMap<u8, NodeId>) {
+        // The kernel family of the shift group: one representative
+        // per kernel class, walked from the neutral (Z_CARDINALITY
+        // acting freely on the universe, so the family is the whole
+        // group).
+        rebase_over(self, &[0, 1, 2, 3, 4], arcs)
+    }
 }
 
 /// The two-element group of the universe (Z_2, the complemented
 /// encoding of the bestiary): the action mirrors the key around the
-/// universe, the composition is the exclusive or.
+/// universe when the argument is set, the composition is the
+/// exclusive or.
 pub struct ComplementGroup;
 
 impl CycleGroup for ComplementGroup {
@@ -193,6 +212,197 @@ impl CycleGroup for ComplementGroup {
         arcs.iter()
             .map(|(key, target)| (self.apply(argument, key), *target))
             .collect()
+    }
+
+    fn rebase(&self, arcs: &BTreeMap<u8, NodeId>) -> (bool, BTreeMap<u8, NodeId>) {
+        // The kernel family of the complement group: both elements,
+        // the neutral walked first.
+        rebase_over(self, &[false, true], arcs)
+    }
+}
+
+/// Corpus reading controller over the shift group (the relative
+/// encoding, M2-5 issue #17): the designated-group axis and the
+/// three reduction flags as data over the pinned universe, so the
+/// per-statement properties run against the arena.
+pub struct ShiftReading {
+    /// Whether the shift group is designated: the section applies.
+    pub designated: bool,
+    /// R-transparent active.
+    pub transparent: bool,
+    /// R-absorb active.
+    pub absorb: bool,
+    /// Generalized absorption (restoration by target; restoration
+    /// by value, the designated key only, when off).
+    pub generalized: bool,
+    /// Key algebra of the pinned universe.
+    pub keys: ModuloKeys,
+}
+
+impl ShiftReading {
+    /// The conventional corpus reading: section on, every rule
+    /// active, restoration by target.
+    pub fn conventional() -> Self {
+        ShiftReading {
+            designated: true,
+            transparent: true,
+            absorb: true,
+            generalized: true,
+            keys: ModuloKeys,
+        }
+    }
+
+    /// The value-side reading: the same, restoration by value (the
+    /// R-default spelling of statement A8).
+    pub fn value_side() -> Self {
+        ShiftReading {
+            designated: true,
+            transparent: true,
+            absorb: true,
+            generalized: false,
+            keys: ModuloKeys,
+        }
+    }
+}
+
+impl Controller for ShiftReading {
+    type Key = u8;
+    type Payload = bool;
+    type Argument = i64;
+    type Keys = ModuloKeys;
+
+    fn fingerprint(&self) -> Fingerprint {
+        let group = if self.designated {
+            Some(SHIFT_IDENTITY)
+        } else {
+            None
+        };
+        let designation = u64::from(self.keys.default(Level(0)));
+        Fingerprint::compose(
+            self.transparent,
+            self.absorb,
+            self.generalized,
+            group,
+            designation,
+            None,
+        )
+    }
+
+    fn keys(&self) -> &ModuloKeys {
+        &self.keys
+    }
+
+    fn default_payload(&self) -> bool {
+        false
+    }
+
+    fn collapse_active(&self) -> bool {
+        self.transparent
+    }
+
+    fn default_active(&self) -> bool {
+        self.absorb
+    }
+
+    fn generalized_absorption(&self) -> bool {
+        self.generalized
+    }
+
+    fn cycle_group(&self) -> Option<&dyn CycleGroup<Key = u8, Argument = i64>> {
+        if self.designated {
+            Some(&ShiftGroup)
+        } else {
+            None
+        }
+    }
+
+    fn fixing_policy(&self) -> FixingPolicy {
+        FixingPolicy::Off
+    }
+}
+
+/// Complemented twin of the corpus reading over the two-element
+/// group (the bestiary encoding): the same axes over the boolean
+/// channel histories.
+pub struct ComplementReading {
+    /// Whether the complement group is designated.
+    pub designated: bool,
+    /// R-transparent active.
+    pub transparent: bool,
+    /// R-absorb active.
+    pub absorb: bool,
+    /// Generalized absorption (restoration by target).
+    pub generalized: bool,
+    /// Key algebra of the pinned universe.
+    pub keys: ModuloKeys,
+}
+
+impl ComplementReading {
+    /// The conventional complemented reading.
+    pub fn conventional() -> Self {
+        ComplementReading {
+            designated: true,
+            transparent: true,
+            absorb: true,
+            generalized: true,
+            keys: ModuloKeys,
+        }
+    }
+}
+
+impl Controller for ComplementReading {
+    type Key = u8;
+    type Payload = bool;
+    type Argument = bool;
+    type Keys = ModuloKeys;
+
+    fn fingerprint(&self) -> Fingerprint {
+        let group = if self.designated {
+            Some(COMPLEMENT_IDENTITY)
+        } else {
+            None
+        };
+        let designation = u64::from(self.keys.default(Level(0)));
+        Fingerprint::compose(
+            self.transparent,
+            self.absorb,
+            self.generalized,
+            group,
+            designation,
+            None,
+        )
+    }
+
+    fn keys(&self) -> &ModuloKeys {
+        &self.keys
+    }
+
+    fn default_payload(&self) -> bool {
+        false
+    }
+
+    fn collapse_active(&self) -> bool {
+        self.transparent
+    }
+
+    fn default_active(&self) -> bool {
+        self.absorb
+    }
+
+    fn generalized_absorption(&self) -> bool {
+        self.generalized
+    }
+
+    fn cycle_group(&self) -> Option<&dyn CycleGroup<Key = u8, Argument = bool>> {
+        if self.designated {
+            Some(&ComplementGroup)
+        } else {
+            None
+        }
+    }
+
+    fn fixing_policy(&self) -> FixingPolicy {
+        FixingPolicy::Off
     }
 }
 

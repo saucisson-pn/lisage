@@ -2,6 +2,13 @@
 //! `core` pool - blind canonical storage, forms and handles. The
 //! `Send`/`Sync` bounds are frozen from here on (ADR-0103, draft).
 //!
+//! Amended at M2-5 (issue #17), with the arena that first implements
+//! the port: the nominal controller identity of the pool is data of
+//! the instance (a per-type constant cannot serve an arena generic
+//! over controllers, and the nominal identity is never the computed
+//! `Fingerprint`), and the cycle group gains `rebase`, the writing
+//! direction of the section the pool consults.
+//!
 //! Re-carried from the original repository (adr-0100, issue #6), adapted
 //! to this workspace: the contract lives in `lisage-algebra`,
 //! `lisage-core` implements the `Pool` port (arena at M2-5) and re-exports
@@ -121,6 +128,21 @@ pub trait CycleGroup: Send + Sync {
         argument: &Self::Argument,
         arcs: &BTreeMap<Self::Key, NodeId>,
     ) -> BTreeMap<Self::Key, NodeId>;
+
+    /// Canonical section of the orbit of `arcs` (R-section, the
+    /// writing direction - M2-5, issue #17): returns the base argument
+    /// and the rebased arcs, the stored form being the canonical
+    /// representative of its orbit and the base argument rising onto
+    /// the incoming edge, where the reading `section_arcs` applies it
+    /// back to the submitted keys. The group designates its own
+    /// canonical representative (min = 0 for the order (Z, +), the
+    /// lexicographic order of the arcs breaking the ties of a
+    /// wrapping section); the empty form is its own section, base
+    /// neutral.
+    fn rebase(
+        &self,
+        arcs: &BTreeMap<Self::Key, NodeId>,
+    ) -> (Self::Argument, BTreeMap<Self::Key, NodeId>);
 }
 
 /// Algebra of keys: canonical form, weight of a level, default
@@ -237,17 +259,21 @@ pub trait Controller: Send + Sync {
     /// Default payload of terminals (D_delta = D^def, statement A8).
     fn default_payload(&self) -> Self::Payload;
 
-    /// R-share active (default: yes).
+    /// R-transparent active, the rule absorbing R-collapse (default:
+    /// yes).
     fn collapse_active(&self) -> bool {
         true
     }
 
-    /// R-transparent active (default: yes).
+    /// R-absorb active, the rule absorbing R-default under the
+    /// verified convention D_delta = D^def (default: yes).
     fn default_active(&self) -> bool {
         true
     }
 
-    /// Generalized absorption active (default: no).
+    /// Generalized absorption active: R-absorb by target - every edge
+    /// to D^def disappears, whatever its label - instead of by value,
+    /// the R-default spelling (the designated key only). Default: no.
     fn generalized_absorption(&self) -> bool {
         false
     }
@@ -285,8 +311,12 @@ pub trait Pool: Send + Sync {
     /// Payload type of the stored terminals.
     type Payload;
 
-    /// Nominal identity of the owning controller.
-    const CONTROLLER: ControllerId;
+    /// Nominal identity of the owning controller: data of the pool
+    /// instance (M2-5, issue #17) - a per-type constant cannot serve
+    /// an arena generic over controllers, and the nominal identity is
+    /// never the computed `Fingerprint` (ADR-0103, decision 4: the
+    /// reading configuration is data, not identity).
+    fn controller_id(&self) -> ControllerId;
 
     /// Intern `form` at `anchor`, returning its node identifier
     /// (creation order).
@@ -295,7 +325,7 @@ pub trait Pool: Send + Sync {
     /// Resolve a node back to its form, or `PoolError` when unknown.
     fn resolve(&self, node: NodeId) -> Result<Form<Self::Key, Self::Payload>, PoolError>;
 
-    /// Handle of `node` at `anchor`, owned by `Self::CONTROLLER`.
+    /// Handle of `node` at `anchor`, owned by this pool's controller.
     fn handle(&self, node: NodeId, anchor: Anchor) -> Handle;
 
     /// Number of interned nodes.
@@ -397,6 +427,13 @@ mod tests {
             arcs.iter()
                 .map(|(key, node)| (self.apply(argument, key), *node))
                 .collect()
+        }
+
+        fn rebase(&self, arcs: &BTreeMap<u8, NodeId>) -> (i64, BTreeMap<u8, NodeId>) {
+            // The kernel family of the two-element universe: both
+            // representatives, the lexicographically smallest image
+            // winning (the first candidate winning ties).
+            crate::reduction::rebase_over(self, &[0, 1], arcs)
         }
     }
 
@@ -606,6 +643,27 @@ mod tests {
         let shifted = group.section_arcs(&1, &arcs);
         assert_eq!(shifted.get(&1), Some(&NodeId(1)));
         assert_eq!(shifted.get(&0), Some(&NodeId(2)));
+    }
+
+    #[test]
+    fn rebase_is_the_canonical_section_of_the_reading() {
+        let group = ShiftGroup;
+        let mut arcs = BTreeMap::new();
+        arcs.insert(1u8, NodeId(2));
+        let (base, rebased) = group.rebase(&arcs);
+        assert_eq!(rebased.get(&0), Some(&NodeId(2)));
+        // The reading through the base restitutes the submitted keys.
+        assert_eq!(group.section_arcs(&base, &rebased), arcs);
+    }
+
+    #[test]
+    fn rebase_keeps_the_canonical_form_fixed() {
+        let group = ShiftGroup;
+        let mut arcs = BTreeMap::new();
+        arcs.insert(0u8, NodeId(1));
+        let (base, rebased) = group.rebase(&arcs);
+        assert_eq!(base, group.neutral());
+        assert_eq!(rebased, arcs);
     }
 
     #[test]

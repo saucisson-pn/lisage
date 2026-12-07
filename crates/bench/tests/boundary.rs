@@ -124,7 +124,6 @@ fn the_contract_signatures_are_frozen() {
         "pub trait Pool: Send + Sync",
         "pub struct Fingerprint(pub u64)",
         "pub enum FixingPolicy",
-        "const CONTROLLER: ControllerId;",
         "fn fingerprint(&self) -> Fingerprint",
         "fn fixing_policy(&self) -> FixingPolicy",
         "pub struct InputArc<Argument>",
