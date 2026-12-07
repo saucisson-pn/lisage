@@ -1,0 +1,79 @@
+name: deploy-daily
+
+# M1-10: only the daily branch is deployed, on every green build. The image
+# is tagged with the commit SHA (N3: a deployment is identified by its SHA,
+# never a mutable alias) plus the moving `daily` tag. The service stays
+# loopback-bound on the VPS; proxy, TLS and DNS stay with the human.
+
+on:
+  push:
+    branches: [daily]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/saucisson-pn/lisage
+
+jobs:
+  build:
+    name: Build and push the image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push (SHA + daily tags)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:daily
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to the VPS and canary-check
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Install the pinned host key
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.VPS_SSH_HOST_KEY }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Write the private key (openssh format) and test the connection
+        run: |
+          printf '%s' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/vps_deploy_key
+          chmod 600 ~/.ssh/vps_deploy_key
+          ssh -i ~/.ssh/vps_deploy_key -o BatchMode=yes deploy@${{ secrets.VPS_HOST }} 'echo ssh-ok'
+
+      - name: Stage /opt/lisage (compose file + env from secrets)
+        run: |
+          ssh -i ~/.ssh/vps_deploy_key -o BatchMode=yes deploy@${{ secrets.VPS_HOST }} 'mkdir -p /opt/lisage'
+          scp -i ~/.ssh/vps_deploy_key -o BatchMode=yes docker/compose.prod.yml deploy@${{ secrets.VPS_HOST }}:/opt/lisage/compose.yml
+          ssh -i ~/.ssh/vps_deploy_key -o BatchMode=yes deploy@${{ secrets.VPS_HOST }} \
+            "printf 'DATABASE_URL=%s\nLISAGE_ADDR=0.0.0.0:8080\n' '${{ secrets.LISAGE_DATABASE_URL }}' > /opt/lisage/.env && chmod 600 /opt/lisage/.env"
+
+      - name: Pull and roll the container
+        run: |
+          ssh -i ~/.ssh/vps_deploy_key -o BatchMode=yes deploy@${{ secrets.VPS_HOST }} \
+            "cd /opt/lisage && IMAGE_TAG=${{ github.sha }} docker compose -f compose.yml pull app && IMAGE_TAG=${{ github.sha }} docker compose -f compose.yml up -d app"
+
+      - name: Canary - GET /healthz on the loopback port must answer 200
+        run: |
+          ssh -i ~/.ssh/vps_deploy_key -o BatchMode=yes deploy@${{ secrets.VPS_HOST }} \
+            "curl -fsS -o /dev/null -w 'canary /healthz: %{http_code}\n' http://127.0.0.1:8095/healthz"

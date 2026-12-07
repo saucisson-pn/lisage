@@ -1,0 +1,17 @@
+# Production compose (M1-10), deployed by .github/workflows/deploy.yml to
+# /opt/lisage on the VPS. The app binds all interfaces inside its container;
+# the loopback contract lives in the host-side port mapping (127.0.0.1:8095).
+# The environment (DATABASE_URL, later AUTH_*) comes from /opt/lisage/.env,
+# written by the pipeline from GitHub secrets - never committed.
+services:
+  app:
+    image: ghcr.io/saucisson-pn/lisage:${IMAGE_TAG:-latest}
+    env_file:
+      - /opt/lisage/.env
+    environment:
+      LISAGE_ADDR: 0.0.0.0:8080
+    ports:
+      - "127.0.0.1:8095:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
