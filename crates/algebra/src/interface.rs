@@ -13,8 +13,19 @@
 //! to this workspace: the contract lives in `lisage-algebra`,
 //! `lisage-core` implements the `Pool` port (arena at M2-5) and re-exports
 //! these types.
+//!
+//! Amended at M2-11 (issue #23): the arc storage becomes a port
+//! ([`ArcStore`], [`ArcRun`], re-carried as ADR-0105, proposed) - the
+//! two run families behind one type, the family chosen in
+//! normalization - and the key algebra gains the ordinal rank contract
+//! of the dense family plus the per-level key width (MEM-16): every
+//! added method carries its default, so no implementing algebra
+//! breaks and the node forms keep their `BTreeMap` storage until the
+//! form itself carries the run families (next commits).
 
 use std::collections::BTreeMap;
+use std::fmt::Debug;
+use std::sync::Arc;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::Hasher;
 
@@ -66,6 +77,427 @@ pub enum Form<Key, Payload> {
         /// Arcs by key, ordered.
         arcs: BTreeMap<Key, NodeId>,
     },
+}
+
+/// Arc storage port (MEM-3, ADR-0105, proposed): the minimal contract
+/// the reductions and the transductions see - the ordered iteration of
+/// the `(key, target)` pairs, plus the size. Insertion lives on the
+/// builder side ([`ArcStoreBuilder`]). The default instance is the
+/// `BTreeMap<Key, NodeId>` the forms carry today; another layout (the
+/// sorted run of MEM-5, the dense ordinal family of MEM-12) implements
+/// the same port.
+pub trait ArcStore: Send + Sync {
+    /// Arc key: decision value of a level.
+    type Key: Clone + Ord + Hash + Debug + Send + Sync;
+
+    /// Builder producing this store (insertion side).
+    type Builder: ArcStoreBuilder<Store = Self>;
+
+    /// Ordered iteration of the `(key, target)` pairs.
+    fn iter(&self) -> impl Iterator<Item = (&Self::Key, &NodeId)>;
+
+    /// Number of arcs.
+    fn len(&self) -> usize;
+
+    /// True when the store holds no arc.
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// Builder side of an [`ArcStore`]: insertion of `(key, target)` pairs,
+/// then build. The reductions and the transductions never see this
+/// side.
+pub trait ArcStoreBuilder {
+    /// Arc key: decision value of a level.
+    type Key: Clone + Ord + Hash + Debug + Send + Sync;
+
+    /// Store produced by [`ArcStoreBuilder::build`].
+    type Store: ArcStore<Key = Self::Key>;
+
+    /// Insert one `(key, target)` pair.
+    fn insert(&mut self, key: Self::Key, target: NodeId);
+
+    /// Build the store.
+    fn build(self) -> Self::Store;
+}
+
+impl<Key> ArcStore for BTreeMap<Key, NodeId>
+where
+    Key: Clone + Ord + Hash + Debug + Send + Sync,
+{
+    type Key = Key;
+    type Builder = Self;
+
+    fn iter(&self) -> impl Iterator<Item = (&Self::Key, &NodeId)> {
+        BTreeMap::iter(self)
+    }
+
+    fn len(&self) -> usize {
+        BTreeMap::len(self)
+    }
+}
+
+impl<Key> ArcStoreBuilder for BTreeMap<Key, NodeId>
+where
+    Key: Clone + Ord + Hash + Debug + Send + Sync,
+{
+    type Key = Key;
+    type Store = Self;
+
+    fn insert(&mut self, key: Self::Key, target: NodeId) {
+        BTreeMap::insert(self, key, target);
+    }
+
+    fn build(self) -> Self::Store {
+        self
+    }
+}
+
+/// Payload of the dense ordinal family (MEM-12): one `Option<NodeId>`
+/// slot per rank of the level - 8 bytes, the key elided and re-emitted
+/// by rank - plus the shared per-level enumeration that re-emits the
+/// keys (rank/unrank, MEM-16). Boxed so the [`ArcRun`] enum keeps its
+/// 16-byte layout: the per-slot saving stays out of the inline entry
+/// size (ADR-0106, proposed).
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct DenseRun<Key> {
+    /// Shared enumeration of the level's domain in rank order, one
+    /// `Arc` per level cloned per node (no per-node allocation).
+    pub keys: Arc<[Key]>,
+    /// Targets by rank; `None` = hole = default not stored.
+    pub slots: Box<[Option<NodeId>]>,
+}
+
+/// Arc storage of a node (MEM-5 sorted run, MEM-12 dense ordinal,
+/// ADR-0105): two families behind the same type, the family being
+/// chosen in normalization ([`ArcRun::choose_dense_family`]).
+/// - [`ArcRun::Sorted`]: `Box<[(key, target)]>` sorted by key, one
+///   entry per key - the default family, built by
+///   [`ArcRun::from_pairs`].
+/// - [`ArcRun::Dense`]: one slot per rank of the level, holes = the
+///   default not stored.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum ArcRun<Key> {
+    /// Sorted run (MEM-5): the default family.
+    Sorted(Box<[(Key, NodeId)]>),
+    /// Dense ordinal family (MEM-12).
+    Dense(Box<DenseRun<Key>>),
+}
+
+impl<Key> Default for ArcRun<Key> {
+    fn default() -> Self {
+        ArcRun::Sorted(Box::default())
+    }
+}
+
+impl<Key> ArcRun<Key>
+where
+    Key: Clone + Ord + Hash + Debug + Send + Sync,
+{
+    /// Build a sorted run from pairs, keeping the LAST target of each
+    /// key: vec, sort, then dedup - one allocation for the common
+    /// duplicate-free case, against one tree-node allocation per pair
+    /// for the `BTreeMap` build.
+    pub fn from_pairs(pairs: impl IntoIterator<Item = (Key, NodeId)>) -> Self {
+        let iter = pairs.into_iter();
+        let (lower, upper) = iter.size_hint();
+        let mut vec: Vec<(Key, NodeId)> = Vec::with_capacity(upper.unwrap_or(lower));
+        vec.extend(iter);
+        vec.sort_by(|left, right| left.0.cmp(&right.0));
+        vec.dedup_by(|later, retained| {
+            if later.0 == retained.0 {
+                retained.1 = later.1;
+                true
+            } else {
+                false
+            }
+        });
+        ArcRun::Sorted(vec.into_boxed_slice())
+    }
+
+    /// MEM-12: choose the dense ordinal family when every key of
+    /// `arcs` has a rank in `keys` at `level` and the fill is at least
+    /// one third (threshold `4·|Val(l)| ≤ 12·arcs`); otherwise keep the
+    /// sorted run. The choice is deterministic in (level, keys,
+    /// content), so C1 holds: the same semantic form always lands in
+    /// the same family.
+    pub fn choose_dense_family<K: KeyAlgebra<Key = Key>>(
+        level: Level,
+        keys: &K,
+        arcs: ArcRun<Key>,
+    ) -> ArcRun<Key> {
+        let ArcRun::Sorted(pairs) = &arcs else {
+            return arcs;
+        };
+        let cardinality = keys.cardinality(level);
+        let arcs_len = pairs.len() as u64;
+        // Checked arithmetic: an open domain (cardinality near
+        // u64::MAX) can never satisfy the threshold - never dense, no
+        // overflow.
+        let dense_eligible = match cardinality.checked_mul(4) {
+            None => false,
+            Some(four_cardinality) => four_cardinality <= 12u64.saturating_mul(arcs_len),
+        };
+        if !dense_eligible {
+            return arcs;
+        }
+        // The key is elided from the slots; the shared per-level
+        // enumeration re-emits it by rank.
+        let table = keys.enumeration(level);
+        let mut slots: Vec<Option<NodeId>> = vec![None; table.len()];
+        for (key, target) in pairs.iter() {
+            match keys.rank(level, key) {
+                Some(rank) if (rank as usize) < slots.len() => {
+                    slots[rank as usize] = Some(*target);
+                }
+                _ => return arcs,
+            }
+        }
+        ArcRun::Dense(Box::new(DenseRun {
+            keys: table,
+            slots: slots.into_boxed_slice(),
+        }))
+    }
+
+    /// Is this the dense ordinal family (MEM-12)?
+    pub fn is_dense(&self) -> bool {
+        matches!(self, ArcRun::Dense(_))
+    }
+
+    /// Target of `key`, if present.
+    pub fn get(&self, key: &Key) -> Option<&NodeId> {
+        match self {
+            ArcRun::Sorted(pairs) => pairs
+                .binary_search_by(|(candidate, _)| candidate.cmp(key))
+                .ok()
+                .map(|index| &pairs[index].1),
+            ArcRun::Dense(dense) => dense
+                .keys
+                .iter()
+                .position(|candidate| candidate == key)
+                .and_then(|rank| dense.slots.get(rank).and_then(|slot| slot.as_ref())),
+        }
+    }
+
+    /// Is `key` present?
+    pub fn contains_key(&self, key: &Key) -> bool {
+        self.get(key).is_some()
+    }
+
+    /// Ordered iteration of the `(key, target)` pairs (key order for
+    /// the sorted run, rank order for the dense family). Concrete
+    /// iterator, no boxed `dyn`: the intern path calls `iter()` several
+    /// times per interning (unique-table probes, normalization,
+    /// reductions).
+    pub fn iter(&self) -> ArcRunIter<'_, Key> {
+        ArcRunIter::new(self)
+    }
+
+    /// Iteration over the targets, in key/rank order.
+    pub fn values(&self) -> impl DoubleEndedIterator<Item = &NodeId> {
+        self.iter().map(|(_, target)| target)
+    }
+
+    /// Iteration over the keys, in order.
+    pub fn keys(&self) -> impl DoubleEndedIterator<Item = &Key> {
+        self.iter().map(|(key, _)| key)
+    }
+
+    /// Number of arcs.
+    pub fn len(&self) -> usize {
+        match self {
+            ArcRun::Sorted(pairs) => pairs.len(),
+            ArcRun::Dense(dense) => dense.slots.iter().filter(|slot| slot.is_some()).count(),
+        }
+    }
+
+    /// True when the run holds no arc.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// Allocation-free double-ended iteration over an [`ArcRun`]: scans the
+/// underlying storage between `front` and `back`, skipping the holes of
+/// the dense family.
+pub struct ArcRunIter<'a, Key> {
+    run: &'a ArcRun<Key>,
+    front: usize,
+    back: usize,
+}
+
+impl<'a, Key> ArcRunIter<'a, Key> {
+    fn new(run: &'a ArcRun<Key>) -> Self {
+        let len = match run {
+            ArcRun::Sorted(pairs) => pairs.len(),
+            ArcRun::Dense(dense) => dense.slots.len(),
+        };
+        ArcRunIter {
+            run,
+            front: 0,
+            back: len,
+        }
+    }
+
+    fn get(&self, index: usize) -> Option<(&'a Key, &'a NodeId)> {
+        match self.run {
+            ArcRun::Sorted(pairs) => pairs.get(index).map(|(key, target)| (key, target)),
+            // The key of slot `index` is re-emitted by rank from the
+            // shared enumeration - the iteration order (rank order) and
+            // the yielded pairs are exactly those of the stored form.
+            ArcRun::Dense(dense) => dense
+                .slots
+                .get(index)
+                .and_then(|slot| slot.as_ref().map(|target| (&dense.keys[index], target))),
+        }
+    }
+}
+
+impl<'a, Key> Iterator for ArcRunIter<'a, Key> {
+    type Item = (&'a Key, &'a NodeId);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while self.front < self.back {
+            let index = self.front;
+            self.front += 1;
+            if let Some(pair) = self.get(index) {
+                return Some(pair);
+            }
+        }
+        None
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (0, Some(self.back - self.front))
+    }
+}
+
+impl<'a, Key> DoubleEndedIterator for ArcRunIter<'a, Key> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        while self.front < self.back {
+            self.back -= 1;
+            if let Some(pair) = self.get(self.back) {
+                return Some(pair);
+            }
+        }
+        None
+    }
+}
+
+impl<Key> std::iter::FromIterator<(Key, NodeId)> for ArcRun<Key>
+where
+    Key: Clone + Ord + Hash + Debug + Send + Sync,
+{
+    /// Collect with "last write wins" semantics, then sort.
+    fn from_iter<Pairs: IntoIterator<Item = (Key, NodeId)>>(pairs: Pairs) -> Self {
+        ArcRun::from_pairs(pairs)
+    }
+}
+
+impl<Key> IntoIterator for ArcRun<Key>
+where
+    Key: Clone + Ord + Hash + Debug + Send + Sync,
+{
+    type Item = (Key, NodeId);
+    type IntoIter = std::vec::IntoIter<(Key, NodeId)>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        match self {
+            ArcRun::Sorted(pairs) => pairs.into_vec().into_iter(),
+            ArcRun::Dense(dense) => dense
+                .slots
+                .into_vec()
+                .into_iter()
+                .enumerate()
+                .filter_map(|(rank, slot)| {
+                    slot.map(|target| (dense.keys[rank].clone(), target))
+                })
+                .collect::<Vec<_>>()
+                .into_iter(),
+        }
+    }
+}
+
+impl<'a, Key> IntoIterator for &'a ArcRun<Key>
+where
+    Key: Clone + Ord + Hash + Debug + Send + Sync,
+{
+    type Item = (&'a Key, &'a NodeId);
+    type IntoIter = Box<dyn Iterator<Item = (&'a Key, &'a NodeId)> + 'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        Box::new(self.iter())
+    }
+}
+
+impl<Key> From<BTreeMap<Key, NodeId>> for ArcRun<Key>
+where
+    Key: Clone + Ord + Hash + Debug + Send + Sync,
+{
+    fn from(map: BTreeMap<Key, NodeId>) -> Self {
+        ArcRun::Sorted(map.into_iter().collect())
+    }
+}
+
+impl<Key> std::ops::Index<&Key> for ArcRun<Key>
+where
+    Key: Clone + Ord + Hash + Debug + Send + Sync,
+{
+    type Output = NodeId;
+
+    fn index(&self, key: &Key) -> &Self::Output {
+        self.get(key).expect("arc key absent from the run")
+    }
+}
+
+impl<Key> ArcStore for ArcRun<Key>
+where
+    Key: Clone + Ord + Hash + Debug + Send + Sync,
+{
+    type Key = Key;
+    type Builder = ArcRunBuilder<Key>;
+
+    fn iter(&self) -> impl Iterator<Item = (&Self::Key, &NodeId)> {
+        self.iter()
+    }
+
+    fn len(&self) -> usize {
+        self.len()
+    }
+}
+
+/// Builder of an [`ArcRun`]: insertion with "last write wins"
+/// semantics, sorted run produced by [`ArcStoreBuilder::build`].
+pub struct ArcRunBuilder<Key> {
+    map: BTreeMap<Key, NodeId>,
+}
+
+impl<Key> Default for ArcRunBuilder<Key>
+where
+    Key: Clone + Ord + Hash + Debug + Send + Sync,
+{
+    fn default() -> Self {
+        ArcRunBuilder {
+            map: BTreeMap::new(),
+        }
+    }
+}
+
+impl<Key> ArcStoreBuilder for ArcRunBuilder<Key>
+where
+    Key: Clone + Ord + Hash + Debug + Send + Sync,
+{
+    type Key = Key;
+    type Store = ArcRun<Key>;
+
+    fn insert(&mut self, key: Self::Key, target: NodeId) {
+        self.map.insert(key, target);
+    }
+
+    fn build(self) -> Self::Store {
+        ArcRun::from(self.map)
+    }
 }
 
 /// Typed error of the pool port: unknown identifiers, cause preserved
@@ -158,6 +590,99 @@ pub trait KeyAlgebra: Send + Sync {
     /// Default designation D^def = D_delta (statement A8): value-side
     /// encoding of R-absorb.
     fn default(&self, level: Level) -> Self::Key;
+
+    /// Ordinal rank of a key in the level's enumeration (MEM-4,
+    /// ADR-0105): `Some(rank)` when the level's domain is bounded and
+    /// the key belongs to it, `None` otherwise. The default `None`
+    /// declares the absence of rank properly (unbounded domain: the
+    /// sorted family is unchanged), so the dense ordinal storage
+    /// (MEM-12) writes no code per controller. An algebra defining
+    /// `rank` without `unrank` stays on the sorted family.
+    fn rank(&self, _level: Level, _key: &Self::Key) -> Option<u64> {
+        None
+    }
+
+    /// Inverse of [`KeyAlgebra::rank`]: the key of ordinal `rank` in
+    /// the level's enumeration, `None` when the domain is unbounded
+    /// or `rank` is out of range.
+    fn unrank(&self, _level: Level, _rank: u64) -> Option<Self::Key> {
+        None
+    }
+
+    /// Shared enumeration of the level's domain in rank order
+    /// (MEM-16): `enumeration(level)[rank] == unrank(level, rank)`.
+    /// The dense family stores one `Arc` clone of this table per node
+    /// and re-emits the key of a slot by its rank, so algebras with a
+    /// bounded domain override this with a cached table - the default
+    /// rebuilds it from `unrank` on each call.
+    fn enumeration(&self, level: Level) -> Arc<[Self::Key]> {
+        let cardinality = self.cardinality(level);
+        let mut table = Vec::new();
+        for rank in 0..cardinality {
+            match self.unrank(level, rank) {
+                Some(key) => table.push(key),
+                None => break,
+            }
+        }
+        table.into()
+    }
+
+    /// Declarative overload of the class field width `b` of `NodeId`
+    /// (MEM-8, ADR-0105): when declared, it wins over the runtime
+    /// derivation from the cardinalities. `None` by default: the
+    /// width is derived.
+    fn declared_class_bits(&self) -> Option<u32> {
+        None
+    }
+
+    /// Number of levels of the universe sweep, used to derive the
+    /// class width `b` at pool creation (MEM-8, MEM-9). Default `1`:
+    /// algebras whose cardinality is level-independent need no more.
+    fn sweep_levels(&self) -> u32 {
+        1
+    }
+
+    /// Declared key width of a level (MEM-16): `U8` when the
+    /// cardinality fits in 8 bits, `U16` up to 16 bits, `U32` up to
+    /// 32 bits; `None` on an open domain (cardinality beyond 32
+    /// bits), where no narrowing is lossless.
+    fn key_width(&self, level: Level) -> Option<KeyWidth> {
+        match self.cardinality(level) {
+            cardinality if cardinality <= 1 << 8 => Some(KeyWidth::U8),
+            cardinality if cardinality <= 1 << 16 => Some(KeyWidth::U16),
+            cardinality if cardinality <= u32::MAX as u64 => Some(KeyWidth::U32),
+            _ => None,
+        }
+    }
+
+    /// Narrow a key to its 32-bit storage form (MEM-16, ADR-0106,
+    /// proposed): the ordinal rank of the key in the level's
+    /// enumeration, when the level's domain is bounded and the rank
+    /// fits in 32 bits. `None` on an open domain: the node keeps the
+    /// full-width key run (the catch-all class).
+    fn narrow(&self, level: Level, key: &Self::Key) -> Option<u32> {
+        self.key_width(level)?;
+        self.rank(level, key).and_then(|rank| u32::try_from(rank).ok())
+    }
+
+    /// Inverse of [`KeyAlgebra::narrow`]: the key of a narrowed 32-bit
+    /// form, `None` when the domain is open or the form is out of
+    /// range.
+    fn widen(&self, level: Level, narrowed: u32) -> Option<Self::Key> {
+        self.unrank(level, u64::from(narrowed))
+    }
+}
+
+/// Declared key width of a level (MEM-16), derived from the level's
+/// cardinality: the narrowest lossless storage width.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum KeyWidth {
+    /// Cardinality that fits in 8 bits.
+    U8,
+    /// Cardinality that fits in 16 bits.
+    U16,
+    /// Cardinality that fits in 32 bits.
+    U32,
 }
 
 /// Reading-configuration fingerprint of a controller (issue #412):
@@ -622,5 +1147,285 @@ mod tests {
         assert_send_sync::<dyn CycleGroup<Key = u8, Argument = i64>>();
         assert_send_sync::<Handle>();
         assert_send_sync::<Form<u8, bool>>();
+    }
+
+    #[test]
+    fn run_types_are_send_and_sync() {
+        assert_send_sync::<ArcRun<u8>>();
+        assert_send_sync::<DenseRun<u8>>();
+        assert_send_sync::<ArcRunBuilder<u8>>();
+    }
+
+    /// ALIGN-0 witness (superseded at ALIGN-2, kept as the layout
+    /// premise): a dense-family slot storing the narrowed key is
+    /// `Option<(u32, NodeId)>` = 12 bytes, no niche; the index-free
+    /// `Option<NodeId>` is 8 bytes.
+    #[test]
+    fn test_align0_option_dense_slot_is_12_bytes() {
+        assert_eq!(std::mem::size_of::<(u32, NodeId)>(), 8);
+        assert_eq!(std::mem::size_of::<Option<(u32, NodeId)>>(), 12);
+        assert_eq!(std::mem::size_of::<Option<NodeId>>(), 8);
+    }
+
+    /// ALIGN-2 witness (MEM-12): the dense-family slot is
+    /// `Option<NodeId>` = 8 bytes, the key elided and re-emitted by
+    /// rank; the ALIGN-0 layout for u64 keys was 24 bytes per slot.
+    #[test]
+    fn test_align2_dense_slot_is_8_bytes() {
+        assert_eq!(std::mem::size_of::<Option<NodeId>>(), 8);
+        assert_eq!(std::mem::size_of::<(u64, NodeId)>(), 16);
+        assert_eq!(std::mem::size_of::<Option<(u64, NodeId)>>(), 24);
+    }
+
+    #[derive(Clone, Copy)]
+    struct RankedKeys {
+        cardinality: u64,
+        ranked: bool,
+    }
+
+    impl KeyAlgebra for RankedKeys {
+        type Key = u32;
+
+        fn normal_form(&self, key: &u32) -> u32 {
+            *key
+        }
+
+        fn cardinality(&self, _level: Level) -> u64 {
+            self.cardinality
+        }
+
+        fn default(&self, _level: Level) -> u32 {
+            0
+        }
+
+        fn rank(&self, _level: Level, key: &u32) -> Option<u64> {
+            self.ranked.then_some(u64::from(*key))
+        }
+
+        fn unrank(&self, _level: Level, rank: u64) -> Option<u32> {
+            if self.ranked {
+                u32::try_from(rank).ok()
+            } else {
+                None
+            }
+        }
+    }
+
+    /// An algebra whose enumeration truncates before its cardinality:
+    /// `rank` answers, `unrank` stops at 2, so the shared table is
+    /// shorter than the ranks it is asked to store.
+    #[derive(Clone, Copy)]
+    struct PartialKeys;
+
+    impl KeyAlgebra for PartialKeys {
+        type Key = u32;
+
+        fn normal_form(&self, key: &u32) -> u32 {
+            *key
+        }
+
+        fn cardinality(&self, _level: Level) -> u64 {
+            4
+        }
+
+        fn default(&self, _level: Level) -> u32 {
+            0
+        }
+
+        fn rank(&self, _level: Level, key: &u32) -> Option<u64> {
+            Some(u64::from(*key))
+        }
+
+        fn unrank(&self, _level: Level, rank: u64) -> Option<u32> {
+            (rank < 2).then_some(rank as u32)
+        }
+    }
+
+    /// The threshold (MEM-12): one third of the table filled chooses
+    /// the dense family - here 3 arcs over a table of 4, `16 ≤ 36`.
+    #[test]
+    fn test_dense_family_at_one_third_fill() {
+        let keys = RankedKeys { cardinality: 4, ranked: true };
+        let run = ArcRun::from_pairs([(0u32, NodeId(1)), (1, NodeId(2)), (3, NodeId(3))]);
+        let dense = ArcRun::choose_dense_family(Level(0), &keys, run);
+        assert!(dense.is_dense(), "3 arcs over a 4-table fill the third");
+        assert_eq!(dense.len(), 3);
+        let ArcRun::Dense(payload) = &dense else {
+            panic!("the family was chosen");
+        };
+        assert_eq!(payload.slots.len(), 4, "one slot per rank of the table");
+        assert_eq!(payload.slots[2], None, "the missing rank is a hole");
+        assert_eq!(payload.slots[3], Some(NodeId(3)));
+        assert_eq!(
+            payload.keys.to_vec(),
+            vec![0u32, 1, 2, 3],
+            "the shared enumeration is the level table"
+        );
+    }
+
+    /// Below the threshold the sorted run survives: 1 arc over a
+    /// 4-table, `16 > 12`.
+    #[test]
+    fn test_dense_family_below_the_threshold_stays_sorted() {
+        let keys = RankedKeys { cardinality: 4, ranked: true };
+        let run = ArcRun::from_pairs([(0u32, NodeId(1))]);
+        let chosen = ArcRun::choose_dense_family(Level(0), &keys, run);
+        assert!(!chosen.is_dense(), "one arc is a sorted run");
+    }
+
+    /// An open domain (cardinality near `u64::MAX`) never multiplies
+    /// into the threshold: checked arithmetic, no overflow, sorted.
+    #[test]
+    fn test_dense_family_rejects_open_domains() {
+        let keys = RankedKeys { cardinality: u64::MAX, ranked: true };
+        let run = ArcRun::from_pairs([(0u32, NodeId(1)), (1, NodeId(2)), (2, NodeId(3))]);
+        let chosen = ArcRun::choose_dense_family(Level(0), &keys, run);
+        assert!(!chosen.is_dense(), "an open domain is never dense");
+    }
+
+    /// An algebra without rank declares the absence properly: the
+    /// default `None` keeps the sorted family, no code per controller.
+    #[test]
+    fn test_dense_family_requires_ranked_keys() {
+        let keys = RankedKeys { cardinality: 4, ranked: false };
+        let run = ArcRun::from_pairs([(0u32, NodeId(1)), (1, NodeId(2)), (2, NodeId(3))]);
+        let chosen = ArcRun::choose_dense_family(Level(0), &keys, run);
+        assert!(!chosen.is_dense(), "no rank, no dense family");
+    }
+
+    /// A rank outside the shared table (the enumeration truncated
+    /// before the cardinality) keeps the sorted run: the family never
+    /// invents a slot.
+    #[test]
+    fn test_dense_family_requires_every_rank_in_the_table() {
+        let run = ArcRun::from_pairs([(0u32, NodeId(1)), (2, NodeId(2))]);
+        let chosen = ArcRun::choose_dense_family(Level(0), &PartialKeys, run);
+        assert!(!chosen.is_dense(), "rank 2 sits outside the table of 2");
+        let inside = ArcRun::from_pairs([(0u32, NodeId(1)), (1, NodeId(2))]);
+        let chosen = ArcRun::choose_dense_family(Level(0), &PartialKeys, inside);
+        assert!(chosen.is_dense(), "ranks 0 and 1 sit inside the table");
+    }
+
+    /// The sorted run keeps the LAST target of each key.
+    #[test]
+    fn test_from_pairs_last_write_wins() {
+        let run = ArcRun::from_pairs([
+            (5u32, NodeId(1)),
+            (2, NodeId(2)),
+            (5, NodeId(3)),
+        ]);
+        let ArcRun::Sorted(pairs) = &run else {
+            panic!("the sorted family is the default");
+        };
+        assert_eq!(pairs.to_vec(), vec![(2u32, NodeId(2)), (5, NodeId(3))]);
+    }
+
+    /// The dense iteration re-emits the keys by rank and skips the
+    /// holes, forward and backward.
+    #[test]
+    fn test_dense_iteration_rank_order_and_holes() {
+        let keys = RankedKeys { cardinality: 4, ranked: true };
+        let run = ArcRun::from_pairs([(0u32, NodeId(1)), (1, NodeId(2)), (3, NodeId(3))]);
+        let dense = ArcRun::choose_dense_family(Level(0), &keys, run);
+        let forward: Vec<(u32, NodeId)> =
+            dense.iter().map(|(key, target)| (*key, *target)).collect();
+        assert_eq!(forward, vec![(0, NodeId(1)), (1, NodeId(2)), (3, NodeId(3))]);
+        let mut iter = dense.iter();
+        assert_eq!(iter.next_back().map(|(key, target)| (*key, *target)), Some((3, NodeId(3))));
+        assert_eq!(iter.next().map(|(key, target)| (*key, *target)), Some((0, NodeId(1))));
+        let owned: Vec<(u32, NodeId)> = dense.into_iter().collect();
+        assert_eq!(owned, vec![(0, NodeId(1)), (1, NodeId(2)), (3, NodeId(3))]);
+    }
+
+    /// `get`, `contains_key` and the index read both families; a hole
+    /// reads `None`.
+    #[test]
+    fn test_get_and_index_across_families() {
+        let keys = RankedKeys { cardinality: 4, ranked: true };
+        let sorted = ArcRun::from_pairs([(0u32, NodeId(1)), (3, NodeId(2))]);
+        assert_eq!(sorted.get(&3), Some(&NodeId(2)));
+        assert!(!sorted.contains_key(&1));
+        assert_eq!(sorted[&0], NodeId(1));
+        let dense = ArcRun::choose_dense_family(
+            Level(0),
+            &keys,
+            ArcRun::from_pairs([(0u32, NodeId(1)), (1, NodeId(2)), (3, NodeId(3))]),
+        );
+        assert_eq!(dense.get(&3), Some(&NodeId(3)));
+        assert_eq!(dense.get(&2), None, "the hole reads no arc");
+        assert_eq!(dense[&1], NodeId(2));
+        let from_map = ArcRun::from(BTreeMap::from([(0u32, NodeId(7))]));
+        assert_eq!(from_map.get(&0), Some(&NodeId(7)));
+    }
+
+    /// The port on the `BTreeMap`: ordered iteration, the size, the
+    /// builder side; the run builder keeps the same last-write-wins
+    /// semantics.
+    #[test]
+    fn test_arc_store_port_on_btree_map_and_builders() {
+        let mut map = BTreeMap::new();
+        map.insert(1u32, NodeId(1));
+        map.insert(0, NodeId(2));
+        let iterated: Vec<(u32, NodeId)> =
+            ArcStore::iter(&map).map(|(key, target)| (*key, *target)).collect();
+        assert_eq!(iterated, vec![(0, NodeId(2)), (1, NodeId(1))]);
+        assert_eq!(ArcStore::len(&map), 2);
+        assert!(!ArcStore::is_empty(&map));
+        let mut builder = BTreeMap::new();
+        ArcStoreBuilder::insert(&mut builder, 5u32, NodeId(1));
+        let built = ArcStoreBuilder::build(builder);
+        assert_eq!(built.get(&5), Some(&NodeId(1)));
+        let mut run_builder = ArcRunBuilder::new();
+        run_builder.insert(5u32, NodeId(1));
+        run_builder.insert(5, NodeId(2));
+        let run = ArcStoreBuilder::build(run_builder);
+        assert_eq!(run.get(&5), Some(&NodeId(2)), "last write wins");
+    }
+
+    /// The key width follows the cardinality; the open domain reads
+    /// `None`, where no narrowing is lossless.
+    #[test]
+    fn test_key_width_defaults_by_cardinality() {
+        let keys = RankedKeys { cardinality: 256, ranked: true };
+        assert_eq!(keys.key_width(Level(0)), Some(KeyWidth::U8));
+        let keys = RankedKeys { cardinality: 257, ranked: true };
+        assert_eq!(keys.key_width(Level(0)), Some(KeyWidth::U16));
+        let keys = RankedKeys { cardinality: 1 << 16, ranked: true };
+        assert_eq!(keys.key_width(Level(0)), Some(KeyWidth::U16));
+        let keys = RankedKeys { cardinality: (1 << 16) + 1, ranked: true };
+        assert_eq!(keys.key_width(Level(0)), Some(KeyWidth::U32));
+        let keys = RankedKeys { cardinality: u64::from(u32::MAX) + 1, ranked: true };
+        assert_eq!(keys.key_width(Level(0)), None, "beyond 32 bits, no narrowing");
+    }
+
+    /// `narrow`/`widen` are the rank round-trip on a ranked algebra,
+    /// and the open or unranked domains keep the full-width keys.
+    #[test]
+    fn test_narrow_and_widen_defaults() {
+        let keys = RankedKeys { cardinality: 4, ranked: true };
+        assert_eq!(keys.narrow(Level(0), &3), Some(3));
+        assert_eq!(keys.widen(Level(0), 3), Some(3));
+        let keys = RankedKeys { cardinality: 4, ranked: false };
+        assert_eq!(keys.narrow(Level(0), &3), None, "no rank, no narrowing");
+        let keys = RankedKeys { cardinality: u64::MAX, ranked: true };
+        assert_eq!(keys.narrow(Level(0), &3), None, "open domain, no narrowing");
+    }
+
+    /// The declarative overloads start neutral: `None` class bits
+    /// (derived), one sweep level.
+    #[test]
+    fn test_declared_class_bits_and_sweep_levels_default() {
+        let keys = RankedKeys { cardinality: 4, ranked: true };
+        assert_eq!(keys.declared_class_bits(), None);
+        assert_eq!(keys.sweep_levels(), 1);
+    }
+
+    /// The shared enumeration is built from `unrank`, truncating at
+    /// the first hole of a broken algebra.
+    #[test]
+    fn test_enumeration_default_builds_from_unrank() {
+        let keys = RankedKeys { cardinality: 4, ranked: true };
+        assert_eq!(keys.enumeration(Level(0)).to_vec(), vec![0u32, 1, 2, 3]);
+        assert_eq!(PartialKeys.enumeration(Level(0)).to_vec(), vec![0u32, 1]);
     }
 }
