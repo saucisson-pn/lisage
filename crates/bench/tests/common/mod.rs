@@ -149,6 +149,19 @@ impl KeyAlgebra for ModuloKeys {
     fn default(&self, _level: Level) -> u8 {
         0
     }
+
+    /// Ordinal rank of a key (M2-11, issue #23): the keys of the small
+    /// universe spell their own rank, so the pool narrows them into
+    /// the exact classes of the split `NodeId`.
+    fn rank(&self, _level: Level, key: &u8) -> Option<u64> {
+        Some(u64::from(*key))
+    }
+
+    /// Inverse of [`KeyAlgebra::rank`]: the key of an ordinal inside
+    /// the universe.
+    fn unrank(&self, _level: Level, rank: u64) -> Option<u8> {
+        (rank < u64::from(CARDINALITY)).then_some(rank as u8)
+    }
 }
 
 /// The cyclic group of the universe (Z_CARDINALITY, the relative
@@ -555,6 +568,30 @@ impl KeyAlgebra for RingKeys {
         // presence levels, the thinking-free cell of the value ones -
         // both spell 0, one convention read by the arena.
         0
+    }
+
+    /// Ordinal rank of a key (M2-11, issue #23): the presence edges
+    /// and the legal cells spell their own rank, inside the
+    /// cardinality of their level.
+    fn rank(&self, _level: Level, key: &u8) -> Option<u64> {
+        Some(u64::from(*key))
+    }
+
+    /// Inverse of [`KeyAlgebra::rank`]: the key of an ordinal inside
+    /// the cardinality of its level.
+    fn unrank(&self, level: Level, rank: u64) -> Option<u8> {
+        (rank < self.cardinality(level)).then_some(rank as u8)
+    }
+
+    /// Number of swept levels for the class-width derivation (M2-11,
+    /// issue #23): one presence/value couple suffices - the widest
+    /// cardinality of the axis is the five legal cells of a value
+    /// level, and the derived window must cover it. Without this
+    /// declaration the derivation would weigh a presence level alone
+    /// (cardinality two) and the exact classes would stop at degree
+    /// one.
+    fn sweep_levels(&self) -> u32 {
+        4
     }
 }
 
