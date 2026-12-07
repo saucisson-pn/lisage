@@ -9,6 +9,7 @@ lisage-core = { path = "../core" }
 
 [dev-dependencies]
 criterion = "0.7"
+serde_json.workspace = true
 
 [[bench]]
 name = "smoke"
