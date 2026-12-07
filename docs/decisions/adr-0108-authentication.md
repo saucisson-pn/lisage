@@ -75,3 +75,22 @@ introspection at M3-2 (issue #31).
   ADR then goes through the ADR-0011 acceptance window.
 - Sessions are process-local in v1: a restart logs users out, and the
   durable store wiring is queued behind the composition-root decision.
+
+## HTTP surface contract (`/auth/*`, mounted only when the flag is on)
+
+| Route | Method | Success | Errors |
+|---|---|---|---|
+| `/auth/login?returnTo=<internal path>` | GET | `302` to the authorize endpoint (state, nonce, PKCE S256 challenge) | `400` bad `returnTo` |
+| `/auth/callback?code=...&state=...` | GET | `302` to `returnTo` + `Set-Cookie: lisage-session=...` (HttpOnly, Secure, SameSite=Lax, Path=/, Max-Age=43200) | `400` unknown/expired state, `502` token exchange or id-token validation failure |
+| `/auth/logout` | POST | `200` JSON `{ "end_session_url": string|null }` + clearing `Set-Cookie` | `502` revocation failure |
+
+Every error on this surface is one typed payload, RFC 9457
+`application/problem+json`:
+
+```json
+{ "title": "Bad Request", "status": 400, "reason": "bad_request", "detail": "..." }
+```
+
+`reason` is a stable machine-readable string: `bad_request` (400),
+`session_required` (401), `idp_error` (502), `config_error` /
+`auth_disabled_outside_dev` (500).
