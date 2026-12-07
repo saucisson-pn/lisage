@@ -31,6 +31,13 @@
 //! step transduction the two kernels of lisage-core saturate into
 //! the reachable space, with the memoized continuation rewrites its
 //! non-local segments compile into (specification 7).
+//! The window charge (M2-12, issue #24) instantiates the relative
+//! reading of the second golden thread: the four forms and their
+//! anchored walk over the relative machinery (the composite anchors,
+//! the input arc carrying the ISN, the canonical section of the
+//! sequence numbers), the flat diagram over the real pool under the
+//! generalized default (D-abs) and the horizon merge (D-trans), and
+//! the weighted fold feeding the A6 duality lanes.
 //! The module is linked into several test targets, each using a
 //! different subset, so the dead-code lint would fire on the unused
 //! subset per target: the allow is the standard shape for a shared
@@ -44,16 +51,29 @@ use std::collections::HashMap;
 
 use lisage_bench::philosophers;
 use lisage_bench::philosophers::LEGAL_CELLS;
+use lisage_bench::window::ACKNOWLEDGED;
+use lisage_bench::window::FREE;
+use lisage_bench::window::IN_FLIGHT;
+use lisage_core::arena::Arena;
+use lisage_core::interface::Anchor;
 use lisage_core::interface::Controller;
+use lisage_core::interface::ControllerId;
 use lisage_core::interface::CycleGroup;
 use lisage_core::interface::Fingerprint;
 use lisage_core::interface::FixingPolicy;
 use lisage_core::interface::Form;
+use lisage_core::interface::Handle;
+use lisage_core::interface::InputArc;
 use lisage_core::interface::KeyAlgebra;
 use lisage_core::interface::Level;
 use lisage_core::interface::NodeId;
 use lisage_core::interface::Pool;
+use lisage_core::observer::NoOpObserver;
 use lisage_core::reduction::rebase_over;
+use lisage_core::relative::AnchorRelative;
+use lisage_core::relative::CompositeAnchor;
+use lisage_core::relative::Fragment;
+use lisage_core::relative::ShiftGroup;
 use lisage_core::step::EffectMemory;
 use lisage_core::step::PhiOutContext;
 use lisage_core::step::StepTransduction;
@@ -1213,4 +1233,305 @@ impl StepTransduction for DiningStep {
         let node = pool.intern(ANCHOR, Form::Node { level, arcs: outputs });
         (node, EffectMemory::new())
     }
+}
+
+/// Key algebra of the window cells (M2-12, issue #24): the three cell
+/// states of the second golden thread - in-flight, acknowledged,
+/// free - a positional universe of cardinality three per level, the
+/// free cell the designated default (ahead of the send frontier,
+/// free). The keys spell their own rank inside the cardinality
+/// (M2-11, issue #23).
+pub struct WindowKeys;
+
+impl KeyAlgebra for WindowKeys {
+    type Key = u64;
+
+    fn normal_form(&self, key: &u64) -> u64 {
+        *key
+    }
+
+    fn cardinality(&self, _level: Level) -> u64 {
+        3
+    }
+
+    fn default(&self, _level: Level) -> u64 {
+        FREE
+    }
+
+    /// Ordinal rank of a cell (M2-11, issue #23): the three states
+    /// spell their own rank.
+    fn rank(&self, _level: Level, key: &u64) -> Option<u64> {
+        Some(*key)
+    }
+
+    /// Inverse of [`KeyAlgebra::rank`]: the cell of an ordinal inside
+    /// the cardinality.
+    fn unrank(&self, _level: Level, rank: u64) -> Option<u64> {
+        (rank < 3).then_some(rank)
+    }
+}
+
+/// The window reading controller (M2-12, issue #24): the generalized
+/// default active - R-absorb by target, every edge to the reject
+/// terminal disappears whatever its label (D-abs, the designation
+/// is the free cell) - under R-transparent (the horizon merge,
+/// D-trans), no designated group, no fixing seam. The flat window
+/// diagram over the real pool reads the language through both.
+pub struct WindowReading {
+    /// Key algebra of the window cells.
+    pub keys: WindowKeys,
+}
+
+impl Controller for WindowReading {
+    type Key = u64;
+    type Payload = bool;
+    type Argument = ();
+    type Keys = WindowKeys;
+
+    fn fingerprint(&self) -> Fingerprint {
+        Fingerprint::compose(true, true, true, None, self.keys.default(Level(0)), None)
+    }
+
+    fn keys(&self) -> &WindowKeys {
+        &self.keys
+    }
+
+    fn default_payload(&self) -> bool {
+        false
+    }
+}
+
+/// A fresh window arena over the window reading.
+pub fn window_arena() -> Arena<WindowReading> {
+    Arena::new(
+        ControllerId(0),
+        WindowReading { keys: WindowKeys },
+        Box::new(NoOpObserver),
+    )
+}
+
+/// The non-terminal forms of the window reading (the second golden
+/// thread, section 4): the sent prefix and the free run - plus the
+/// two terminals, the four forms read every (window, base).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WindowForm {
+    /// The (in-flight|acknowledged) prefix: both sent spellings keep
+    /// the form.
+    Sent,
+    /// The free run: only the free cell stays, the sent spellings
+    /// read the reject terminal (the D-absorbed edges).
+    FreeRun,
+}
+
+/// The relative reading of one window (M2-12, issue #24): the four
+/// forms read every base - the ISN lives on the input arc as the
+/// argument, the horizon bounds the unfolding, the forms never move
+/// (the anchored verdict table of the November 10 simulation: the
+/// folded presentation, the pool stays on its flat seam).
+pub struct RelativeWindow {
+    /// The base sequence number (the ISN), carried by the input arc.
+    pub base: i64,
+    /// The window width (the horizon fragment of the composite
+    /// anchor).
+    pub horizon: i64,
+}
+
+impl RelativeWindow {
+    /// The reading of a window of `horizon` cells at base `base`.
+    pub fn new(base: i64, horizon: i64) -> Self {
+        RelativeWindow { base, horizon }
+    }
+
+    /// The input arc of the reading: the ISN next to the root
+    /// handle. The walk never resolves the handle - the reading is
+    /// pool-less (the flat pool lane resolves real handles), it pins
+    /// the arc shape the pool stores: two readings differing in
+    /// their entry are two readings even over the same forms.
+    pub fn input(&self) -> InputArc<i64> {
+        let handle = Handle { controller: ControllerId(0), anchor: Anchor(0), node: NodeId(0) };
+        InputArc::new(self.base, handle)
+    }
+
+    /// The composite anchor of the reading: the base fragment carries
+    /// the ISN, the horizon fragment bounds the unfolding.
+    pub fn anchor(&self) -> CompositeAnchor {
+        CompositeAnchor::new()
+            .with(Fragment::new("base"), self.base)
+            .with(Fragment::new("horizon"), self.horizon)
+    }
+
+    /// The slide carried by the incoming arc: the reading of the same
+    /// forms at the next base - the argument composes, the forms
+    /// never move.
+    pub fn slid(&self) -> RelativeWindow {
+        let group = ShiftGroup;
+        let edge = self.input().compose(&group, &InputArc::new(1, self.input().handle));
+        RelativeWindow::new(edge.argument, self.horizon)
+    }
+
+    /// The verdict of the reading on `word` (the cells of one window,
+    /// relative - the min = 0 section): the (form, argument) walk.
+    /// The forms never see the base; the absolute sequence number of
+    /// each position reads through the group; the sent spellings keep
+    /// the prefix form, the free cell opens the free run, a sent
+    /// spelling inside the run reads the reject terminal (the
+    /// D-absorbed edge); at the horizon both legal ends accept (the
+    /// D-trans merge).
+    pub fn verdict(&self, word: &[u64]) -> bool {
+        let group = ShiftGroup;
+        let input = self.input();
+        let anchor = self.anchor();
+        // The horizon fragment bounds the unfolding: the word covers
+        // exactly the window.
+        let horizon = anchor.shift(&Fragment::new("horizon"));
+        assert_eq!(word.len() as i64, horizon, "the word covers the window");
+        let mut form = WindowForm::Sent;
+        for (index, cell) in word.iter().enumerate() {
+            // The reading through the group: the absolute sequence
+            // number of the relative position, the ISN on the arc;
+            // the relative anchor agrees inside the u32 window bound.
+            let absolute = input.read_key(&group, &(index as u64));
+            let position = AnchorRelative::new(0).shifted(input.argument).shifted(index as i64);
+            assert_eq!(position.to_anchor().0 as u64, absolute);
+            form = match (form, *cell) {
+                (WindowForm::Sent, cell) if cell == IN_FLIGHT => WindowForm::Sent,
+                (WindowForm::Sent, cell) if cell == ACKNOWLEDGED => WindowForm::Sent,
+                (WindowForm::Sent, cell) if cell == FREE => WindowForm::FreeRun,
+                (WindowForm::FreeRun, cell) if cell == FREE => WindowForm::FreeRun,
+                _ => return false,
+            };
+        }
+        // The horizon: the walk consumed the whole word, both legal
+        // ends accept.
+        true
+    }
+}
+
+/// The flat window diagram (M2-12, issue #24): the language predicate
+/// of the window document built bottom-up over the real pool - the
+/// sent prefix and the free run at every level, the horizon
+/// unanimous and covered collapsing into the accept terminal
+/// (D-trans, the merge of the two legal ends), the reject edges of
+/// the free run absorbed by the generalized default (D-abs). The pool
+/// grows 2k while the four relative forms read every (window, base):
+/// the tension is the statement C8.
+pub fn window_diagram(pool: &mut Arena<WindowReading>, window: usize) -> NodeId {
+    assert!(window >= 1, "the window covers at least one cell");
+    let accept = pool.create(&(), ANCHOR, Form::Terminal(true)).0.node;
+    let reject = pool.default_terminal();
+    window_node_at(pool, window, 0, WindowForm::Sent, accept, reject)
+}
+
+/// One level of the flat diagram: the form `state` at `level` of a
+/// window of `window` cells, the horizon at `window - 1`.
+fn window_node_at(
+    pool: &mut Arena<WindowReading>,
+    window: usize,
+    level: usize,
+    state: WindowForm,
+    accept: NodeId,
+    reject: NodeId,
+) -> NodeId {
+    let arcs: BTreeMap<u64, NodeId> = if level + 1 == window {
+        // The horizon: the sent form is unanimous and covered, it
+        // collapses into the accept terminal (D-trans); the free run
+        // keeps its free edge and submits its reject edges, which
+        // the generalized default absorbs by target (D-abs).
+        match state {
+            WindowForm::Sent => [(IN_FLIGHT, accept), (ACKNOWLEDGED, accept), (FREE, accept)],
+            WindowForm::FreeRun => [(FREE, accept), (IN_FLIGHT, reject), (ACKNOWLEDGED, reject)],
+        }
+        .into_iter()
+        .collect()
+    } else {
+        match state {
+            WindowForm::Sent => [
+                (
+                    IN_FLIGHT,
+                    window_node_at(pool, window, level + 1, WindowForm::Sent, accept, reject),
+                ),
+                (
+                    ACKNOWLEDGED,
+                    window_node_at(pool, window, level + 1, WindowForm::Sent, accept, reject),
+                ),
+                (
+                    FREE,
+                    window_node_at(pool, window, level + 1, WindowForm::FreeRun, accept, reject),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            WindowForm::FreeRun => [
+                (
+                    FREE,
+                    window_node_at(pool, window, level + 1, WindowForm::FreeRun, accept, reject),
+                ),
+                (IN_FLIGHT, reject),
+                (ACKNOWLEDGED, reject),
+            ]
+            .into_iter()
+            .collect(),
+        }
+    };
+    let form = Form::Node {
+        level: Level(level as u32),
+        arcs: arcs.into_iter().collect(),
+    };
+    pool.create(&(), ANCHOR, form).0.node
+}
+
+/// The verdict of the flat pool diagram on `word`: the walk from the
+/// root, one arc per cell, the missing edge reading the reject
+/// terminal (the default), the accept terminal reached early
+/// covering its free suffix (only the unanimous prefixes of the
+/// horizon ever land there, every suffix legal).
+pub fn pool_verdict(pool: &Arena<WindowReading>, root: NodeId, word: &[u64]) -> bool {
+    let mut current = root;
+    for cell in word {
+        match pool.resolve(current) {
+            Ok(Form::Terminal(payload)) => return payload,
+            Ok(Form::Node { arcs, .. }) => {
+                current = arcs.get(cell).copied().unwrap_or_else(|| pool.default_terminal());
+            }
+            Err(error) => panic!("the walk stays inside the pool: {error}"),
+        }
+    }
+    match pool.resolve(current) {
+        Ok(Form::Terminal(payload)) => payload,
+        Ok(Form::Node { .. }) => panic!("the walk must land on a terminal"),
+        Err(error) => panic!("the walk stays inside the pool: {error}"),
+    }
+}
+
+/// The weighted count fold over the flat diagram (statement A6, the
+/// pool lane): the accept terminal reached with `remaining` cells
+/// unread covers 3^remaining words (only unanimous prefixes land
+/// there, every suffix legal), the reject terminal none, a node sums
+/// its explicit arcs - the missing edges read the reject terminal and
+/// weigh zero.
+pub fn window_weight(
+    pool: &Arena<WindowReading>,
+    node: NodeId,
+    remaining: u32,
+    memo: &mut HashMap<(NodeId, u32), u64>,
+) -> u64 {
+    if let Some(cached) = memo.get(&(node, remaining)) {
+        return *cached;
+    }
+    let weight = match pool.resolve(node) {
+        Ok(Form::Terminal(payload)) => {
+            if payload {
+                3u64.pow(remaining)
+            } else {
+                0
+            }
+        }
+        Ok(Form::Node { arcs, .. }) => arcs
+            .iter()
+            .map(|(_, target)| window_weight(pool, *target, remaining.saturating_sub(1), memo))
+            .sum(),
+        Err(error) => panic!("the fold stays inside the pool: {error}"),
+    };
+    memo.insert((node, remaining), weight);
+    weight
 }
