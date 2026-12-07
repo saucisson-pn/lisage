@@ -76,6 +76,96 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
   }
 }
 
+/** Runtime guard for the /api/me payload (TS profile II.2: Response.json()
+ * is any, so every HTTP entry goes through a type guard). */
+function isMeResponse(value: unknown): value is { subject: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { subject?: unknown }).subject === "string"
+  );
+}
+
+/** Runtime guard for the /auth/logout payload. */
+function isLogoutResponse(value: unknown): value is { end_session_url?: string } {
+  if (typeof value !== "object" || value === null) return false;
+  const url = (value as { end_session_url?: unknown }).end_session_url;
+  return url === undefined || typeof url === "string";
+}
+
+/** Parse a JSON response through a type guard; null when the shape is wrong. */
+async function guardedJson<T>(response: Response, guard: (value: unknown) => value is T): Promise<T | null> {
+  const value: unknown = await response.json();
+  return guard(value) ? value : null;
+}
+
+export type SessionState =
+  | { kind: "checking" }
+  | { kind: "anonymous" }
+  | { kind: "authenticated"; subject: string };
+
+/** Account menu (M3-3): /api/me decides; 401 means anonymous, never a raw
+ * error - the front offers the login redirect (returnTo = current page). */
+export function AccountMenu() {
+  const { t } = useTranslation();
+  const [session, setSession] = useState<SessionState>({ kind: "checking" });
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/me", { credentials: "same-origin" })
+      .then((response) => {
+        if (cancelled) return;
+        if (response.status === 401) {
+          setSession({ kind: "anonymous" });
+        } else if (response.ok) {
+          guardedJson(response, isMeResponse).then((me) => {
+            if (!cancelled && me) setSession({ kind: "authenticated", subject: me.subject });
+          });
+        } else {
+          setSession({ kind: "anonymous" });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSession({ kind: "anonymous" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  if (session.kind === "checking") {
+    return <span data-testid="account-menu">{t("shell.auth.checking")}</span>;
+  }
+  if (session.kind === "anonymous") {
+    const returnTo = encodeURIComponent(window.location.pathname + window.location.search);
+    return (
+      <a data-testid="login-link" data-variant="ghost" href={`/auth/login?returnTo=${returnTo}`}>
+        {t("shell.auth.login")}
+      </a>
+    );
+  }
+  return (
+    <span data-testid="account-menu">
+      <span data-testid="account-subject">{session.subject}</span>{" "}
+      <button
+        type="button"
+        data-variant="ghost"
+        onClick={() => {
+          fetch("/auth/logout", { method: "POST", credentials: "same-origin" })
+            .then((response) => (response.ok ? guardedJson(response, isLogoutResponse) : null))
+            .then((body) => {
+              if (body?.end_session_url) {
+                window.location.href = body.end_session_url;
+              } else {
+                window.location.reload();
+              }
+            });
+        }}
+      >
+        {t("shell.auth.logout")}
+      </button>
+    </span>
+  );
+}
+
 /** Follows theme changes on <html> (the class is the source of truth). */
 function useThemeWatcher(): Theme {
   const [theme, setTheme] = useState<Theme>(currentTheme());

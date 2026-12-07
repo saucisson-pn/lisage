@@ -19,6 +19,9 @@
   "shell.not_found.title": "Page introuvable",
   "shell.not_found.body": "La page demandée n'existe pas (404).",
   "shell.aria_live": "Notifications",
+  "shell.auth.login": "Se connecter avec auth.linard.fr",
+  "shell.auth.logout": "Se déconnecter",
+  "shell.auth.checking": "Vérification de la session…",
   "shell.error.title": "Une erreur est survenue",
   "shell.error.body": "L'application a planté. Rechargez la page pour continuer."
 }

@@ -1,8 +1,8 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { Button } from "./components/Button";
-import { ErrorBoundary, Logo, NotFound } from "./components/Chrome";
+import { AccountMenu, ErrorBoundary, Logo, NotFound } from "./components/Chrome";
 import { applyTheme, initialTheme, systemTheme, THEME_STORAGE_KEY, toggleTheme } from "./theme";
 import "./i18n";
 
@@ -80,6 +80,52 @@ test("the error boundary renders a branded error and logs the cause", () => {
 test("NotFound is branded", () => {
   render(<NotFound />);
   expect(screen.getByRole("heading", { name: "Page not found" })).toBeDefined();
+});
+
+function stubFetch(handler: (url: string, init?: RequestInit) => Promise<Response>) {
+  vi.stubGlobal("fetch", vi.fn(handler));
+}
+
+test("a 401 from /api/me offers the login redirect with returnTo, never a raw error", async () => {
+  stubFetch(async () => new Response("problem", { status: 401, headers: { "content-type": "application/problem+json" } }));
+  window.history.replaceState({}, "", "/workshop?x=1");
+  render(<AccountMenu />);
+  const link = await screen.findByTestId("login-link");
+  expect(link.getAttribute("href")).toBe(`/auth/login?returnTo=${encodeURIComponent("/workshop?x=1")}`);
+  expect(screen.queryByRole("alert")).toBeNull();
+  window.history.replaceState({}, "", "/");
+  vi.unstubAllGlobals();
+});
+
+test("a 200 from /api/me shows the subject; logout posts and follows end_session_url", async () => {
+  stubFetch(async (url) =>
+    url === "/api/me"
+      ? new Response(JSON.stringify({ subject: "user-42", credential: "session_cookie" }), { status: 200 })
+      : new Response(JSON.stringify({ end_session_url: "https://idp.example/end_session" }), { status: 200 }),
+  );
+  const hrefSetter = vi.fn();
+  Object.defineProperty(window, "location", {
+    value: { href: "", reload: vi.fn(), pathname: "/", search: "" },
+    writable: true,
+  });
+  Object.defineProperty(window.location, "href", { set: hrefSetter, get: () => "" });
+  render(<AccountMenu />);
+  expect((await screen.findByTestId("account-subject")).textContent).toBe("user-42");
+  const logout = screen.getByRole("button", { name: "Log out" });
+  fireEvent.click(logout);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(fetch).toHaveBeenCalledWith("/auth/logout", expect.objectContaining({ method: "POST" }));
+  expect(hrefSetter).toHaveBeenCalledWith("https://idp.example/end_session");
+  vi.unstubAllGlobals();
+});
+
+test("a malformed /api/me body does not become a session", async () => {
+  stubFetch(async () => new Response(JSON.stringify({ nope: 1 }), { status: 200 }));
+  render(<AccountMenu />);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(screen.queryByTestId("account-subject")).toBeNull();
+  expect(screen.getByTestId("account-menu").textContent).toBe("Checking session…");
+  vi.unstubAllGlobals();
 });
 
 test("a loading button is disabled and shows the busy label", () => {

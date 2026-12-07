@@ -302,3 +302,154 @@ async fn dev_bypass_accepts_the_dev_principal_without_credentials() {
     assert_eq!(me["subject"], "dev-bypass");
     assert_eq!(me["credential"], "dev_bypass");
 }
+
+/// The M3-3 curl matrix against the test (mock) IdP: every cell pinned.
+#[tokio::test]
+async fn the_curl_matrix() {
+    let (state, mock) = test_state().await;
+    *mock.active_token.lock().expect("active") =
+        Some(("opaque-pat-123".to_string(), "lisage-api".to_string()));
+    let router = auth_router(state.clone());
+    let jwt = sign_access_token("lisage-api", "jwt-user");
+    let bad_jwt = sign_access_token("other-api", "jwt-user");
+
+    type Case = (
+        &'static str,
+        Option<(&'static str, String)>,
+        StatusCode,
+        Option<&'static str>,
+    );
+    let cases: Vec<Case> = vec![
+        // (label, optional (header, value), expected status, expected reason)
+        (
+            "no token",
+            None,
+            StatusCode::UNAUTHORIZED,
+            Some("session_required"),
+        ),
+        (
+            "bad token",
+            Some(("authorization", "Bearer garbage".to_string())),
+            StatusCode::UNAUTHORIZED,
+            Some("session_required"),
+        ),
+        (
+            "bad jwt (wrong aud)",
+            Some(("authorization", format!("Bearer {bad_jwt}"))),
+            StatusCode::UNAUTHORIZED,
+            Some("session_required"),
+        ),
+        (
+            "valid jwt",
+            Some(("authorization", format!("Bearer {jwt}"))),
+            StatusCode::OK,
+            None,
+        ),
+        (
+            "valid pat",
+            Some(("authorization", "Bearer opaque-pat-123".to_string())),
+            StatusCode::OK,
+            None,
+        ),
+    ];
+    for (label, header_pair, expected_status, expected_reason) in cases {
+        let mut builder = Request::builder().uri("/api/me");
+        if let Some((name, value)) = header_pair {
+            builder = builder.header(name, value);
+        }
+        let (status, headers, body) =
+            get_me(router.clone(), builder.body(Body::empty()).unwrap()).await;
+        assert_eq!(status, expected_status, "{label}: {body}");
+        if let Some(reason) = expected_reason {
+            assert_eq!(
+                headers
+                    .expect("headers")
+                    .get(header::CONTENT_TYPE)
+                    .expect("ct")
+                    .to_str()
+                    .expect("ascii"),
+                "application/problem+json",
+                "{label}: typed 401 payload"
+            );
+            let problem: serde_json::Value = serde_json::from_str(&body).expect("json");
+            assert_eq!(problem["reason"], reason, "{label}");
+        }
+    }
+
+    // Authentication happens before deep parameter parsing: a malformed n
+    // without credentials is still 401, with credentials it is 400.
+    let (status, _h, _b) = get_me(
+        router.clone(),
+        Request::builder()
+            .uri("/api/echo?n=not-a-number")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "auth precedes parameter parsing"
+    );
+    let (status, _h, body) = get_me(
+        router.clone(),
+        Request::builder()
+            .uri("/api/echo?n=not-a-number")
+            .header(header::AUTHORIZATION, format!("Bearer {jwt}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "with credentials the parser runs: {body}"
+    );
+    let (status, _h, body) = get_me(
+        router,
+        Request::builder()
+            .uri("/api/echo?n=42")
+            .header(header::AUTHORIZATION, format!("Bearer {jwt}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("42"));
+}
+
+/// returnTo round trip pinned at harness level: login carries it, the
+/// callback redirects back to it (full round trip is in tests/oidc.rs).
+#[tokio::test]
+async fn login_return_to_is_an_internal_path_in_the_redirect() {
+    let (state, _mock) = test_state().await;
+    let router = auth_router(state);
+    let (status, headers, _body) = get_me(
+        router.clone(),
+        Request::builder()
+            .uri("/auth/login?returnTo=/workshop/run/7?x=1")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FOUND);
+    let location = headers
+        .expect("headers")
+        .get(header::LOCATION)
+        .expect("loc")
+        .to_str()
+        .expect("ascii")
+        .to_string();
+    assert!(location.contains("state="), "{location}");
+    // And an external returnTo is refused before any redirect.
+    let (status, _h, body) = get_me(
+        router,
+        Request::builder()
+            .uri("/auth/login?returnTo=https://evil.example")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.contains("returnTo"), "{body}");
+}

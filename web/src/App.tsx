@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Badge } from "./components/Badge";
 import { Button } from "./components/Button";
 import { Card } from "./components/Card";
-import { ErrorBoundary, Logo, NotFound, SkipLink, ThemeToggle } from "./components/Chrome";
+import { AccountMenu, ErrorBoundary, Logo, NotFound, SkipLink, ThemeToggle } from "./components/Chrome";
 import { Field, Input } from "./components/Form";
 import { DiagramPictogram } from "./components/pictograms";
 import { Toast } from "./components/Toast";
@@ -51,6 +51,7 @@ export function App() {
         <Logo />
         <ThemeToggle />
         <LocaleSwitcher />
+        <AccountMenu />
       </header>
       {path === "/" ? <Home /> : <NotFound />}
       <div aria-live="polite" id="aria-live-region" className="visually-hidden">

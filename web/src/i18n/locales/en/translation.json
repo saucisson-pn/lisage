@@ -19,6 +19,9 @@
   "shell.not_found.title": "Page not found",
   "shell.not_found.body": "The page you are looking for does not exist (404).",
   "shell.aria_live": "Notifications",
+  "shell.auth.login": "Log in with auth.linard.fr",
+  "shell.auth.logout": "Log out",
+  "shell.auth.checking": "Checking session…",
   "shell.error.title": "Something went wrong",
   "shell.error.body": "The application crashed. Reload the page to continue."
 }

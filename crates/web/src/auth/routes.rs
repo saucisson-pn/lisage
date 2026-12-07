@@ -239,6 +239,21 @@ pub async fn me(principal: AuthPrincipal) -> Json<MeResponse> {
     })
 }
 
+/// `GET /api/echo?n=<u64>` - protected echo used by the M3-3 harness to pin
+/// that authentication happens before deep parameter parsing: without
+/// credentials a malformed `n` still yields 401, not 400.
+#[derive(Debug, Deserialize)]
+pub struct EchoQuery {
+    n: u64,
+}
+
+pub async fn echo(
+    principal: AuthPrincipal,
+    Query(query): Query<EchoQuery>,
+) -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "subject": principal.subject, "n": query.n }))
+}
+
 /// The auth router, mounted only when the flag is on (ADR-0108 / N1); in dev
 /// bypass mode the credentials middleware lets the dev principal through.
 pub fn auth_router(state: Arc<AuthState>) -> Router {
@@ -247,6 +262,7 @@ pub fn auth_router(state: Arc<AuthState>) -> Router {
         .route("/auth/callback", get(callback))
         .route("/auth/logout", post(logout))
         .route("/api/me", get(me))
+        .route("/api/echo", get(echo))
         .with_state(state)
 }
 
