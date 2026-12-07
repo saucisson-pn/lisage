@@ -14,10 +14,17 @@
 
 mod common;
 
+use common::DiningStep;
 use common::ReadingConfiguration;
+use common::RingKeys;
+use common::RingReading;
 use common::ShiftReading;
 use common::fingerprint_grid;
+use common::map_diagram;
+use common::ring_axis;
+use lisage_bench::philosophers;
 use lisage_core::arena::Arena;
+use lisage_core::inplace::saturate_in_place;
 use lisage_core::interface::Anchor;
 use lisage_core::interface::ControllerId;
 use lisage_core::interface::Fingerprint;
@@ -26,6 +33,10 @@ use lisage_core::interface::Level;
 use lisage_core::interface::NodeId;
 use lisage_core::interface::Pool;
 use lisage_core::observer::NoOpObserver;
+use lisage_core::saturate::PolicySaturation;
+use lisage_core::saturate::SaturationParameters;
+use lisage_core::saturate::saturate;
+use lisage_core::transduction::count;
 
 fn composed(configuration: ReadingConfiguration) -> Fingerprint {
     Fingerprint::compose(
@@ -151,5 +162,68 @@ fn test_c1_minimality_per_handle() {
         left.resolve(left_pair),
         right.resolve(right_pair),
         "the construction order does not move the stored roots"
+    );
+}
+
+/// C1, saturation axis (M2-8, issue #20): the fixpoint of one
+/// saturation is canonical per handle - the rounds kernel under the
+/// static schedule, the rounds kernel under the auto-detected one,
+/// and the in-place kernel intern the same fixpoint node in the same
+/// pool, whatever the construction path. The statement is falsified
+/// by any divergence between the three schedules.
+#[test]
+fn test_c1_the_saturation_kernels_intern_one_fixpoint() {
+    let size = 4usize;
+    let axis = ring_axis(size);
+    let controller = RingReading { keys: RingKeys };
+    let mut pool =
+        Arena::new(ControllerId(0), RingReading { keys: RingKeys }, Box::new(NoOpObserver));
+    let initial = map_diagram(&mut pool, &axis, &[philosophers::THINK_FREE; 4]);
+    let step = DiningStep::new(size);
+    let static_policy =
+        PolicySaturation::Static((0..size).map(|index| Level(2 * index as u32 + 1)).collect());
+    let mut params = SaturationParameters {
+        step: &step,
+        policy: &static_policy,
+        pool: &mut pool,
+        controller: &controller,
+        axis: &axis,
+        initial,
+        number_levels: 2 * size as u32,
+    };
+    let node_static = saturate(&mut params).expect("the static schedule saturates").node;
+    let auto_policy = PolicySaturation::AutoDetected;
+    let mut params = SaturationParameters {
+        step: &step,
+        policy: &auto_policy,
+        pool: &mut pool,
+        controller: &controller,
+        axis: &axis,
+        initial,
+        number_levels: 2 * size as u32,
+    };
+    let node_auto = saturate(&mut params).expect("the detected schedule saturates").node;
+    let mut params = SaturationParameters {
+        step: &step,
+        policy: &auto_policy,
+        pool: &mut pool,
+        controller: &controller,
+        axis: &axis,
+        initial,
+        number_levels: 2 * size as u32,
+    };
+    let node_in_place =
+        saturate_in_place(&mut params).expect("the in-place kernel saturates").node;
+    assert_eq!(node_static, node_auto, "the schedules agree on the fixpoint node");
+    assert_eq!(node_static, node_in_place, "the kernels agree on the fixpoint node");
+    assert_eq!(
+        count(&pool, &controller, &axis, node_static),
+        56,
+        "the fixpoint counts the reachability of the ring of four"
+    );
+    assert_eq!(
+        count(&pool, &controller, &axis, node_static),
+        u64::try_from(philosophers::reachability(size).len()).expect("the oracle is small"),
+        "the fixpoint counts the explicit closure"
     );
 }
