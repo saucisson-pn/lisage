@@ -113,7 +113,9 @@ fn stored_reading(arena: &mut Arena<ShiftReading>, form: &Form<u8, bool>) -> BTr
     match &stored {
         Form::Terminal(payload) => KEYS.iter().map(|key| (*key, *payload)).collect(),
         Form::Node { arcs, .. } => {
-            let restituted = ShiftGroup.section_arcs(&argument, arcs);
+            let stored: BTreeMap<u8, NodeId> =
+                arcs.iter().map(|(key, target)| (*key, *target)).collect();
+            let restituted = ShiftGroup.section_arcs(&argument, &stored);
             KEYS
                 .iter()
                 .map(|key| match restituted.get(key) {

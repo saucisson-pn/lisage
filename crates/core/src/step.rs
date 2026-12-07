@@ -612,7 +612,7 @@ pub(crate) mod test_universe {
                     }
                 }
             }
-            let node = pool.intern(ANCHOR, Form::Node { level: ctx.level, arcs: outputs });
+            let node = pool.intern(ANCHOR, Form::Node { level: ctx.level, arcs: outputs.into() });
             (node, EffectMemory::new())
         }
     }

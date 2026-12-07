@@ -40,11 +40,15 @@
 //! of the result pool: the absent edge stays absorbable and
 //! collapsable (open question 3). The relabel is the key-level map:
 //! a bijective renaming of the arc keys of one level.
+//!
+//! The arcs of the resolved forms are runs of the storage port
+//! (M2-11, issue #23): the helpers read them through the run api,
+//! the rebuilt forms cross back at the intern seams.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Debug;
 
-use crate::interface::{Anchor, Controller, Form, Level, NodeId, Pool};
+use crate::interface::{Anchor, ArcRun, Controller, Form, Level, NodeId, Pool};
 
 /// The anchor of the transduction writings: every form the
 /// transductions intern lands at one fixed anchor, so the unique
@@ -308,7 +312,7 @@ impl<P: Pool, C: Controller<Key = P::Key, Payload = P::Payload>, S: Semiring<Pay
         index: usize,
         kind: ArcKind,
         key: &P::Key,
-        arcs: &BTreeMap<P::Key, NodeId>,
+        arcs: &ArcRun<P::Key>,
     ) -> S::Weight {
         match arcs.get(key) {
             Some(child) => match self
@@ -481,8 +485,8 @@ where
     fn merge_same_level(
         &mut self,
         level: Level,
-        left: &BTreeMap<P::Key, NodeId>,
-        right: &BTreeMap<P::Key, NodeId>,
+        left: &ArcRun<P::Key>,
+        right: &ArcRun<P::Key>,
     ) -> NodeId {
         let mut merged: BTreeMap<P::Key, NodeId> = BTreeMap::new();
         for (key, target) in left {
@@ -497,7 +501,7 @@ where
                 merged.insert(key.clone(), *target);
             }
         }
-        self.pool.intern(ANCHOR, Form::Node { level, arcs: merged })
+        self.pool.intern(ANCHOR, Form::Node { level, arcs: merged.into() })
     }
 
     /// The shallow operand at its level, the deep operand free over
@@ -508,7 +512,7 @@ where
         &mut self,
         level: Level,
         position: (usize, bool),
-        shallow: &BTreeMap<P::Key, NodeId>,
+        shallow: &ArcRun<P::Key>,
         deep: NodeId,
     ) -> NodeId {
         let (index, is_value) = position;
@@ -534,7 +538,7 @@ where
             merged.insert(entry.present.clone(), present);
             merged.insert(entry.absent.clone(), absent);
         }
-        self.pool.intern(ANCHOR, Form::Node { level, arcs: merged })
+        self.pool.intern(ANCHOR, Form::Node { level, arcs: merged.into() })
     }
 }
 
@@ -582,7 +586,7 @@ where
             // level, which the pool chain collapses to the default
             // terminal.
             let level = axis.entry(key).presence;
-            pool.intern(ANCHOR, Form::Node { level, arcs: BTreeMap::new() })
+            pool.intern(ANCHOR, Form::Node { level, arcs: BTreeMap::new().into() })
         }
     }
 }
@@ -651,7 +655,7 @@ where
                     if rebuilt.is_empty() {
                         None
                     } else {
-                        Some(self.pool.intern(ANCHOR, Form::Node { level, arcs: rebuilt }))
+                        Some(self.pool.intern(ANCHOR, Form::Node { level, arcs: rebuilt.into() }))
                     }
                 } else if index == self.key {
                     if is_value {
@@ -694,7 +698,7 @@ where
     /// The axis presence level: the verdict applied. The present edge
     /// survives filtered at the value level, the absent edge only
     /// under `accept_absent`.
-    fn filter_presence(&mut self, level: Level, arcs: &BTreeMap<P::Key, NodeId>) -> Option<NodeId> {
+    fn filter_presence(&mut self, level: Level, arcs: &ArcRun<P::Key>) -> Option<NodeId> {
         let entry = self.axis.entry(self.key);
         let mut rebuilt: BTreeMap<P::Key, NodeId> = BTreeMap::new();
         if let Some(child) = arcs.get(&entry.present) {
@@ -714,7 +718,7 @@ where
         if rebuilt.is_empty() {
             None
         } else {
-            Some(self.pool.intern(ANCHOR, Form::Node { level, arcs: rebuilt }))
+            Some(self.pool.intern(ANCHOR, Form::Node { level, arcs: rebuilt.into() }))
         }
     }
 
@@ -747,7 +751,7 @@ where
     /// The explicit value level of the axis: the accepted edges kept,
     /// their continuations referenced as they stand (the same pool,
     /// the levels below unchanged).
-    fn filter_value(&mut self, level: Level, arcs: &BTreeMap<P::Key, NodeId>) -> Option<NodeId> {
+    fn filter_value(&mut self, level: Level, arcs: &ArcRun<P::Key>) -> Option<NodeId> {
         let mut rebuilt: BTreeMap<P::Key, NodeId> = BTreeMap::new();
         for (value, child) in arcs {
             if self.accepted.contains(value) && !self.is_dead(*child) {
@@ -757,7 +761,7 @@ where
         if rebuilt.is_empty() {
             None
         } else {
-            Some(self.pool.intern(ANCHOR, Form::Node { level, arcs: rebuilt }))
+            Some(self.pool.intern(ANCHOR, Form::Node { level, arcs: rebuilt.into() }))
         }
     }
 
@@ -773,7 +777,7 @@ where
         if self.accept_absent {
             arcs.insert(entry.absent.clone(), continuation);
         }
-        self.pool.intern(ANCHOR, Form::Node { level: entry.presence, arcs })
+        self.pool.intern(ANCHOR, Form::Node { level: entry.presence, arcs: arcs.into() })
     }
 
     /// The value level expanded over the accepted values, the
@@ -788,7 +792,7 @@ where
         for value in live {
             arcs.insert(value, continuation);
         }
-        Some(self.pool.intern(ANCHOR, Form::Node { level, arcs }))
+        Some(self.pool.intern(ANCHOR, Form::Node { level, arcs: arcs.into() }))
     }
 }
 
@@ -936,7 +940,7 @@ where
                     } else {
                         let rebuilt = self
                             .output
-                            .intern(ANCHOR, Form::Node { level, arcs: rebuilt });
+                            .intern(ANCHOR, Form::Node { level, arcs: rebuilt.into() });
                         Some((rebuilt, fragment))
                     }
                 } else if index == self.key {
@@ -981,7 +985,7 @@ where
     fn extract_presence(
         &mut self,
         level: Level,
-        arcs: &BTreeMap<P::Key, NodeId>,
+        arcs: &ArcRun<P::Key>,
     ) -> Option<(NodeId, Fragment<P::Key>)> {
         let entry = self.axis.entry(self.key);
         let mut rebuilt: BTreeMap<P::Key, NodeId> = BTreeMap::new();
@@ -1006,7 +1010,7 @@ where
         if rebuilt.is_empty() {
             None
         } else {
-            let rebuilt = self.output.intern(ANCHOR, Form::Node { level, arcs: rebuilt });
+            let rebuilt = self.output.intern(ANCHOR, Form::Node { level, arcs: rebuilt.into() });
             Some((rebuilt, fragment))
         }
     }
@@ -1043,7 +1047,7 @@ where
     fn extract_value(
         &mut self,
         level: Level,
-        arcs: &BTreeMap<P::Key, NodeId>,
+        arcs: &ArcRun<P::Key>,
     ) -> Option<(NodeId, Fragment<P::Key>)> {
         let mut rebuilt: BTreeMap<P::Key, NodeId> = BTreeMap::new();
         let mut fragment = Fragment::default();
@@ -1057,7 +1061,7 @@ where
         if rebuilt.is_empty() {
             None
         } else {
-            let rebuilt = self.output.intern(ANCHOR, Form::Node { level, arcs: rebuilt });
+            let rebuilt = self.output.intern(ANCHOR, Form::Node { level, arcs: rebuilt.into() });
             Some((rebuilt, fragment))
         }
     }
@@ -1080,7 +1084,7 @@ where
         }
         let expanded = self
             .output
-            .intern(ANCHOR, Form::Node { level: entry.presence, arcs: rebuilt });
+            .intern(ANCHOR, Form::Node { level: entry.presence, arcs: rebuilt.into() });
         (expanded, fragment)
     }
 
@@ -1102,7 +1106,7 @@ where
         } else {
             let rebuilt = self
                 .output
-                .intern(ANCHOR, Form::Node { level: entry.value, arcs: rebuilt });
+                .intern(ANCHOR, Form::Node { level: entry.value, arcs: rebuilt.into() });
             Some((rebuilt, fragment))
         }
     }
@@ -1135,7 +1139,7 @@ where
                 if rebuilt.is_empty() {
                     None
                 } else {
-                    Some(self.output.intern(ANCHOR, Form::Node { level, arcs: rebuilt }))
+                    Some(self.output.intern(ANCHOR, Form::Node { level, arcs: rebuilt.into() }))
                 }
             }
         };
@@ -1216,13 +1220,13 @@ impl<P: Pool, P::Key: Ord + Clone> RelabelContext<'_, P> {
                         };
                         rebuilt.insert(renamed, *child);
                     }
-                    self.pool.intern(ANCHOR, Form::Node { level, arcs: rebuilt })
+                    self.pool.intern(ANCHOR, Form::Node { level, arcs: rebuilt.into() })
                 } else {
                     let mut rebuilt: BTreeMap<P::Key, NodeId> = BTreeMap::new();
                     for (key, child) in &arcs {
                         rebuilt.insert(key.clone(), self.walk(*child));
                     }
-                    self.pool.intern(ANCHOR, Form::Node { level, arcs: rebuilt })
+                    self.pool.intern(ANCHOR, Form::Node { level, arcs: rebuilt.into() })
                 }
             }
         };
@@ -1375,13 +1379,13 @@ mod tests {
             let entry = axis.entry(*index);
             let value_node = pool.intern(
                 ANCHOR,
-                Form::Node { level: entry.value, arcs: BTreeMap::from([(*value, child)]) },
+                Form::Node { level: entry.value, arcs: BTreeMap::from([(*value, child)]).into() },
             );
             child = pool.intern(
                 ANCHOR,
                 Form::Node {
                     level: entry.presence,
-                    arcs: BTreeMap::from([(entry.present, value_node)]),
+                    arcs: BTreeMap::from([(entry.present, value_node)]).into(),
                 },
             );
         }
@@ -1401,20 +1405,20 @@ mod tests {
             ANCHOR,
             Form::Node {
                 level: entry.presence,
-                arcs: BTreeMap::from([(entry.absent, top)]),
+                arcs: BTreeMap::from([(entry.absent, top)]).into(),
             },
         );
         for (index, value) in cells.iter().rev() {
             let entry = axis.entry(*index);
             let value_node = pool.intern(
                 ANCHOR,
-                Form::Node { level: entry.value, arcs: BTreeMap::from([(*value, child)]) },
+                Form::Node { level: entry.value, arcs: BTreeMap::from([(*value, child)]).into() },
             );
             child = pool.intern(
                 ANCHOR,
                 Form::Node {
                     level: entry.presence,
-                    arcs: BTreeMap::from([(entry.present, value_node)]),
+                    arcs: BTreeMap::from([(entry.present, value_node)]).into(),
                 },
             );
         }
@@ -1520,15 +1524,15 @@ mod tests {
         let top = pool.intern(ANCHOR, Form::Terminal(true));
         let value_b = pool.intern(
             ANCHOR,
-            Form::Node { level: Level(3), arcs: BTreeMap::from([(0u8, top)]) },
+            Form::Node { level: Level(3), arcs: BTreeMap::from([(0u8, top)]).into() },
         );
         let presence_b = pool.intern(
             ANCHOR,
-            Form::Node { level: Level(2), arcs: BTreeMap::from([(1u8, value_b)]) },
+            Form::Node { level: Level(2), arcs: BTreeMap::from([(1u8, value_b)]).into() },
         );
         let collapsed = pool.intern(
             ANCHOR,
-            Form::Node { level: Level(0), arcs: BTreeMap::from([(1u8, presence_b)]) },
+            Form::Node { level: Level(0), arcs: BTreeMap::from([(1u8, presence_b)]).into() },
         );
         // Two physical spellings of one set, one weight: the fold
         // reads the universe, not the spelling (L2).
@@ -1560,11 +1564,11 @@ mod tests {
         let top = pool.intern(ANCHOR, Form::Terminal(true));
         let value_b = pool.intern(
             ANCHOR,
-            Form::Node { level: Level(3), arcs: BTreeMap::from([(0u8, top)]) },
+            Form::Node { level: Level(3), arcs: BTreeMap::from([(0u8, top)]).into() },
         );
         let presence_b = pool.intern(
             ANCHOR,
-            Form::Node { level: Level(2), arcs: BTreeMap::from([(1u8, value_b)]) },
+            Form::Node { level: Level(2), arcs: BTreeMap::from([(1u8, value_b)]).into() },
         );
         assert_eq!(super::count(&pool, &controller, &axis, presence_b), 3);
         assert!(super::exists(&pool, &controller, &axis, presence_b));
@@ -1579,19 +1583,19 @@ mod tests {
         // a present, everything below free: 2 x 3 maps.
         let a_present = pool.intern(
             ANCHOR,
-            Form::Node { level: Level(0), arcs: BTreeMap::from([(1u8, top)]) },
+            Form::Node { level: Level(0), arcs: BTreeMap::from([(1u8, top)]).into() },
         );
         assert_eq!(super::count(&pool, &controller, &axis, a_present), 6);
         // a absent, b free: 3 maps.
         let a_absent = pool.intern(
             ANCHOR,
-            Form::Node { level: Level(0), arcs: BTreeMap::from([(0u8, top)]) },
+            Form::Node { level: Level(0), arcs: BTreeMap::from([(0u8, top)]).into() },
         );
         assert_eq!(super::count(&pool, &controller, &axis, a_absent), 3);
         // a = 0, b free: 3 maps.
         let a_zero = pool.intern(
             ANCHOR,
-            Form::Node { level: Level(1), arcs: BTreeMap::from([(0u8, top)]) },
+            Form::Node { level: Level(1), arcs: BTreeMap::from([(0u8, top)]).into() },
         );
         assert_eq!(super::count(&pool, &controller, &axis, a_zero), 3);
     }

@@ -20,8 +20,10 @@
 //! normalization - and the key algebra gains the ordinal rank contract
 //! of the dense family plus the per-level key width (MEM-16): every
 //! added method carries its default, so no implementing algebra
-//! breaks and the node forms keep their `BTreeMap` storage until the
-//! form itself carries the run families (next commits).
+//! breaks, and from this commit on the node form itself carries the
+//! run families ([`ArcRun`]): the `BTreeMap` stays the storage of the
+//! group seam and of the builders, a form crosses into a run at the
+//! chain entry.
 
 use std::collections::BTreeMap;
 use std::fmt::Debug;
@@ -74,18 +76,19 @@ pub enum Form<Key, Payload> {
     Node {
         /// Level of the node.
         level: Level,
-        /// Arcs by key, ordered.
-        arcs: BTreeMap<Key, NodeId>,
+        /// Arcs as a run family (MEM-5, MEM-12), ordered: the sorted
+        /// run or the dense ordinal family, chosen in normalization.
+        arcs: ArcRun<Key>,
     },
 }
 
 /// Arc storage port (MEM-3, ADR-0105, proposed): the minimal contract
 /// the reductions and the transductions see - the ordered iteration of
 /// the `(key, target)` pairs, plus the size. Insertion lives on the
-/// builder side ([`ArcStoreBuilder`]). The default instance is the
-/// `BTreeMap<Key, NodeId>` the forms carry today; another layout (the
-/// sorted run of MEM-5, the dense ordinal family of MEM-12) implements
-/// the same port.
+/// builder side ([`ArcStoreBuilder`]). The `BTreeMap<Key, NodeId>`
+/// instance serves the group seam (R-section) and the builders; the
+/// node forms carry the run families ([`ArcRun`]) - the sorted run of
+/// MEM-5, the dense ordinal family of MEM-12 - behind the same port.
 pub trait ArcStore: Send + Sync {
     /// Arc key: decision value of a level.
     type Key: Clone + Ord + Hash + Debug + Send + Sync;
