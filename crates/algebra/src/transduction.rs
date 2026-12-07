@@ -54,6 +54,7 @@ pub const ANCHOR: Anchor = Anchor(0);
 /// One key of the map axis: its presence level (`k?`), the spellings
 /// of the present and absent edges, its value level (`val`) and the
 /// declared value universe, in canonical order.
+#[derive(Clone)]
 pub struct MapKeyAxis<Key> {
     /// Presence level of the key.
     pub presence: Level,
@@ -70,6 +71,7 @@ pub struct MapKeyAxis<Key> {
 /// The map axis of the corpus encoding: the keys in swept order, each
 /// with its presence and value level. A level of the axis that a path
 /// does not mention reads free.
+#[derive(Clone)]
 pub struct MapAxis<Key> {
     entries: Vec<MapKeyAxis<Key>>,
     positions: BTreeMap<Level, (usize, bool)>,
