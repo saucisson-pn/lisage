@@ -10,10 +10,10 @@
 //! associative, the designated groups are invertible (the
 //! renormalization of the fixing seam needs the inverse, ADR-0103
 //! decision 8), and the section reads through the action. The chain
-//! execution itself is committed red: the arena turns it green
-//! (M2-5, issue #17), and its invalidation instrument is the pinned
-//! (form, channel history) space - a counterexample lands as a
-//! constant, never as a sweep.
+//! execution is instantiated against the arena since M2-5 (issue
+//! #17), over the pinned (form, channel history) space of both
+//! group encodings: a counterexample lands as a constant, never as
+//! a sweep.
 
 mod common;
 
@@ -22,10 +22,19 @@ use std::collections::BTreeMap;
 use common::ARGUMENTS;
 use common::CARDINALITY;
 use common::ComplementGroup;
+use common::ComplementReading;
 use common::KEYS;
 use common::ShiftGroup;
+use common::ShiftReading;
+use lisage_core::arena::Arena;
+use lisage_core::interface::Anchor;
+use lisage_core::interface::ControllerId;
 use lisage_core::interface::CycleGroup;
+use lisage_core::interface::Form;
+use lisage_core::interface::Level;
 use lisage_core::interface::NodeId;
+use lisage_core::interface::Pool;
+use lisage_core::observer::NoOperationObserver;
 
 fn assert_group_contract<Group>(group: &Group, arguments: &[Group::Argument])
 where
@@ -132,21 +141,107 @@ fn test_c9_identity_is_structural() {
     assert_ne!(ShiftGroup.identity(), ComplementGroup.identity());
 }
 
-/// C9, red: the chain is a function - `reduce` after `reduce` is
-/// `reduce` (idempotence), and the total order of the five rules
+fn node_form(pairs: &[(u8, u32)]) -> Form<u8, bool> {
+    Form::Node {
+        level: Level(0),
+        arcs: pairs
+            .iter()
+            .map(|(key, target)| (*key, NodeId(*target)))
+            .collect(),
+    }
+}
+
+/// C9, chain tier: the chain is a function - `reduce` after `reduce`
+/// is `reduce` (idempotence), and the total order of the five rules
 /// gives one canonical result per (form, channel history), whatever
 /// order the rules could have been applied in (the chain replaces
-/// arbitrary-order confluence). The chain lands with the arena (M2-5,
-/// issue #17); a counterexample must land as a pinned constant of the
-/// (form, history) space, never as a sweep.
+/// arbitrary-order confluence). Instantiated against the arena over
+/// the pinned (form, channel history) space: every single-arc and
+/// two-arc form over the universe with each terminal target, the
+/// pinned three-arc and coverage forms, and four channel histories
+/// wider than the period of the shift group.
 #[test]
-#[ignore = "red (M2-4): the reduction chain lands with issue #17 (M2-5)"]
 fn test_c9_the_chain_is_a_function() {
-    panic!(
-        "red (M2-4): instantiate this property against the chain of issue #17 \
-         (M2-5): reduce must be idempotent (reduce after reduce equals reduce) and \
-         the total order R-fix, R-section, R-absorb, R-transparent, R-share must give \
-         one canonical result per form and channel history; un-ignored today it \
-         fails, which is the committed red of the suite"
+    let mut arena = Arena::new(
+        ControllerId(0),
+        ShiftReading::conventional(),
+        Box::new(NoOperationObserver),
     );
+    let eating = arena.intern(Anchor(0), Form::Terminal(true));
+    let mut forms = Vec::new();
+    for key in KEYS {
+        forms.push(node_form(&[(key, eating.0)]));
+        forms.push(node_form(&[(key, 0)]));
+    }
+    for left in KEYS {
+        for right in KEYS {
+            if right <= left {
+                continue;
+            }
+            forms.push(node_form(&[(left, eating.0), (right, eating.0)]));
+            forms.push(node_form(&[(left, 0), (right, eating.0)]));
+            forms.push(node_form(&[(left, eating.0), (right, 0)]));
+            forms.push(node_form(&[(left, 0), (right, 0)]));
+        }
+    }
+    forms.push(node_form(&[(0, eating.0), (1, eating.0), (2, eating.0)]));
+    forms.push(node_form(&[(0, eating.0), (2, 0), (4, eating.0)]));
+    forms.push(node_form(&KEYS.map(|key| (key, eating.0))));
+    forms.push(node_form(&KEYS.map(|key| (key, 0))));
+    for form in &forms {
+        for history in [0i64, 2, -3, 7] {
+            let first = arena.create(&history, Anchor(1), form.clone());
+            let second = arena.create(&history, Anchor(1), form.clone());
+            assert_eq!(
+                first, second,
+                "one canonical result per form and history: {form:?} at {history}"
+            );
+            let stored = arena
+                .resolve(first.0.node)
+                .expect("the chain interns its result");
+            let again = arena.create(&first.1, Anchor(1), stored);
+            assert_eq!(
+                again, first,
+                "reduce after reduce is reduce: {form:?} at {history}"
+            );
+        }
+    }
+}
+
+/// C9, chain tier over the complement group: the same idempotence and
+/// determinism, over the complemented encoding of the bestiary and
+/// its boolean channel histories.
+#[test]
+fn test_c9_the_chain_is_a_function_over_the_complement_group() {
+    let mut arena = Arena::new(
+        ControllerId(0),
+        ComplementReading::conventional(),
+        Box::new(NoOperationObserver),
+    );
+    let eating = arena.intern(Anchor(0), Form::Terminal(true));
+    let forms = [
+        node_form(&[(0, eating.0), (4, 0)]),
+        node_form(&[(4, eating.0), (0, 0)]),
+        node_form(&[(1, eating.0), (3, 0)]),
+        node_form(&[(2, eating.0)]),
+        node_form(&[(1, 0), (2, 0), (3, eating.0)]),
+    ];
+    for form in &forms {
+        for history in [false, true] {
+            let first = arena.create(&history, Anchor(1), form.clone());
+            let second = arena.create(&history, Anchor(1), form.clone());
+            assert_eq!(
+                first, second,
+                "one canonical result per form and history: {form:?} at {history}"
+            );
+            let stored = arena
+                .resolve(first.0.node)
+                .expect("the chain interns its result");
+            let again = arena.create(&first.1, Anchor(1), stored);
+            assert_eq!(
+                again, first,
+                "reduce after reduce is reduce: {form:?} at {history}"
+            );
+        }
+    }
 }
