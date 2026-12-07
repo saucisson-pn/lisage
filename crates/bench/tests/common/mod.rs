@@ -903,7 +903,7 @@ impl DiningStep {
             .resolve(node)
             .expect("the pool resolves interned nodes")
         {
-            Form::Node { arcs, .. } => arcs,
+            Form::Node { arcs, .. } => arcs.iter().map(|(key, target)| (*key, *target)).collect(),
             Form::Terminal(_) => BTreeMap::new(),
         }
     }
@@ -1044,7 +1044,13 @@ impl DiningStep {
         if keep.is_empty() {
             return self.dead(pool);
         }
-        pool.intern(ANCHOR, Form::Node { level, arcs: keep })
+        pool.intern(
+            ANCHOR,
+            Form::Node {
+                level,
+                arcs: keep.into(),
+            },
+        )
     }
 
     /// The free-tail expansion (T-EXPAND): the continuation that
@@ -1147,7 +1153,7 @@ impl DiningStep {
                     ANCHOR,
                     Form::Node {
                         level: last,
-                        arcs: keep,
+                        arcs: keep.into(),
                     },
                 )
             }
@@ -1161,7 +1167,7 @@ impl DiningStep {
                     ANCHOR,
                     Form::Node {
                         level,
-                        arcs: rebuilt,
+                        arcs: rebuilt.into(),
                     },
                 )
             }
@@ -1244,7 +1250,7 @@ impl StepTransduction for DiningStep {
             ANCHOR,
             Form::Node {
                 level,
-                arcs: outputs,
+                arcs: outputs.into(),
             },
         );
         (node, EffectMemory::new())

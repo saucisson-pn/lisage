@@ -392,7 +392,7 @@ mod tests {
                 ANCHOR,
                 Form::Node {
                     level: ctx.level,
-                    arcs: outputs,
+                    arcs: outputs.into(),
                 },
             );
             (node, EffectMemory::new())

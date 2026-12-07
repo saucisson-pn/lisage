@@ -16,10 +16,12 @@
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::fmt::Debug;
 use std::hash::Hash;
 
 use lisage_algebra::interface::{
-    Anchor, Controller, ControllerId, Form, Handle, KeyAlgebra, Level, NodeId, Pool, PoolError,
+    Anchor, ArcRun, Controller, ControllerId, CycleGroup, Form, Handle, KeyAlgebra, Level, NodeId,
+    Pool, PoolError,
 };
 use lisage_algebra::reduction::{self, Reduced};
 
@@ -59,7 +61,7 @@ pub struct Arena<C: Controller> {
 
 impl<C: Controller> Arena<C>
 where
-    C::Key: Clone + Eq + Hash + Ord,
+    C::Key: Clone + Eq + Hash + Ord + Debug + Send + Sync,
     C::Payload: Clone + Eq + Hash,
     C::Argument: Clone,
 {
@@ -172,7 +174,7 @@ where
         &mut self,
         anchor: Anchor,
         level: Level,
-        arcs: BTreeMap<C::Key, NodeId>,
+        arcs: ArcRun<C::Key>,
     ) -> (NodeId, Option<C::Argument>) {
         // The canonical writing of the keys: two spellings of one key
         // share one writing, or hash-consing would violate C1.
@@ -184,10 +186,11 @@ where
         // R-section: the pool consults the designated group.
         let (base, sectioned) = self.section(&canonical);
         // R-absorb: every edge to D^def disappears (by target, or by
-        // value under the conventional toggle).
+        // value under the conventional toggle). The seam of the group
+        // works on the map; the reduced form crosses back into a run.
         let before = sectioned.len();
-        let absorbed = reduction::absorb(
-            sectioned,
+        let absorbed: ArcRun<C::Key> = reduction::absorb(
+            sectioned.into(),
             level,
             self.controller.keys(),
             self.default_terminal(),
@@ -285,7 +288,7 @@ where
         anchor: Anchor,
         level: Level,
         base: Option<C::Argument>,
-        arcs: BTreeMap<C::Key, NodeId>,
+        arcs: ArcRun<C::Key>,
     ) -> (NodeId, bool) {
         let form = Form::Node { level, arcs };
         if let Some(node) = self.unique.get(&(anchor, form.clone())).copied() {
@@ -312,7 +315,7 @@ where
 
 impl<C: Controller> Pool for Arena<C>
 where
-    C::Key: Clone + Eq + Hash + Ord + Send + Sync,
+    C::Key: Clone + Eq + Hash + Ord + Debug + Send + Sync,
     C::Payload: Clone + Eq + Hash + Send + Sync,
     C::Argument: Clone + Send + Sync,
 {
@@ -559,7 +562,10 @@ mod tests {
 
     fn stored_arcs(form: &Form<u8, bool>) -> BTreeMap<u8, NodeId> {
         match form {
-            Form::Node { arcs, .. } => arcs.clone(),
+            Form::Node { arcs, .. } => arcs
+                .iter()
+                .map(|(key, target)| (key.clone(), *target))
+                .collect(),
             Form::Terminal(_) => BTreeMap::new(),
         }
     }

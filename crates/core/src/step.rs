@@ -145,7 +145,7 @@ impl<V: Clone + Eq + Hash + Debug> Default for EffectMemory<V> {
 /// the step state.
 pub trait StepTransduction: Send + Sync {
     /// The key type of the pool.
-    type Key: Ord + Clone;
+    type Key: Clone + Ord + std::hash::Hash + std::fmt::Debug + Send + Sync;
     /// The payload type of the pool.
     type Payload: Clone + PartialEq + Debug;
     /// The inherited channel: dispersed down the arcs by phi-disp.
@@ -667,7 +667,7 @@ pub(crate) mod test_universe {
                 ANCHOR,
                 Form::Node {
                     level: ctx.level,
-                    arcs: outputs,
+                    arcs: outputs.into(),
                 },
             );
             (node, EffectMemory::new())

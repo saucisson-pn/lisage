@@ -221,7 +221,7 @@ impl TransferStep {
             .resolve(node)
             .expect("the pool resolves interned nodes")
         {
-            Form::Node { arcs, .. } => arcs,
+            Form::Node { arcs, .. } => arcs.iter().map(|(key, target)| (*key, *target)).collect(),
             Form::Terminal(_) => BTreeMap::new(),
         }
     }
@@ -263,7 +263,7 @@ impl TransferStep {
                     ANCHOR,
                     Form::Node {
                         level,
-                        arcs: outputs,
+                        arcs: outputs.into(),
                     },
                 )
             }
@@ -277,7 +277,7 @@ impl TransferStep {
                     ANCHOR,
                     Form::Node {
                         level,
-                        arcs: rebuilt,
+                        arcs: rebuilt.into(),
                     },
                 )
             }
@@ -349,7 +349,7 @@ impl StepTransduction for TransferStep {
                 ANCHOR,
                 Form::Node {
                     level: ctx.level,
-                    arcs: outputs,
+                    arcs: outputs.into(),
                 },
             );
             let effect = if fired {

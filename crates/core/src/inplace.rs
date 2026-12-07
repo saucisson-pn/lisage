@@ -153,7 +153,7 @@ where
         ANCHOR,
         Form::Node {
             level,
-            arcs: saturated,
+            arcs: saturated.into(),
         },
     );
     loop {
@@ -232,7 +232,7 @@ where
         ANCHOR,
         Form::Node {
             level,
-            arcs: resaturated,
+            arcs: resaturated.into(),
         },
     ))
 }
