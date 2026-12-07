@@ -32,8 +32,13 @@
 //! the typed request over the real pool, the measured triptych
 //! (shared, paths, unfolded), no phantom control; the pool does not
 //! change.
+//!
+//! Amended at M2-16 (issue #28): the classic BDD instance ([`bdd`])
+//! - the witness reading of identical reproduction (statement C6)
+//! over the amended contract, the arcs always explicit.
 
 pub mod arena;
+pub mod bdd;
 pub mod biplan;
 pub mod classes;
 pub mod error;
