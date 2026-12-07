@@ -29,7 +29,7 @@ Each ADR is one file, `adr-NNNN-short-name.md`, containing:
   would open a series gap the adr-sequence gate fails on (issue
   #21): the gate is the newer rule, it wins.
 - **Numbering** (docs/rules.md, by repository role): the template's own
-  decisions number `0001`-`0099` (currently 0001-0018). A project
+  decisions number `0001`-`0099` (currently 0001-0020, 0019 and 0020 in draft). A project
   instantiated from this template commits only its own,
   project-specific decisions, numbered from `0100` upward, so a
   template update can add new template decisions without ever
