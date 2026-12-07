@@ -218,20 +218,33 @@ where
 /// Number of satisfying assignments of the compiled function - the
 /// cross-counting companion of the node count (the second value the
 /// witness harness pins). Dynamic programming over the reachable
-/// nodes: an arc onto a terminal covers the completions of the
-/// variables above the parent level, a missing arc reads the
-/// default terminal and weighs zero, so the walk stays correct for
-/// every reading whose default payload is false.
+/// nodes, level gaps included: the chain collapses unanimous forms,
+/// so an arc may land several levels below its parent and the root
+/// itself may sit below level zero - the crossed and leading
+/// variables stay free and weigh their completions, so the walk
+/// stays correct for every reading of the pool whatever the chain
+/// collapsed.
 pub fn count_satisfying<P>(pool: &P, root: NodeId, number_variables: u32) -> Result<u64, PoolError>
 where
     P: Pool<Key = u8, Payload = bool>,
 {
     let mut memo = BTreeMap::new();
-    satisfying(pool, root, number_variables, &mut memo)
+    let counted = satisfying(pool, root, number_variables, &mut memo)?;
+    // The leading gap: a terminal sits, by the same convention as the
+    // arc gaps, at the level past the last variable.
+    let leading = match pool.resolve(root)? {
+        Form::Terminal(_) => number_variables,
+        Form::Node { level, .. } => level.0,
+    };
+    Ok(counted << leading)
 }
 
 /// One node of the satisfaction fold (memoized on the node: the
-/// pool shares, the fold follows).
+/// pool shares, the fold follows): the satisfying assignments of the
+/// variables at and below the node's level. An arc onto a child
+/// weighs the completions of the variables it crossed - a child at
+/// level l' behind a parent at level l frees the variables of
+/// `(l, l')`, a terminal child sits at the level `number_variables`.
 fn satisfying<P>(
     pool: &P,
     node: NodeId,
@@ -245,17 +258,18 @@ where
         return Ok(*counted);
     }
     let counted = match pool.resolve(node)? {
-        Form::Terminal(payload) => u64::from(payload) * (1u64 << number_variables),
+        Form::Terminal(payload) => u64::from(payload),
         Form::Node { level, arcs } => {
-            let completions = 1u64 << (number_variables - 1 - level.0);
+            // Children sit strictly below their parent: the compiler
+            // interns bottom-up and the chain never lifts a target.
             let mut total = 0u64;
             for (_, target) in arcs.iter() {
-                match pool.resolve(*target)? {
-                    Form::Terminal(payload) => total += u64::from(payload) * completions,
-                    Form::Node { .. } => {
-                        total += satisfying(pool, *target, number_variables, memo)?;
-                    }
-                }
+                let child_level = match pool.resolve(*target)? {
+                    Form::Terminal(_) => number_variables,
+                    Form::Node { level, .. } => level.0,
+                };
+                let crossed = 1u64 << (child_level - level.0 - 1);
+                total += crossed * satisfying(pool, *target, number_variables, memo)?;
             }
             total
         }
@@ -267,6 +281,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lisage_algebra::interface::Level;
     use crate::arena::Arena;
     use crate::observer::NoOpObserver;
     use crate::transduction::ANCHOR;
@@ -354,5 +369,55 @@ mod tests {
         let second = compiler_bdd(&mut pool, ANCHOR, 2, &table);
         assert_eq!(first, second, "the same table lands on the same nodes");
         assert_eq!(pool.node_count(), created, "nothing is interned twice");
+    }
+
+    #[test]
+    fn an_arc_below_the_next_level_weighs_the_crossed_variables() {
+        // f = x0 and x2 over three variables: the level-1 nodes are
+        // unanimous and collapse, so the arc 1 of the root lands two
+        // levels below - the crossed variable x1 stays free.
+        let table = [false, false, false, false, false, true, false, true];
+        let mut pool = compiled(3);
+        let root = compiler_bdd(&mut pool, ANCHOR, 3, &table);
+        assert_eq!(count_nodes(&pool, root), 4, "the root, the x2 node, the terminals");
+        assert_eq!(
+            count_satisfying(&pool, root, 3).expect("the pool resolves its own nodes"),
+            2,
+            "x0 and x2 true, x1 free"
+        );
+        for (index, value) in table.iter().enumerate() {
+            assert_eq!(
+                evaluate(&pool, root, index as u64).expect("the pool resolves its own nodes"),
+                *value,
+                "index {index}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_root_below_level_zero_weighs_the_leading_variables() {
+        // f = x2 over three variables: the root itself collapses to
+        // the level-2 node - the leading variables x0 and x1 stay
+        // free and weigh their completions.
+        let table = [false, false, false, false, true, true, true, true];
+        let mut pool = compiled(3);
+        let root = compiler_bdd(&mut pool, ANCHOR, 3, &table);
+        assert!(matches!(
+            pool.resolve(root),
+            Ok(Form::Node { level: Level(2), .. })
+        ));
+        assert_eq!(count_nodes(&pool, root), 3, "the x2 node and the terminals");
+        assert_eq!(
+            count_satisfying(&pool, root, 3).expect("the pool resolves its own nodes"),
+            4,
+            "x2 true, x0 and x1 free"
+        );
+        for (index, value) in table.iter().enumerate() {
+            assert_eq!(
+                evaluate(&pool, root, index as u64).expect("the pool resolves its own nodes"),
+                *value,
+                "index {index}"
+            );
+        }
     }
 }
