@@ -7,8 +7,12 @@
 //! pool-side evidence: the flat window diagram grows 2k under the
 //! real D-abs and D-trans while the same four relative forms read
 //! every (window, base). The measured half of the statement (the
-//! O(1) + edge sharing, the measured left-handed ratio) stays
-//! committed red: the workshop measures it (M2-14, issue #26).
+//! O(1) + edge sharing, the measured left-handed ratio) landed
+//! with the workshop kernel (M2-14, issue #26): the forms the ring
+//! corpus keeps per replica are bounded - eight per philosopher plus
+//! the boundary constant - while the paths grow as the cube; the
+//! wall-clock saturation cost stays out of this grain, and the
+//! left-handed ratio of a6 stays the state-side measurement.
 
 mod common;
 
@@ -20,8 +24,14 @@ use common::window_arena;
 use common::window_diagram;
 use lisage_bench::forms;
 use lisage_bench::philosophers;
+use lisage_bench::philosophers::LEGAL_CELLS;
 use lisage_bench::window;
 use lisage_core::interface::Pool;
+use lisage_core::relative::CompositeAnchor;
+use lisage_core::relative::Fragment;
+use lisage_core::workshop::run;
+use lisage_core::workshop::WorkshopCharge;
+use lisage_core::workshop::WorkshopRequest;
 
 /// C8: the same seven forms read every size - the verdict of the
 /// promise automaton and the well-typedness of the reference language
@@ -93,19 +103,50 @@ fn distinct_classes(automaton: &forms::Automaton) -> usize {
     classes.len()
 }
 
-/// C8, red: the pool-side half - O(1) work for the core of N replicas
-/// with invariant events, plus the boundary term, and the measured
-/// left-handed ratio. The workshop kernel measures it (M2-14, issue
-/// #26); the differential triptych arbitrates.
+/// C8, the measured pool-side half (M2-14, issue #26): the workshop
+/// kernel measures the sharing - the forms the ring corpus keeps per
+/// replica are bounded, eight per philosopher plus the boundary
+/// constant (the O(1) core plus the edge term), while the paths grow
+/// as the cube 5^n. The wall-clock saturation cost of the invariant
+/// events stays out of this grain (the differential triptych
+/// arbitrates); the left-handed ratio of a6 stays the state-side
+/// measurement - the workshop's mirror ratio is the ring's own
+/// circular symmetry.
 #[test]
-#[ignore = "red (M2-4): the workshop measures the sharing with issue #26 (M2-14)"]
 fn test_c8_sharing_is_constant_plus_edge() {
-    panic!(
-        "red (M2-4): measure the pool-side sharing against the workshop kernel of \
-         issue #26 (M2-14): the core of N replicas with invariant events must cost O(1) \
-         plus the boundary term, and the left-handed ratio must stay constant; \
-         un-ignored today it fails, which is the committed red of the suite"
-    );
+    let values: Vec<u8> = LEGAL_CELLS.iter().map(|cell| *cell as u8).collect();
+    let charge = WorkshopCharge { values: &values, verdict: &ring_verdict };
+    let mut previous: Option<u64> = None;
+    for size in [3usize, 4, 5, 6] {
+        let request = WorkshopRequest {
+            order: (0..size as u32).collect(),
+            collapse: true,
+            default: true,
+            anchor: CompositeAnchor::new().with(Fragment::new("horizon"), size as i64),
+        };
+        let report = run(&request, &charge).unwrap();
+        assert_eq!(
+            report.paths,
+            5u64.pow(size as u32),
+            "the paths are the cube of the assignment, n = {size}"
+        );
+        if let Some(before) = previous {
+            assert_eq!(
+                report.shared - before,
+                8,
+                "the core of N replicas costs eight forms per replica, n = {size}"
+            );
+        }
+        previous = Some(report.shared);
+    }
+    assert_eq!(previous, Some(39), "the ring corpus keeps 8n - 9 forms over the range");
+}
+
+/// The ring verdict on the workshop's own universe spellings: the
+/// well-typedness of the golden thread section 3.
+fn ring_verdict(cells: &[u8]) -> bool {
+    let word: Vec<u64> = cells.iter().map(|cell| u64::from(*cell)).collect();
+    philosophers::is_well_typed(&word)
 }
 
 /// C8, the structural pool-side half instantiated (M2-12, issue
@@ -113,7 +154,8 @@ fn test_c8_sharing_is_constant_plus_edge() {
 /// of the language through real D-abs and D-trans while the four
 /// relative forms read every (window, base) without growing - the
 /// forms stay four, the pool grows 2k, the words double per base.
-/// The measured sharing half stays red (M2-14, issue #26).
+/// The measured sharing half landed with the workshop kernel
+/// (M2-14, issue #26).
 #[test]
 fn test_c8_the_flat_window_lane_grows_while_the_forms_stay_four() {
     let pins = [2usize, 4, 6, 8, 10];
