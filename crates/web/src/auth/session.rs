@@ -28,6 +28,11 @@ impl SessionId {
         Self(URL_SAFE_NO_PAD.encode(bytes))
     }
 
+    /// Wrap a raw identifier (e.g. read back from the cookie).
+    pub fn from_raw(raw: &str) -> Self {
+        Self(raw.to_string())
+    }
+
     /// The raw identifier.
     pub fn as_str(&self) -> &str {
         &self.0
@@ -41,7 +46,7 @@ impl fmt::Display for SessionId {
 }
 
 /// A server-side session bound to the httpOnly cookie.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AuthSession {
     pub id: SessionId,
     /// The IdP subject (`sub` claim).
@@ -52,6 +57,20 @@ pub struct AuthSession {
     pub access_token: Option<String>,
     pub created_at: SystemTime,
     pub expires_at: SystemTime,
+}
+
+impl fmt::Debug for AuthSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Tokens never appear in a Debug rendering (checklist 4).
+        f.debug_struct("AuthSession")
+            .field("id", &self.id)
+            .field("subject", &self.subject)
+            .field("id_token", &"***")
+            .field("access_token", &self.access_token.as_ref().map(|_| "***"))
+            .field("created_at", &self.created_at)
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
 }
 
 impl AuthSession {
@@ -150,7 +169,7 @@ pub fn clear_session_cookie() -> String {
 pub fn session_id_from_cookies(cookie_header: &str) -> Option<SessionId> {
     cookie_header.split(';').map(str::trim).find_map(|pair| {
         let (name, value) = pair.split_once('=')?;
-        (name == SESSION_COOKIE).then(|| SessionId(value.to_string()))
+        (name == SESSION_COOKIE).then(|| SessionId::from_raw(value))
     })
 }
 

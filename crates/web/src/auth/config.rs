@@ -9,7 +9,9 @@ use std::env;
 use std::fmt;
 use std::time::Duration;
 
-use axum::response::IntoResponse;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::Serialize;
 
 /// The session lifetime pinned by ADR-0108: 12 hours.
 pub const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
@@ -52,23 +54,60 @@ impl fmt::Display for AuthError {
 
 impl std::error::Error for AuthError {}
 
-impl IntoResponse for AuthError {
-    fn into_response(self) -> axum::response::Response {
-        use axum::http::StatusCode;
-        let status = match &self {
+impl AuthError {
+    /// The stable machine-readable reason (RFC 9457 problem+json `reason`).
+    pub fn reason(&self) -> &'static str {
+        match self {
+            AuthError::Config(_) => "config_error",
+            AuthError::DisabledOutsideDev => "auth_disabled_outside_dev",
+            AuthError::Idp(_) => "idp_error",
+            AuthError::Session(_) => "session_required",
+            AuthError::BadRequest(_) => "bad_request",
+        }
+    }
+
+    fn status(&self) -> StatusCode {
+        match self {
             AuthError::BadRequest(_) => StatusCode::BAD_REQUEST,
             AuthError::Session(_) => StatusCode::UNAUTHORIZED,
             AuthError::Idp(_) => StatusCode::BAD_GATEWAY,
             AuthError::Config(_) | AuthError::DisabledOutsideDev => {
                 StatusCode::INTERNAL_SERVER_ERROR
             }
+        }
+    }
+}
+
+/// RFC 9457 problem details: the one typed error payload of the `/auth/*`
+/// surface (and of any route using [`AuthError`]).
+#[derive(Debug, Serialize)]
+pub struct ProblemDetails {
+    pub title: String,
+    pub status: u16,
+    pub reason: &'static str,
+    pub detail: String,
+}
+
+impl IntoResponse for AuthError {
+    fn into_response(self) -> Response {
+        let status = self.status();
+        let problem = ProblemDetails {
+            title: status.canonical_reason().unwrap_or("error").to_string(),
+            status: status.as_u16(),
+            reason: self.reason(),
+            detail: self.to_string(),
         };
-        (status, self.to_string()).into_response()
+        let mut response = (status, axum::Json(problem)).into_response();
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            axum::http::HeaderValue::from_static("application/problem+json"),
+        );
+        response
     }
 }
 
 /// Typed auth configuration, read once at startup.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AuthConfig {
     /// The OIDC issuer, e.g. `https://auth.linard.fr`.
     pub issuer: String,
@@ -82,6 +121,21 @@ pub struct AuthConfig {
     pub redirect_uri: String,
     /// Bounded session lifetime (ADR-0108 pins 12 hours).
     pub session_ttl: Duration,
+}
+
+impl fmt::Debug for AuthConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The client secret never appears in a Debug rendering (checklist 4:
+        // secrets stay in masked/protected settings types).
+        f.debug_struct("AuthConfig")
+            .field("issuer", &self.issuer)
+            .field("client_id", &self.client_id)
+            .field("client_secret", &"***")
+            .field("allowed_audiences", &self.allowed_audiences)
+            .field("redirect_uri", &self.redirect_uri)
+            .field("session_ttl", &self.session_ttl)
+            .finish()
+    }
 }
 
 fn env_var(name: &str) -> Result<String, AuthError> {

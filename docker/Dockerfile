@@ -20,7 +20,7 @@ RUN cargo build --release -p lisage-web
 
 FROM debian:bookworm-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates libssl3 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/target/release/lisage-web /usr/local/bin/lisage-web
 # Loopback-only by contract: the compose file maps 127.0.0.1:8095 -> 8080.

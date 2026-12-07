@@ -112,6 +112,7 @@ pub async fn login(
         )));
     }
     let endpoints = state.oidc.endpoints().await?;
+    tracing::debug!(return_to = %return_to, "auth login: starting PKCE round trip");
     let state_param = random_token(16);
     let nonce = random_token(16);
     let mut verifier_bytes = [0u8; 32];
@@ -170,6 +171,7 @@ pub async fn callback(
         .validate_id_token(&tokens.id_token, &pending.nonce)
         .await?;
     let session = AuthSession::new(claims.sub, tokens.id_token, Some(tokens.access_token));
+    tracing::debug!(subject = %session.subject, "auth callback: id token validated, session created");
     state.sessions.create(session.clone())?;
     Ok((
         StatusCode::FOUND,
@@ -199,6 +201,7 @@ pub async fn logout(
     let mut end_session_url = None;
     if let Some(id) = session_id_from_cookies(cookie_header) {
         if let Some(session) = state.sessions.get(&id)? {
+            tracing::debug!(subject = %session.subject, "auth logout: revoking token, destroying session");
             if let Some(access_token) = &session.access_token {
                 state.oidc.revoke(access_token).await?;
             }

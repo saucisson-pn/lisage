@@ -117,6 +117,7 @@ impl OidcClient {
             .json()
             .await
             .map_err(|error| AuthError::Idp(format!("discovery {url}: {error}")))?;
+        tracing::debug!(issuer = %self.issuer, "auth oidc: discovery fetched and cached");
         *self.endpoints.write().expect("endpoints lock poisoned") = Some(endpoints.clone());
         Ok(endpoints)
     }
@@ -132,6 +133,7 @@ impl OidcClient {
     /// token names an unknown kid.
     pub async fn refresh_jwks(&self) -> Result<HashMap<Option<String>, DecodingKey>, AuthError> {
         let endpoints = self.endpoints().await?;
+        tracing::debug!(jwks_uri = %endpoints.jwks_uri, "auth oidc: refreshing JWKS");
         let jwks: Jwks = self
             .http
             .get(&endpoints.jwks_uri)

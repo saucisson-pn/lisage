@@ -25,7 +25,7 @@ fn test_config() -> AuthConfig {
     AuthConfig {
         issuer: "https://idp.example".to_string(),
         client_id: "lisage-web".to_string(),
-        client_secret: "secret".to_string(),
+        client_secret: "s3cret-value".to_string(),
         allowed_audiences: vec!["lisage-api".to_string()],
         redirect_uri: "https://lisage.example/auth/callback".to_string(),
         session_ttl: lisage_web::auth::SESSION_TTL,
@@ -50,6 +50,8 @@ fn test_state() -> Arc<AuthState> {
 #[test]
 fn flag_is_off_without_issuer() {
     let _guard = env_lock().lock().expect("lock");
+    // SAFETY: edition 2024 makes env mutation unsafe; the env lock serializes
+    // every env-mutating test in this process, vars removed before returning.
     unsafe { env::remove_var("AUTH_ISSUER") };
     unsafe { env::remove_var("AUTH_DISABLED") };
     assert!(matches!(AuthConfig::from_env(), Ok(None)));
@@ -58,9 +60,11 @@ fn flag_is_off_without_issuer() {
 #[test]
 fn auth_disabled_fails_outside_dev() {
     let _guard = env_lock().lock().expect("lock");
+    // SAFETY: serialized by env_lock, removed before the test returns.
     unsafe { env::set_var("AUTH_DISABLED", "1") };
     unsafe { env::set_var("LISAGE_ENV", "production") };
     let result = AuthConfig::from_env();
+    // SAFETY: serialized by env_lock.
     unsafe { env::remove_var("AUTH_DISABLED") };
     unsafe { env::remove_var("LISAGE_ENV") };
     assert!(
@@ -72,9 +76,11 @@ fn auth_disabled_fails_outside_dev() {
 #[test]
 fn auth_disabled_is_honored_in_dev() {
     let _guard = env_lock().lock().expect("lock");
+    // SAFETY: serialized by env_lock, removed before the test returns.
     unsafe { env::set_var("AUTH_DISABLED", "1") };
     unsafe { env::set_var("LISAGE_ENV", "dev") };
     let result = AuthConfig::from_env();
+    // SAFETY: serialized by env_lock.
     unsafe { env::remove_var("AUTH_DISABLED") };
     unsafe { env::remove_var("LISAGE_ENV") };
     assert!(matches!(result, Ok(None)));
@@ -125,6 +131,117 @@ async fn login_rejects_an_external_return_to() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn errors_are_typed_problem_json() {
+    let router = auth_router(test_state());
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri("/auth/callback?code=abc&state=nope")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .expect("content-type")
+            .to_str()
+            .expect("ascii"),
+        "application/problem+json",
+        "every /auth/* error is the same typed payload (RFC 9457)"
+    );
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let problem: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+    assert_eq!(problem["reason"], "bad_request");
+    assert_eq!(problem["status"], 400);
+}
+
+/// A minimal subscriber recording event names, to pin the DEBUG narration.
+struct EventRecorder {
+    events: Mutex<Vec<String>>,
+}
+
+impl tracing::Subscriber for EventRecorder {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn event(&self, event: &tracing::Event<'_>) {
+        struct MessageVisitor {
+            message: String,
+        }
+        impl tracing::field::Visit for MessageVisitor {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                if field.name() == "message" {
+                    self.message = format!("{value:?}");
+                }
+            }
+        }
+        let mut visitor = MessageVisitor {
+            message: String::new(),
+        };
+        event.record(&mut visitor);
+        self.events.lock().expect("events").push(visitor.message);
+    }
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+#[tokio::test]
+async fn the_auth_flow_narrates_debug_events() {
+    let recorder = Arc::new(EventRecorder {
+        events: Mutex::new(Vec::new()),
+    });
+    let _guard = tracing::subscriber::set_default(recorder.clone());
+    let router = auth_router(test_state());
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri("/auth/login?returnTo=/")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FOUND);
+    let events = recorder.events.lock().expect("events").clone();
+    assert!(
+        events.iter().any(|name| name.contains("auth login")),
+        "the login section narrates a DEBUG event, got {events:?}"
+    );
+}
+
+#[test]
+fn secrets_never_appear_in_debug_renderings() {
+    let config = test_config();
+    let rendered = format!("{config:?}");
+    assert!(
+        !rendered.contains("s3cret-value"),
+        "client secret leaked into Debug: {rendered}"
+    );
+    assert!(rendered.contains("***"));
+    let session = lisage_web::auth::AuthSession::new(
+        "sub".into(),
+        "id-token-value".into(),
+        Some("access-token-value".into()),
+    );
+    let rendered = format!("{session:?}");
+    assert!(
+        !rendered.contains("id-token-value") && !rendered.contains("access-token-value"),
+        "tokens leaked: {rendered}"
+    );
 }
 
 #[tokio::test]
