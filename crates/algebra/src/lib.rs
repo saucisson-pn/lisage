@@ -16,10 +16,16 @@
 //! composite anchors, the relative encoding and the canonical
 //! section of the sequence numbers - algebra side only, the pool
 //! stays blind.
+//!
+//! The continuous delta arrives at M2-13 (issue #25, [`region`]):
+//! the region axes of the key contract - coverage, measure,
+//! intersection - and the one-dimensional region algebra. The keys
+//! read regions, the pool stays blind, the fold becomes an integral.
 
 pub mod class_bits;
 pub mod interface;
 pub mod reduction;
+pub mod region;
 pub mod relative;
 pub mod transduction;
 
