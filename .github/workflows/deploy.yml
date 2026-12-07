@@ -56,8 +56,12 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
 
       - name: Write the private key (openssh format) and test the connection
+        env:
+          VPS_SSH_KEY_B64: ${{ secrets.VPS_SSH_KEY_B64 }}
         run: |
-          printf '%s' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/vps_deploy_key
+          # The secret is base64 of the openssh key: single-line, so no
+          # newline mangling can make libcrypto reject the key file.
+          printf '%s' "$VPS_SSH_KEY_B64" | base64 -d > ~/.ssh/vps_deploy_key
           chmod 600 ~/.ssh/vps_deploy_key
           ssh -i ~/.ssh/vps_deploy_key -o BatchMode=yes deploy@${{ secrets.VPS_HOST }} 'echo ssh-ok'
 
