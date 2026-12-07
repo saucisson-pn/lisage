@@ -73,6 +73,25 @@ mod tests {
         }
     }
 
+    fn intern(node: u32) -> CoreEvent {
+        CoreEvent::Intern {
+            handle: handle(node),
+        }
+    }
+
+    fn share(node: u32) -> CoreEvent {
+        CoreEvent::Share {
+            handle: handle(node),
+        }
+    }
+
+    fn reduce(rule: ReductionRule, node: u32) -> CoreEvent {
+        CoreEvent::Reduce {
+            rule,
+            handle: handle(node),
+        }
+    }
+
     struct RecordingObserver {
         seen: Mutex<Vec<&'static str>>,
     }
@@ -95,10 +114,7 @@ mod tests {
                     ..
                 } => "reduce-absorb",
             };
-            self.seen
-                .lock()
-                .expect("observer lock poisoned")
-                .push(name);
+            self.seen.lock().expect("observer lock poisoned").push(name);
         }
     }
 
@@ -107,12 +123,9 @@ mod tests {
         let observer = RecordingObserver {
             seen: Mutex::new(Vec::new()),
         };
-        observer.on_event(&CoreEvent::Intern { handle: handle(1) });
-        observer.on_event(&CoreEvent::Share { handle: handle(1) });
-        observer.on_event(&CoreEvent::Reduce {
-            rule: ReductionRule::Absorb,
-            handle: handle(2),
-        });
+        observer.on_event(&intern(1));
+        observer.on_event(&share(1));
+        observer.on_event(&reduce(ReductionRule::Absorb, 2));
         let seen = observer.seen.lock().expect("observer lock poisoned");
         assert_eq!(seen.len(), 3);
         assert_eq!(seen[0], "intern");
@@ -124,12 +137,9 @@ mod tests {
     fn no_op_observer_discards_events() {
         let observer = NoOperationObserver;
         let observer: &dyn Observer = &observer;
-        observer.on_event(&CoreEvent::Intern { handle: handle(1) });
-        observer.on_event(&CoreEvent::Share { handle: handle(1) });
-        observer.on_event(&CoreEvent::Reduce {
-            rule: ReductionRule::Transparent,
-            handle: handle(2),
-        });
+        observer.on_event(&intern(1));
+        observer.on_event(&share(1));
+        observer.on_event(&reduce(ReductionRule::Transparent, 2));
         // The discard contract is zero state: any field added to
         // NoOperationObserver (a step toward recording) fails this assertion.
         assert_eq!(std::mem::size_of::<NoOperationObserver>(), 0);
