@@ -27,8 +27,7 @@
 use std::collections::BTreeMap;
 
 use lisage_algebra::interface::{
-    Anchor, ArcRun, Controller, ControllerId, Fingerprint, Form, KeyAlgebra, Level, NodeId, Pool,
-    PoolError,
+    ArcRun, Controller, ControllerId, Fingerprint, Form, KeyAlgebra, Level, NodeId, Pool, PoolError,
 };
 use lisage_core::arena::Arena;
 use lisage_core::observer::NoOpObserver;

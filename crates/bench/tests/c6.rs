@@ -71,28 +71,28 @@ fn witness_counts(number_variables: u32, table: &[bool]) -> (u64, u64) {
 /// confrontation (issue #27).
 #[test]
 fn test_c6_the_pool_reproduces_the_witness_on_the_real_charges() {
-    let charges = [
-        (
-            "models/uf20-01.cnf",
-            CNF_UF20_01_NODES,
-            CNF_UF20_01_SATISFACTIONS,
-        ),
-        (
-            "models/SwimmingPool-1.pnml",
-            PNML_SWIMMINGPOOL_NODES,
-            PNML_SWIMMINGPOOL_SATISFACTIONS,
-        ),
-    ];
-    for (path, pinned_nodes, pinned_satisfactions) in charges {
-        let (number_variables, table) = load_cnf(path)
-            .or_else(|_| load_pnml(path))
-            .unwrap_or_else(|_| panic!("charge {path} loaded"));
-        let pool = pool_counts(number_variables, &table);
-        let witness = witness_counts(number_variables, &table);
-        assert_eq!(pool, witness, "the pool reproduces the witness on {path}");
-        assert_eq!(pool.0, pinned_nodes, "nodes pinned on {path}");
-        assert_eq!(pool.1, pinned_satisfactions, "satisfactions pinned on {path}");
-    }
+    let (number_variables, table) =
+        load_cnf("models/uf20-01.cnf").expect("the cnf charge loads");
+    let pool = pool_counts(number_variables, &table);
+    assert_eq!(
+        pool,
+        witness_counts(number_variables, &table),
+        "the pool reproduces the witness on uf20-01"
+    );
+    assert_eq!(pool, (CNF_UF20_01_NODES, CNF_UF20_01_SATISFACTIONS));
+
+    let (number_variables, table) =
+        load_pnml("models/SwimmingPool-1.pnml").expect("the pnml charge loads");
+    let pool = pool_counts(number_variables, &table);
+    assert_eq!(
+        pool,
+        witness_counts(number_variables, &table),
+        "the pool reproduces the witness on SwimmingPool-1"
+    );
+    assert_eq!(
+        pool,
+        (PNML_SWIMMINGPOOL_NODES, PNML_SWIMMINGPOOL_SATISFACTIONS)
+    );
 }
 
 /// C6, differential half: the same reproduction on the deterministic
