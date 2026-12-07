@@ -4,6 +4,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use lisage_backend::models::DatabaseUrl;
 use lisage_backend::models::{
     Account, AccountId, PullRequestNumber, ReviewVerdict, RunRecord, RunRecordId, Session,
     SessionId, Verdict,
@@ -105,7 +106,9 @@ async fn postgres_store_meets_the_contract() {
         );
         return;
     };
-    let store = PostgresStore::connect(&database_url).await.unwrap();
+    let store = PostgresStore::connect(&DatabaseUrl::new(database_url))
+        .await
+        .unwrap();
     store.clear().await.unwrap();
     contract(&store).await;
 }

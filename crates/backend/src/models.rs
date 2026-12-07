@@ -34,6 +34,10 @@ macro_rules! identifier {
 identifier!(SessionId, "A server-side session identifier.");
 identifier!(AccountId, "A user account identifier.");
 identifier!(RunRecordId, "A workshop run record identifier.");
+identifier!(
+    DatabaseUrl,
+    "A PostgreSQL connection URL, parsed at the env boundary."
+);
 
 /// A pull request number, distinct from any other integer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -13,8 +13,8 @@ pub mod postgres;
 
 pub use in_memory::InMemoryStore;
 pub use models::{
-    Account, AccountId, PullRequestNumber, ReviewVerdict, RunRecord, RunRecordId, Session,
-    SessionId, Verdict,
+    Account, AccountId, DatabaseUrl, PullRequestNumber, ReviewVerdict, RunRecord, RunRecordId,
+    Session, SessionId, Verdict,
 };
 pub use postgres::PostgresStore;
 
@@ -33,6 +33,9 @@ pub enum StoreError {
     LockPoisoned(String),
     /// The backend reported an error; the original error stays the source.
     Backend(Box<dyn std::error::Error + Send + Sync>),
+    /// A stored value violated the domain's closed set (e.g. an unknown
+    /// verdict label read back from the database).
+    InvalidData(String),
 }
 
 impl fmt::Display for StoreError {
@@ -42,6 +45,7 @@ impl fmt::Display for StoreError {
             StoreError::Unavailable(reason) => write!(f, "store unavailable: {reason}"),
             StoreError::LockPoisoned(reason) => write!(f, "store lock poisoned: {reason}"),
             StoreError::Backend(_) => write!(f, "store backend error"),
+            StoreError::InvalidData(reason) => write!(f, "store data invalid: {reason}"),
         }
     }
 }

@@ -13,8 +13,8 @@ use tokio_postgres::error::SqlState;
 use tokio_postgres::{Client, NoTls};
 
 use crate::models::{
-    Account, AccountId, PullRequestNumber, ReviewVerdict, RunRecord, RunRecordId, Session,
-    SessionId, Verdict,
+    Account, AccountId, DatabaseUrl, PullRequestNumber, ReviewVerdict, RunRecord, RunRecordId,
+    Session, SessionId, Verdict,
 };
 use crate::{Store, StoreError};
 
@@ -32,13 +32,13 @@ pub struct PostgresStore {
 
 impl PostgresStore {
     /// Connect to `database_url` and ensure the schema exists.
-    pub async fn connect(database_url: &str) -> Result<Self, StoreError> {
-        let (client, connection) = tokio_postgres::connect(database_url, NoTls)
+    pub async fn connect(database_url: &DatabaseUrl) -> Result<Self, StoreError> {
+        let (client, connection) = tokio_postgres::connect(database_url.as_str(), NoTls)
             .await
             .map_err(backend)?;
         tokio::spawn(async move {
             if let Err(error) = connection.await {
-                eprintln!("postgres connection closed: {error}");
+                tracing::error!(error = %error, "postgres connection closed");
             }
         });
         let store = Self {
@@ -96,10 +96,13 @@ fn verdict_label(verdict: Verdict) -> &'static str {
     }
 }
 
-fn verdict_from_label(label: &str) -> Verdict {
+fn verdict_from_label(label: &str) -> Result<Verdict, StoreError> {
     match label {
-        "accepted" => Verdict::Accepted,
-        _ => Verdict::Refused,
+        "accepted" => Ok(Verdict::Accepted),
+        "refused" => Ok(Verdict::Refused),
+        other => Err(StoreError::InvalidData(format!(
+            "unknown verdict label in review_verdicts: {other:?}"
+        ))),
     }
 }
 
@@ -193,15 +196,16 @@ impl Store for PostgresStore {
                 )
                 .await
                 .map_err(backend)?;
-            Ok(rows
-                .into_iter()
-                .map(|row| ReviewVerdict {
+            let mut verdicts = Vec::with_capacity(rows.len());
+            for row in rows {
+                verdicts.push(ReviewVerdict {
                     pull_request: PullRequestNumber::new(row.get::<_, i64>(0) as u64),
-                    verdict: verdict_from_label(&row.get::<_, String>(1)),
+                    verdict: verdict_from_label(&row.get::<_, String>(1))?,
                     reason: row.get(2),
                     recorded_at: row.get(3),
-                })
-                .collect())
+                });
+            }
+            Ok(verdicts)
         }
     }
 
@@ -302,11 +306,11 @@ mod tests {
     #[test]
     fn verdict_labels_round_trip() {
         assert_eq!(
-            verdict_from_label(verdict_label(Verdict::Accepted)),
+            verdict_from_label(verdict_label(Verdict::Accepted)).unwrap(),
             Verdict::Accepted
         );
         assert_eq!(
-            verdict_from_label(verdict_label(Verdict::Refused)),
+            verdict_from_label(verdict_label(Verdict::Refused)).unwrap(),
             Verdict::Refused
         );
     }
