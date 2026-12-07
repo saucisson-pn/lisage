@@ -66,11 +66,19 @@ mod tests {
     fn assert_send_sync<Bound: ?Sized + Send + Sync>() {}
 
     fn handle(node: u32) -> Handle {
-        Handle {
-            controller: ControllerId(0),
-            anchor: Anchor(0),
-            node: NodeId(node),
-        }
+        Handle { controller: ControllerId(0), anchor: Anchor(0), node: NodeId(node) }
+    }
+
+    fn intern(node: u32) -> CoreEvent {
+        CoreEvent::Intern { handle: handle(node) }
+    }
+
+    fn share(node: u32) -> CoreEvent {
+        CoreEvent::Share { handle: handle(node) }
+    }
+
+    fn reduce(rule: ReductionRule, node: u32) -> CoreEvent {
+        CoreEvent::Reduce { rule, handle: handle(node) }
     }
 
     struct RecordingObserver {
@@ -82,37 +90,20 @@ mod tests {
             let name = match event {
                 CoreEvent::Intern { .. } => "intern",
                 CoreEvent::Share { .. } => "share",
-                CoreEvent::Reduce {
-                    rule: ReductionRule::Share,
-                    ..
-                } => "reduce-share",
-                CoreEvent::Reduce {
-                    rule: ReductionRule::Transparent,
-                    ..
-                } => "reduce-transparent",
-                CoreEvent::Reduce {
-                    rule: ReductionRule::Absorb,
-                    ..
-                } => "reduce-absorb",
+                CoreEvent::Reduce { rule: ReductionRule::Share, .. } => "reduce-share",
+                CoreEvent::Reduce { rule: ReductionRule::Transparent, .. } => "reduce-transparent",
+                CoreEvent::Reduce { rule: ReductionRule::Absorb, .. } => "reduce-absorb",
             };
-            self.seen
-                .lock()
-                .expect("observer lock poisoned")
-                .push(name);
+            self.seen.lock().expect("observer lock poisoned").push(name);
         }
     }
 
     #[test]
     fn observers_receive_the_pool_events() {
-        let observer = RecordingObserver {
-            seen: Mutex::new(Vec::new()),
-        };
-        observer.on_event(&CoreEvent::Intern { handle: handle(1) });
-        observer.on_event(&CoreEvent::Share { handle: handle(1) });
-        observer.on_event(&CoreEvent::Reduce {
-            rule: ReductionRule::Absorb,
-            handle: handle(2),
-        });
+        let observer = RecordingObserver { seen: Mutex::new(Vec::new()) };
+        observer.on_event(&intern(1));
+        observer.on_event(&share(1));
+        observer.on_event(&reduce(ReductionRule::Absorb, 2));
         let seen = observer.seen.lock().expect("observer lock poisoned");
         assert_eq!(seen.len(), 3);
         assert_eq!(seen[0], "intern");
@@ -123,12 +114,9 @@ mod tests {
     #[test]
     fn no_op_observer_discards_events() {
         let observer = NoOpObserver;
-        observer.on_event(&CoreEvent::Intern { handle: handle(1) });
-        observer.on_event(&CoreEvent::Share { handle: handle(1) });
-        observer.on_event(&CoreEvent::Reduce {
-            rule: ReductionRule::Transparent,
-            handle: handle(2),
-        });
+        observer.on_event(&intern(1));
+        observer.on_event(&share(1));
+        observer.on_event(&reduce(ReductionRule::Transparent, 2));
     }
 
     #[test]
