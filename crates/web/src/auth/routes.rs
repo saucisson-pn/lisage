@@ -22,12 +22,16 @@ use super::session::{
     AuthSession, InMemorySessionStore, PENDING_TTL, PendingAuth, SessionStore,
     clear_session_cookie, session_cookie, session_id_from_cookies,
 };
+use super::verdicts::{
+    InMemoryVerdictStore, PullRequestNumber, ReviewVerdict, Verdict, VerdictStore,
+};
 
 /// Shared auth state: config + OIDC client + session store + pending logins.
 pub struct AuthState {
     pub config: AuthConfig,
     pub oidc: OidcClient,
     pub sessions: Arc<dyn SessionStore>,
+    pub verdicts: Arc<dyn VerdictStore>,
     pending: Mutex<HashMap<String, PendingAuth>>,
 }
 
@@ -39,15 +43,21 @@ impl AuthState {
             Some(config) => Ok(Some(Self::new(
                 config,
                 Arc::new(InMemorySessionStore::new()),
+                Arc::new(InMemoryVerdictStore::new()),
             ))),
         }
     }
 
-    /// Build the state from an explicit config and session store (tests).
-    pub fn new(config: AuthConfig, sessions: Arc<dyn SessionStore>) -> Arc<Self> {
+    /// Build the state from an explicit config, session store and verdict
+    /// store (tests).
+    pub fn new(
+        config: AuthConfig,
+        sessions: Arc<dyn SessionStore>,
+        verdicts: Arc<dyn VerdictStore>,
+    ) -> Arc<Self> {
         let oidc = OidcClient::new(&config.issuer, &config.client_id, &config.client_secret)
             .expect("oidc client builds");
-        Self::with_client(config, sessions, oidc)
+        Self::with_client(config, sessions, oidc, verdicts)
     }
 
     /// Build the state with an explicit OIDC client (tests: pre-seeded
@@ -56,11 +66,13 @@ impl AuthState {
         config: AuthConfig,
         sessions: Arc<dyn SessionStore>,
         oidc: OidcClient,
+        verdicts: Arc<dyn VerdictStore>,
     ) -> Arc<Self> {
         Arc::new(Self {
             config,
             oidc,
             sessions,
+            verdicts,
             pending: Mutex::new(HashMap::new()),
         })
     }
@@ -254,6 +266,103 @@ pub async fn echo(
     Json(serde_json::json!({ "subject": principal.subject, "n": query.n }))
 }
 
+/// One verdict as sent on the wire (M3-4 panel API).
+#[derive(Debug, Serialize, Deserialize)]
+pub struct VerdictDto {
+    pub pull_request: u64,
+    pub verdict: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Pagination for `GET /api/verdicts`: offset/limit, capped (HTTP checklist
+/// 6: list endpoints paginate, never unbounded).
+#[derive(Debug, Deserialize)]
+pub struct VerdictsQuery {
+    #[serde(default)]
+    offset: usize,
+    #[serde(default = "default_limit")]
+    limit: usize,
+}
+
+const DEFAULT_LIMIT: usize = 50;
+const MAX_LIMIT: usize = 200;
+
+fn default_limit() -> usize {
+    DEFAULT_LIMIT
+}
+
+/// The paginated verdict page.
+#[derive(Debug, Serialize)]
+pub struct VerdictPage {
+    pub items: Vec<VerdictDto>,
+    pub total: usize,
+    pub offset: usize,
+    pub limit: usize,
+}
+
+/// `GET /api/verdicts?offset=&limit=` - recorded verdicts in recording order,
+/// paginated (default 50, max 200). Protected: any authenticated caller.
+pub async fn list_verdicts(
+    _principal: AuthPrincipal,
+    State(state): State<Arc<AuthState>>,
+    Query(query): Query<VerdictsQuery>,
+) -> Result<Json<VerdictPage>, AuthError> {
+    let limit = query.limit.min(MAX_LIMIT);
+    let all = state.verdicts.list()?;
+    let total = all.len();
+    let items = all
+        .into_iter()
+        .skip(query.offset)
+        .take(limit)
+        .map(|recorded| VerdictDto {
+            pull_request: recorded.pull_request.get(),
+            verdict: recorded.verdict.as_str().to_string(),
+            reason: recorded.reason,
+        })
+        .collect();
+    Ok(Json(VerdictPage {
+        items,
+        total,
+        offset: query.offset,
+        limit,
+    }))
+}
+
+/// `POST /api/verdicts` - record a verdict. Any authenticated user may
+/// accept or refuse (recorded answer, issue #33); a refusal without a reason
+/// is a 400, never recorded.
+pub async fn record_verdict(
+    _principal: AuthPrincipal,
+    State(state): State<Arc<AuthState>>,
+    Json(payload): Json<VerdictDto>,
+) -> Result<(StatusCode, Json<VerdictDto>), AuthError> {
+    let verdict = Verdict::parse(&payload.verdict)
+        .ok_or_else(|| AuthError::BadRequest(format!("unknown verdict {:?}", payload.verdict)))?;
+    let reason = payload.reason.filter(|reason| !reason.trim().is_empty());
+    if verdict == Verdict::Refused && reason.is_none() {
+        return Err(AuthError::BadRequest(
+            "a refused verdict requires a reason".to_string(),
+        ));
+    }
+    let recorded = ReviewVerdict {
+        pull_request: PullRequestNumber::new(payload.pull_request),
+        verdict,
+        reason,
+        recorded_at: SystemTime::now(),
+    };
+    tracing::debug!(pull_request = %recorded.pull_request, verdict = recorded.verdict.as_str(), "review panel: verdict recorded");
+    state.verdicts.record(recorded.clone())?;
+    Ok((
+        StatusCode::CREATED,
+        Json(VerdictDto {
+            pull_request: recorded.pull_request.get(),
+            verdict: recorded.verdict.as_str().to_string(),
+            reason: recorded.reason,
+        }),
+    ))
+}
+
 /// The auth router, mounted only when the flag is on (ADR-0108 / N1); in dev
 /// bypass mode the credentials middleware lets the dev principal through.
 pub fn auth_router(state: Arc<AuthState>) -> Router {
@@ -263,6 +372,7 @@ pub fn auth_router(state: Arc<AuthState>) -> Router {
         .route("/auth/logout", post(logout))
         .route("/api/me", get(me))
         .route("/api/echo", get(echo))
+        .route("/api/verdicts", get(list_verdicts).post(record_verdict))
         .with_state(state)
 }
 

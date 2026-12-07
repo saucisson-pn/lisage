@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { Button } from "./components/Button";
 import { AccountMenu, ErrorBoundary, Logo, NotFound } from "./components/Chrome";
+import { ReviewPanel } from "./components/ReviewPanel";
 import { applyTheme, initialTheme, systemTheme, THEME_STORAGE_KEY, toggleTheme } from "./theme";
 import "./i18n";
 
@@ -125,6 +126,41 @@ test("a malformed /api/me body does not become a session", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(screen.queryByTestId("account-subject")).toBeNull();
   expect(screen.getByTestId("account-menu").textContent).toBe("Checking session…");
+  vi.unstubAllGlobals();
+});
+
+test("the review panel asks for login on a 401", async () => {
+  stubFetch(async () => new Response("problem", { status: 401 }));
+  render(<ReviewPanel />);
+  expect((await screen.findByTestId("review-panel")).textContent).toBe(
+    "Log in to review the proposed daily tests.",
+  );
+  vi.unstubAllGlobals();
+});
+
+test("the review panel lists verdicts and refuses with a reason", async () => {
+  stubFetch(async (url, init) => {
+    if (url === "/api/verdicts" && (!init || init.method !== "POST")) {
+      return new Response(
+        JSON.stringify({ items: [{ pull_request: 63, verdict: "accepted", reason: null }], total: 1, offset: 0, limit: 50 }),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify({ pull_request: 64, verdict: "refused", reason: "dup" }), { status: 201 });
+  });
+  render(<ReviewPanel />);
+  expect(await screen.findByTestId("verdict-63")).toBeDefined();
+  fireEvent.change(screen.getByTestId("review-pr-input"), { target: { value: "64" } });
+  fireEvent.change(screen.getByTestId("review-reason-input"), { target: { value: "dup" } });
+  fireEvent.click(screen.getByRole("button", { name: "Refuse" }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/verdicts",
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ pull_request: 64, verdict: "refused", reason: "dup" }),
+    }),
+  );
   vi.unstubAllGlobals();
 });
 

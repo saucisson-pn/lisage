@@ -129,7 +129,12 @@ async fn test_state() -> (Arc<AuthState>, Arc<MockIdp>) {
             revocation_endpoint: Some(format!("{base}/revoke")),
             end_session_endpoint: Some(format!("{base}/end_session")),
         });
-    let state = AuthState::with_client(test_config(), Arc::new(InMemorySessionStore::new()), oidc);
+    let state = AuthState::with_client(
+        test_config(),
+        Arc::new(InMemorySessionStore::new()),
+        oidc,
+        Arc::new(lisage_web::auth::InMemoryVerdictStore::new()),
+    );
     (state, mock)
 }
 
@@ -288,7 +293,11 @@ async fn inactive_or_wrong_audience_pat_is_rejected() {
 async fn dev_bypass_accepts_the_dev_principal_without_credentials() {
     let mut config = test_config();
     config.dev_bypass = true;
-    let state = AuthState::new(config, Arc::new(InMemorySessionStore::new()));
+    let state = AuthState::new(
+        config,
+        Arc::new(InMemorySessionStore::new()),
+        Arc::new(lisage_web::auth::InMemoryVerdictStore::new()),
+    );
     let (status, _headers, body) = get_me(
         auth_router(state),
         Request::builder()

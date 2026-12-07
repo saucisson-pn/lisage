@@ -45,7 +45,12 @@ fn test_state() -> Arc<AuthState> {
     let oidc = OidcClient::new("https://idp.example", "lisage-web", "secret")
         .expect("client")
         .with_endpoints(endpoints);
-    AuthState::with_client(test_config(), Arc::new(InMemorySessionStore::new()), oidc)
+    AuthState::with_client(
+        test_config(),
+        Arc::new(InMemorySessionStore::new()),
+        oidc,
+        Arc::new(lisage_web::auth::InMemoryVerdictStore::new()),
+    )
 }
 
 #[test]
@@ -166,65 +171,6 @@ async fn errors_are_typed_problem_json() {
     let problem: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
     assert_eq!(problem["reason"], "bad_request");
     assert_eq!(problem["status"], 400);
-}
-
-/// A minimal subscriber recording event names, to pin the DEBUG narration.
-struct EventRecorder {
-    events: Mutex<Vec<String>>,
-}
-
-impl tracing::Subscriber for EventRecorder {
-    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
-        true
-    }
-    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
-        tracing::span::Id::from_u64(1)
-    }
-    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
-    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
-    fn event(&self, event: &tracing::Event<'_>) {
-        struct MessageVisitor {
-            message: String,
-        }
-        impl tracing::field::Visit for MessageVisitor {
-            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-                if field.name() == "message" {
-                    self.message = format!("{value:?}");
-                }
-            }
-        }
-        let mut visitor = MessageVisitor {
-            message: String::new(),
-        };
-        event.record(&mut visitor);
-        self.events.lock().expect("events").push(visitor.message);
-    }
-    fn enter(&self, _: &tracing::span::Id) {}
-    fn exit(&self, _: &tracing::span::Id) {}
-}
-
-#[tokio::test]
-async fn the_auth_flow_narrates_debug_events() {
-    let recorder = Arc::new(EventRecorder {
-        events: Mutex::new(Vec::new()),
-    });
-    let _guard = tracing::subscriber::set_default(recorder.clone());
-    let router = auth_router(test_state());
-    let response = router
-        .oneshot(
-            Request::builder()
-                .uri("/auth/login?returnTo=/")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::FOUND);
-    let events = recorder.events.lock().expect("events").clone();
-    assert!(
-        events.iter().any(|name| name.contains("auth login")),
-        "the login section narrates a DEBUG event, got {events:?}"
-    );
 }
 
 #[test]

@@ -4,6 +4,7 @@ import { Badge } from "./components/Badge";
 import { Button } from "./components/Button";
 import { Card } from "./components/Card";
 import { AccountMenu, ErrorBoundary, Logo, NotFound, SkipLink, ThemeToggle } from "./components/Chrome";
+import { ReviewPanel } from "./components/ReviewPanel";
 import { Field, Input } from "./components/Form";
 import { DiagramPictogram } from "./components/pictograms";
 import { Toast } from "./components/Toast";
@@ -53,7 +54,7 @@ export function App() {
         <LocaleSwitcher />
         <AccountMenu />
       </header>
-      {path === "/" ? <Home /> : <NotFound />}
+      {path === "/" ? <Home /> : path === "/review" ? <ReviewPanel /> : <NotFound />}
       <div aria-live="polite" id="aria-live-region" className="visually-hidden">
         {t("shell.aria_live")}
       </div>

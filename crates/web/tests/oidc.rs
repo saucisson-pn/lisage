@@ -205,13 +205,25 @@ fn test_config(issuer: &str) -> AuthConfig {
     }
 }
 
+/// Shared narration recorder installed once as the GLOBAL default subscriber
+/// (a thread-local default races with the runtime's worker threads under the
+/// multi-threaded test harness; the global one cannot).
+static RECORDER: std::sync::OnceLock<Arc<EventRecorder>> = std::sync::OnceLock::new();
+
+fn recorder() -> Arc<EventRecorder> {
+    let recorder = RECORDER.get_or_init(|| {
+        Arc::new(EventRecorder {
+            events: Mutex::new(Vec::new()),
+        })
+    });
+    let _ = tracing::subscriber::set_global_default(recorder.clone());
+    recorder.clone()
+}
+
 #[tokio::test]
 async fn discovery_is_fetched_once_then_cached() {
     let (base, mock) = spawn_mock_idp().await;
-    let recorder = Arc::new(EventRecorder {
-        events: Mutex::new(Vec::new()),
-    });
-    let _guard = tracing::subscriber::set_default(recorder.clone());
+    let recorder = recorder();
     let client = OidcClient::new(&base, "lisage-web", "secret").expect("client");
     let first = client.endpoints().await.expect("discovery");
     let second = client.endpoints().await.expect("cached");
@@ -350,12 +362,14 @@ async fn full_login_callback_logout_round_trip() {
             end_session_endpoint: Some(format!("{base}/end_session")),
         });
     let sessions = Arc::new(InMemorySessionStore::new());
-    let state = AuthState::with_client(config, sessions.clone(), oidc);
+    let state = AuthState::with_client(
+        config,
+        sessions.clone(),
+        oidc,
+        Arc::new(lisage_web::auth::InMemoryVerdictStore::new()),
+    );
     let router = auth_router(state);
-    let recorder = Arc::new(EventRecorder {
-        events: Mutex::new(Vec::new()),
-    });
-    let _guard = tracing::subscriber::set_default(recorder.clone());
+    let recorder = recorder();
 
     // 1. login: 302 to authorize with state + nonce + PKCE challenge.
     let response = router

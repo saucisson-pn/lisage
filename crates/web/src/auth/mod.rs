@@ -14,8 +14,10 @@ pub mod middleware;
 pub mod oidc;
 pub mod routes;
 pub mod session;
+pub mod verdicts;
 
 pub use config::{AuthConfig, AuthError, SESSION_COOKIE, SESSION_TTL};
 pub use middleware::{AuthPrincipal, CredentialKind, DEV_BYPASS_SUBJECT};
 pub use routes::{AuthState, auth_router};
 pub use session::{AuthSession, InMemorySessionStore, SessionId, SessionStore};
+pub use verdicts::{InMemoryVerdictStore, PullRequestNumber, ReviewVerdict, Verdict, VerdictStore};

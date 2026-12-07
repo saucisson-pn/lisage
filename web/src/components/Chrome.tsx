@@ -1,5 +1,6 @@
 import { Component, type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { guardedJson, isLogoutResponse, isMeResponse } from "./http";
 import { currentTheme, THEME_CHANGED_EVENT, toggleTheme, type Theme } from "../theme";
 
 /** The brand logo, switching between the light and dark variants (M1-12). */
@@ -74,29 +75,6 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
     }
     return this.props.children;
   }
-}
-
-/** Runtime guard for the /api/me payload (TS profile II.2: Response.json()
- * is any, so every HTTP entry goes through a type guard). */
-function isMeResponse(value: unknown): value is { subject: string } {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { subject?: unknown }).subject === "string"
-  );
-}
-
-/** Runtime guard for the /auth/logout payload. */
-function isLogoutResponse(value: unknown): value is { end_session_url?: string } {
-  if (typeof value !== "object" || value === null) return false;
-  const url = (value as { end_session_url?: unknown }).end_session_url;
-  return url === undefined || typeof url === "string";
-}
-
-/** Parse a JSON response through a type guard; null when the shape is wrong. */
-async function guardedJson<T>(response: Response, guard: (value: unknown) => value is T): Promise<T | null> {
-  const value: unknown = await response.json();
-  return guard(value) ? value : null;
 }
 
 export type SessionState =
