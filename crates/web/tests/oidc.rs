@@ -201,6 +201,7 @@ fn test_config(issuer: &str) -> AuthConfig {
         allowed_audiences: vec!["lisage-api".to_string()],
         redirect_uri: "https://lisage.example/auth/callback".to_string(),
         session_ttl: lisage_web::auth::SESSION_TTL,
+        dev_bypass: false,
     }
 }
 

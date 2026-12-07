@@ -170,7 +170,34 @@ impl OidcClient {
         id_token: &str,
         nonce: &str,
     ) -> Result<IdTokenClaims, AuthError> {
-        let header = jsonwebtoken::decode_header(id_token)
+        let claims = self
+            .validate_jwt(id_token, std::slice::from_ref(&self.client_id), Some(nonce))
+            .await?;
+        // The nonce binds the id token to this login round-trip (jsonwebtoken
+        // 10 no longer validates it itself).
+        if claims.nonce.as_deref() != Some(nonce) {
+            return Err(AuthError::Idp("id token nonce mismatch".to_string()));
+        }
+        Ok(claims)
+    }
+
+    /// Local RS256 validation of a bearer JWT (M3-2): signature against the
+    /// JWKS, issuer, expiry, and one of the allowed audiences.
+    pub async fn validate_access_token(
+        &self,
+        token: &str,
+        allowed_audiences: &[String],
+    ) -> Result<IdTokenClaims, AuthError> {
+        self.validate_jwt(token, allowed_audiences, None).await
+    }
+
+    async fn validate_jwt(
+        &self,
+        token: &str,
+        audiences: &[String],
+        nonce: Option<&str>,
+    ) -> Result<IdTokenClaims, AuthError> {
+        let header = jsonwebtoken::decode_header(token)
             .map_err(|error| AuthError::Idp(format!("id token header: {error}")))?;
         if header.alg != Algorithm::RS256 {
             return Err(AuthError::Idp(format!(
@@ -182,14 +209,14 @@ impl OidcClient {
         let key = self.pick_key(&header.kid).await?;
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_issuer(&[&self.issuer]);
-        validation.set_audience(&[&self.client_id]);
+        validation.set_audience(audiences);
         validation.leeway = 60;
-        let data = decode::<IdTokenClaims>(id_token, &key, &validation)
-            .map_err(|error| AuthError::Idp(format!("id token validation: {error}")))?;
-        // The nonce binds the id token to this login round-trip (jsonwebtoken
-        // 10 no longer validates it itself).
-        if data.claims.nonce.as_deref() != Some(nonce) {
-            return Err(AuthError::Idp("id token nonce mismatch".to_string()));
+        let data = decode::<IdTokenClaims>(token, &key, &validation)
+            .map_err(|error| AuthError::Idp(format!("token validation: {error}")))?;
+        if let Some(expected) = nonce
+            && data.claims.nonce.as_deref() != Some(expected)
+        {
+            return Err(AuthError::Idp("token nonce mismatch".to_string()));
         }
         Ok(data.claims)
     }

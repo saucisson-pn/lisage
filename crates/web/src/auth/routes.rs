@@ -16,6 +16,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 
 use super::config::{AuthConfig, AuthError};
+use super::middleware::AuthPrincipal;
 use super::oidc::{OidcClient, pkce_challenge};
 use super::session::{
     AuthSession, InMemorySessionStore, PENDING_TTL, PendingAuth, SessionStore,
@@ -217,12 +218,35 @@ pub async fn logout(
         .into_response())
 }
 
-/// The `/auth` router, mounted only when the flag is on (ADR-0108 / N1).
+/// `GET /api/me` - the caller's principal; proves the M3-2 credentials
+/// middleware and gives the front a session check.
+#[derive(Debug, Serialize)]
+pub struct MeResponse {
+    pub subject: String,
+    pub credential: String,
+}
+
+pub async fn me(principal: AuthPrincipal) -> Json<MeResponse> {
+    Json(MeResponse {
+        subject: principal.subject,
+        credential: match principal.credential {
+            super::middleware::CredentialKind::DevBypass => "dev_bypass",
+            super::middleware::CredentialKind::SessionCookie => "session_cookie",
+            super::middleware::CredentialKind::BearerJwt => "bearer_jwt",
+            super::middleware::CredentialKind::BearerPat => "bearer_pat",
+        }
+        .to_string(),
+    })
+}
+
+/// The auth router, mounted only when the flag is on (ADR-0108 / N1); in dev
+/// bypass mode the credentials middleware lets the dev principal through.
 pub fn auth_router(state: Arc<AuthState>) -> Router {
     Router::new()
         .route("/auth/login", get(login))
         .route("/auth/callback", get(callback))
         .route("/auth/logout", post(logout))
+        .route("/api/me", get(me))
         .with_state(state)
 }
 

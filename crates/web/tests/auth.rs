@@ -29,6 +29,7 @@ fn test_config() -> AuthConfig {
         allowed_audiences: vec!["lisage-api".to_string()],
         redirect_uri: "https://lisage.example/auth/callback".to_string(),
         session_ttl: lisage_web::auth::SESSION_TTL,
+        dev_bypass: false,
     }
 }
 
@@ -83,7 +84,10 @@ fn auth_disabled_is_honored_in_dev() {
     // SAFETY: serialized by env_lock.
     unsafe { env::remove_var("AUTH_DISABLED") };
     unsafe { env::remove_var("LISAGE_ENV") };
-    assert!(matches!(result, Ok(None)));
+    // In dev the bypass config mounts the auth surface with dev_bypass set
+    // (the M3-2 middleware then accepts the dev principal).
+    let config = result.expect("bypass config").expect("some");
+    assert!(config.dev_bypass);
 }
 
 #[tokio::test]

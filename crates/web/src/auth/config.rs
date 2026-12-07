@@ -121,6 +121,9 @@ pub struct AuthConfig {
     pub redirect_uri: String,
     /// Bounded session lifetime (ADR-0108 pins 12 hours).
     pub session_ttl: Duration,
+    /// Local-dev bypass (`AUTH_DISABLED=1`, honored only in dev/test):
+    /// the credentials middleware accepts a fixed dev principal.
+    pub dev_bypass: bool,
 }
 
 impl fmt::Debug for AuthConfig {
@@ -134,6 +137,7 @@ impl fmt::Debug for AuthConfig {
             .field("allowed_audiences", &self.allowed_audiences)
             .field("redirect_uri", &self.redirect_uri)
             .field("session_ttl", &self.session_ttl)
+            .field("dev_bypass", &self.dev_bypass)
             .finish()
     }
 }
@@ -156,7 +160,17 @@ impl AuthConfig {
             if env_name != "dev" && env_name != "test" {
                 return Err(AuthError::DisabledOutsideDev);
             }
-            return Ok(None);
+            // Dev bypass: the auth surface mounts, the middleware lets a
+            // fixed dev principal through (M3-2).
+            return Ok(Some(AuthConfig {
+                issuer: "dev-bypass".to_string(),
+                client_id: "dev".to_string(),
+                client_secret: String::new(),
+                allowed_audiences: Vec::new(),
+                redirect_uri: String::new(),
+                session_ttl: SESSION_TTL,
+                dev_bypass: true,
+            }));
         }
         let Ok(issuer) = env::var("AUTH_ISSUER") else {
             // Flag default off: no issuer configured, no auth surface.
@@ -183,6 +197,7 @@ impl AuthConfig {
             allowed_audiences,
             redirect_uri,
             session_ttl: SESSION_TTL,
+            dev_bypass: false,
         }))
     }
 }
