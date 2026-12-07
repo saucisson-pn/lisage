@@ -43,6 +43,12 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Make the image package public (the VPS pulls anonymously)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -X PATCH "orgs/saucisson-pn/packages/container/lisage" -f visibility=public             || echo "visibility change not permitted for GITHUB_TOKEN - the package must be made public once by the org admin"
+
   deploy:
     name: Deploy to the VPS and canary-check
     needs: build
