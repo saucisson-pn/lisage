@@ -21,6 +21,17 @@ did not run is stated as such, never implied.
 
 - `make check` - result:
 
+## Proposed daily tests
+
+A pull request may propose tests to add to the daily gate; list each
+proposed test here, one line per test. The review verdict - accepted
+or refused - is recorded through the store (`Store::record_verdict`),
+durable, and read back through `Store::list_verdicts`. A refused test
+must carry a reason: the store rejects a refusal without one
+(`StoreError::InvalidData`). A refused test also opens a correction
+issue before the next `daily`->`main` merge. The panel that surfaces
+these verdicts lands in M3, behind authentication.
+
 ## Judgement calls
 
 Every decision where two reasonable options existed, and which ADR or
