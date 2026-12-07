@@ -573,6 +573,8 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "lisage-core",
+ "lisage-lang",
+ "serde_json",
 ]
 
 [[package]]
