@@ -7,8 +7,8 @@
 //! `lisage-core` implements the `Pool` port (arena at M2-5) and re-exports
 //! these types.
 
-use std::collections::hash_map::DefaultHasher;
 use std::collections::BTreeMap;
+use std::collections::hash_map::DefaultHasher;
 use std::hash::Hasher;
 
 /// Node identifier in the pool, in creation order, never moved
