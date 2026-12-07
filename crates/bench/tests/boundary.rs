@@ -83,18 +83,13 @@ fn the_workspace_graph_matches_the_allowed_boundaries() {
     let allowed = allowed_graph();
     let allowed_keys: HashSet<&str> = allowed.keys().copied().collect();
     let members_ref: HashSet<&str> = members.iter().map(String::as_str).collect();
-    assert_eq!(
-        allowed_keys, members_ref,
-        "every workspace crate is covered by the boundary map"
-    );
+    assert_eq!(allowed_keys, members_ref, "every workspace crate is covered by the boundary map");
 
     for (crate_name, allowed_deps) in &allowed {
         let package = package_by_name(&metadata, crate_name);
         let mut real: BTreeSet<&str> = BTreeSet::new();
-        for dependency in package["dependencies"]
-            .as_array()
-            .expect("dependencies is an array")
-        {
+        let dependencies = package["dependencies"].as_array();
+        for dependency in dependencies.expect("dependencies is an array") {
             let kind = dependency["kind"].as_str().unwrap_or("normal");
             if kind != "normal" {
                 continue;
@@ -106,7 +101,8 @@ fn the_workspace_graph_matches_the_allowed_boundaries() {
         }
         let expected: BTreeSet<&str> = allowed_deps.iter().copied().collect();
         assert_eq!(
-            real, expected,
+            real,
+            expected,
             "crate {crate_name}: workspace dependency set must equal the allowed boundary"
         );
     }
