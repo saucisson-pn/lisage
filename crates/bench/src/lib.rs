@@ -19,6 +19,7 @@ pub mod forms;
 pub mod philosophers;
 pub mod pnml;
 pub mod sdd;
+pub mod zdd;
 pub mod triptych;
 pub mod witness_bdd;
 pub mod window;
