@@ -40,6 +40,8 @@ use lisage_core::interface::KeyAlgebra;
 use lisage_core::interface::Level;
 use lisage_core::interface::NodeId;
 use lisage_core::reduction::rebase_over;
+use lisage_lang::schema::{Compilation, Schema};
+use lisage_lang::value::Label;
 
 /// Cardinality of the small swept universe of the test instances:
 /// five keys per level, wide enough that the normal form is not the
@@ -442,4 +444,50 @@ pub fn all_words(length: usize, alphabet: usize) -> Vec<Vec<usize>> {
         words = extended;
     }
     words
+}
+
+/// The schema of the cell domain (M2-6, issue #18): the five legal
+/// cells of the philosophers ring, a bounded domain in the declared
+/// order (the key order of the promise automaton).
+pub fn cell_schema() -> Schema {
+    Schema::atom("cells", 5)
+}
+
+/// The ring schema of the corpus states (M2-6, issue #18): `size`
+/// positions swept over the cells. Every philosophers ring of `size`
+/// cells is a value of this schema - the bounded Map(position, cell)
+/// the golden thread walks.
+pub fn ring_schema(size: u32) -> Schema {
+    Schema::map(Schema::atom("positions", size), cell_schema())
+}
+
+/// The pinned tag schema of statement C2 (M2-6, issue #18): three
+/// variants of distinct shapes over the same small universe - an
+/// atom domain, a bounded map, a bounded set - so the union reads
+/// through three different payload decompositions.
+pub fn tagged_schema() -> Schema {
+    Schema::tag(vec![
+        (Label("idle"), Schema::atom("phase", 3)),
+        (
+            Label("pair"),
+            Schema::map(Schema::atom("left", 2), Schema::atom("right", 2)),
+        ),
+        (Label("watched"), Schema::set(Schema::atom("forks", 2))),
+    ])
+}
+
+/// The pinned positional sequence schema of statement T5 (M2-6,
+/// issue #18): bound 4 over the cell domain (an element universe of
+/// five, wider than the bound), compiled by positions - one presence
+/// level per position, the end marker a required key.
+pub fn positional_sequence() -> Schema {
+    Schema::seq(4, cell_schema(), Compilation::Positions)
+}
+
+/// The pinned enumerative sequence schema of statement T5 (M2-6,
+/// issue #18): the same bound and element universe, compiled by
+/// element enumeration - one level per occurrence, the unfolding
+/// bounded by the length, not by the universe.
+pub fn enumerative_sequence() -> Schema {
+    Schema::seq(4, cell_schema(), Compilation::Enumeration)
 }
