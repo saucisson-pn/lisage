@@ -27,11 +27,14 @@
 //! accept the same parameters struct and the same step.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use crate::error::CoreError;
 use crate::interface::{Controller, Form, Level, NodeId, Pool};
+use crate::observer::Observer;
 use crate::saturate::{RestrictedToLevels, ResultSaturation, SaturationParameters};
 use crate::step::{MemoryPolicy, StepTransduction, Transducer};
+use crate::trace::{self, SpanKind, TraceEvent};
 use crate::transduction::{ANCHOR, MapAxis, merge};
 
 /// The safety bound of the in-place kernel, in local firings.
@@ -50,6 +53,9 @@ where
     runners: BTreeMap<u32, Transducer<RestrictedToLevels<T>>>,
     fixpoints: HashMap<(NodeId, T::H), NodeId>,
     fires: u32,
+    /// The trace observer of the fires, `None` when the trace stays
+    /// off.
+    observer: Option<Arc<dyn Observer>>,
 }
 
 impl<T, C> InPlace<'_, T, C>
@@ -57,12 +63,27 @@ where
     T: StepTransduction + Clone,
     C: Controller<Key = T::Key, Payload = T::Payload>,
 {
+    /// Sends one trace event, when the kernel is observed.
+    fn emit(&self, event: TraceEvent) {
+        if let Some(observer) = self.observer.as_deref() {
+            trace::emit_to(observer, event);
+        }
+    }
+
     /// The persistent runner of one level: created on first fire, the
     /// step cloned once per level, never dropped before the end.
     fn runner(&mut self, level: u32) -> &mut Transducer<RestrictedToLevels<T>> {
         if !self.runners.contains_key(&level) {
             let wrapper = RestrictedToLevels::new(self.step.clone(), vec![Level(level)]);
-            self.runners.insert(level, Transducer::with_policy(wrapper, MemoryPolicy::PerLevel));
+            let runner = match &self.observer {
+                Some(observer) => Transducer::with_observer(
+                    wrapper,
+                    MemoryPolicy::PerLevel,
+                    Arc::clone(observer),
+                ),
+                None => Transducer::with_policy(wrapper, MemoryPolicy::PerLevel),
+            };
+            self.runners.insert(level, runner);
         }
         self.runners.get_mut(&level).expect("the runner was just created")
     }
@@ -88,6 +109,7 @@ where
         runners: BTreeMap::new(),
         fixpoints: HashMap::new(),
         fires: 0,
+        observer: params.observer.clone(),
     };
     let h0 = engine.step.h0();
     let node = saturate_subtree(&mut engine, &mut *params.pool, params.initial, h0)?;
@@ -134,7 +156,9 @@ where
 
 /// Fires one level-local round: the persistent runner of the level
 /// over the current node, the image chained by the declared merge,
-/// the merged children re-saturated when the merge moved them.
+/// the merged children re-saturated when the merge moved them. An
+/// observed kernel emits one LocalFire event per fire, inside the
+/// fire span, closed before the children re-saturate (M2-9).
 fn fire_round<T, P, C>(
     engine: &mut InPlace<'_, T, C>,
     pool: &mut P,
@@ -151,9 +175,25 @@ where
     if engine.fires > BOUND_FIRES {
         return Err(CoreError::NonTermination { bound: BOUND_FIRES });
     }
+    let fire = trace::push_span();
+    engine.emit(TraceEvent::SpanOpen {
+        span: fire.span(),
+        kind: SpanKind::Fire,
+        lane: 0,
+    });
     let runner = engine.runner(level.0);
     let (image, _) = runner.run_same_pool_from(pool, current, h.clone());
     let after = merge(pool, engine.controller, engine.axis, current, image);
+    engine.emit(TraceEvent::LocalFire {
+        number: engine.fires,
+        level: level.0,
+        before: current,
+        image,
+        merged: after,
+        span: None,
+    });
+    engine.emit(TraceEvent::SpanClose { span: fire.span() });
+    drop(fire);
     if after == current {
         return Ok(current);
     }
@@ -176,10 +216,14 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
+    use crate::observer::CoreEvent;
     use crate::saturate::{PolicySaturation, saturate};
     use crate::step::test_universe::{
         IncKeys, IncReading, IncStep, inc_axis, inc_initial, inc_pool,
     };
+    use crate::trace::TraceEvent;
     use crate::transduction::count;
 
     use super::*;
@@ -193,6 +237,7 @@ mod tests {
         let controller = IncReading { keys: IncKeys };
         let policy = PolicySaturation::Static(vec![Level(1)]);
         let mut params = SaturationParameters {
+            observer: None,
             step: &step,
             policy: &policy,
             pool: &mut pool,
@@ -203,6 +248,7 @@ mod tests {
         };
         let node_rounds = saturate(&mut params).expect("the round kernel saturates").node;
         let mut params = SaturationParameters {
+            observer: None,
             step: &step,
             policy: &policy,
             pool: &mut pool,
@@ -229,6 +275,7 @@ mod tests {
         let controller = IncReading { keys: IncKeys };
         let policy = PolicySaturation::Static(vec![Level(1)]);
         let mut params = SaturationParameters {
+            observer: None,
             step: &step,
             policy: &policy,
             pool: &mut pool,
@@ -242,4 +289,86 @@ mod tests {
         assert_eq!(result.iterations, 0, "a terminal root fires no round");
     }
 
+    struct FireRecorder {
+        events: Mutex<Vec<TraceEvent>>,
+    }
+
+    impl Observer for FireRecorder {
+        fn on_event(&self, _event: &CoreEvent) {}
+
+        fn on_trace(&self, event: &TraceEvent) {
+            self.events.lock().expect("recorder lock poisoned").push(event.clone());
+        }
+    }
+
+    #[test]
+    fn the_observed_kernel_emits_one_local_fire_per_iteration() {
+        let axis = inc_axis();
+        let mut pool = inc_pool();
+        let initial = inc_initial(&mut pool);
+        let step = IncStep::new();
+        let controller = IncReading { keys: IncKeys };
+        let policy = PolicySaturation::Static(vec![Level(1)]);
+        let mut params = SaturationParameters {
+            observer: None,
+            step: &step,
+            policy: &policy,
+            pool: &mut pool,
+            controller: &controller,
+            axis: &axis,
+            initial,
+            number_levels: 2,
+        };
+        let node_plain = saturate(&mut params).expect("the unobserved kernel saturates").node;
+        let recorder = Arc::new(FireRecorder { events: Mutex::new(Vec::new()) });
+        let observer: Arc<dyn Observer> = Arc::clone(&recorder) as Arc<dyn Observer>;
+        let mut params = SaturationParameters {
+            observer: Some(observer),
+            step: &step,
+            policy: &policy,
+            pool: &mut pool,
+            controller: &controller,
+            axis: &axis,
+            initial,
+            number_levels: 2,
+        };
+        let result = saturate_in_place(&mut params).expect("the observed kernel saturates");
+        assert_eq!(result.node, node_plain, "the observer never changes the fixpoint");
+        let events = recorder.events.lock().expect("recorder lock poisoned");
+        let fires: Vec<&TraceEvent> = events
+            .iter()
+            .filter(|event| matches!(event, TraceEvent::LocalFire { .. }))
+            .collect();
+        assert_eq!(
+            fires.len(),
+            result.iterations as usize,
+            "one local fire event per iteration"
+        );
+        let numbers: Vec<u32> = fires
+            .iter()
+            .filter_map(|event| match event {
+                TraceEvent::LocalFire { number, .. } => Some(*number),
+                _ => None,
+            })
+            .collect();
+        let expected: Vec<u32> = (1..=result.iterations).collect();
+        assert_eq!(numbers, expected, "the fire numbers run from one");
+        let closing = fires.last().copied();
+        assert!(
+            matches!(
+                closing,
+                Some(TraceEvent::LocalFire { merged, before, .. }) if merged == before
+            ),
+            "the closing fire is sterile"
+        );
+        let synthesized = events
+            .iter()
+            .filter(|event| matches!(event, TraceEvent::Synthesized { .. }))
+            .count();
+        let visit_exits = events
+            .iter()
+            .filter(|event| matches!(event, TraceEvent::VisitExit { .. }))
+            .count();
+        assert_eq!(synthesized, visit_exits, "the in-place trace keeps the S channel");
+    }
 }
