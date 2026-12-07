@@ -8,6 +8,7 @@ pub mod error;
 pub mod observer;
 
 pub use lisage_algebra::interface;
+pub use lisage_algebra::reduction;
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
 pub fn crate_name() -> &'static str {
