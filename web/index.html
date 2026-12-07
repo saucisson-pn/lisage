@@ -4,6 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Lisage</title>
+    <link rel="icon" type="image/svg+xml" href="/logos/lisage-favicon.svg" />
+    <script>
+      // Apply the persisted theme (default: system preference) before first paint.
+      (function () {
+        var theme = null;
+        try { theme = localStorage.getItem("lisage-theme"); } catch (e) {}
+        if (theme !== "dark" && theme !== "light") {
+          theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        }
+        document.documentElement.classList.add(theme);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

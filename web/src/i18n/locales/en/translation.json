@@ -11,5 +11,14 @@
   "scaffold.field.name": "Name",
   "scaffold.field.name.placeholder": "philosophers",
   "scaffold.run": "Run",
-  "scaffold.toast": "The workshop lands with {milestone}."
+  "scaffold.toast": "The workshop lands with {milestone}.",
+  "shell.skip_link": "Skip to main content",
+  "shell.theme.toggle": "Toggle theme",
+  "shell.theme.dark": "Dark",
+  "shell.theme.light": "Light",
+  "shell.not_found.title": "Page not found",
+  "shell.not_found.body": "The page you are looking for does not exist (404).",
+  "shell.aria_live": "Notifications",
+  "shell.error.title": "Something went wrong",
+  "shell.error.body": "The application crashed. Reload the page to continue."
 }
