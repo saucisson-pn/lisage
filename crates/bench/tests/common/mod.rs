@@ -21,6 +21,11 @@
 //! designated group and the three reduction flags as data, so the
 //! per-statement properties run against a real pool.
 //!
+//! The transduction instances (M2-7, issue #19) sit on the map axis:
+//! the presence-value encoding of the ring schema of M2-6 - one level
+//! per useful edge - with the reading controllers of the corpus and
+//! option pools, the pinned diagram builders and the functional walk
+//! every lookup and filter property reads through.
 //! The module is linked into several test targets, each using a
 //! different subset, so the dead-code lint would fire on the unused
 //! subset per target: the allow is the standard shape for a shared
@@ -31,15 +36,22 @@
 
 use std::collections::BTreeMap;
 
+use lisage_bench::philosophers;
 use lisage_bench::philosophers::Cell;
 use lisage_core::interface::Controller;
 use lisage_core::interface::CycleGroup;
 use lisage_core::interface::Fingerprint;
 use lisage_core::interface::FixingPolicy;
+use lisage_core::interface::Form;
 use lisage_core::interface::KeyAlgebra;
 use lisage_core::interface::Level;
 use lisage_core::interface::NodeId;
+use lisage_core::interface::Pool;
 use lisage_core::reduction::rebase_over;
+use lisage_core::transduction::ANCHOR;
+use lisage_core::transduction::MapAxis;
+use lisage_core::transduction::MapKeyAxis;
+use lisage_core::transduction::merge;
 use lisage_lang::schema::{Compilation, Schema};
 use lisage_lang::value::Label;
 
@@ -490,4 +502,306 @@ pub fn positional_sequence() -> Schema {
 /// bounded by the length, not by the universe.
 pub fn enumerative_sequence() -> Schema {
     Schema::seq(4, cell_schema(), Compilation::Enumeration)
+}
+
+// ---------------------------------------------------------------------------
+// The transduction instances (M2-7, issue #19)
+// ---------------------------------------------------------------------------
+
+/// The absent edge of a presence level of the map axis: the first
+/// spelling of the level, also its designated key (the arena
+/// absorbs the absent edge onto the default terminal, restoration by
+/// value).
+pub const RING_ABSENT: u8 = 0;
+
+/// The present edge of a presence level of the map axis.
+pub const RING_PRESENT: u8 = 1;
+
+/// Key algebra of the map axis (M2-7, issue #19): the keys spell
+/// themselves, the presence levels hold the two edge spellings, the
+/// value levels the five legal cells. The parity must match the
+/// levels the axis declares - presence at the even positions, value
+/// at the odd ones - or the coverage guard of R-transparent would
+/// weigh the wrong universe.
+pub struct RingKeys;
+
+impl KeyAlgebra for RingKeys {
+    type Key = u8;
+
+    fn normal_form(&self, key: &u8) -> u8 {
+        *key
+    }
+
+    fn cardinality(&self, level: Level) -> u64 {
+        if level.0.is_multiple_of(2) {
+            2
+        } else {
+            u64::from(CARDINALITY)
+        }
+    }
+
+    fn default(&self, _level: Level) -> u8 {
+        // The designated key of every level: the absent edge of the
+        // presence levels, the thinking-free cell of the value ones -
+        // both spell 0, one convention read by the arena.
+        0
+    }
+}
+
+/// Corpus reading controller of the map axis (M2-7, issue #19): the
+/// conventional chain - R-transparent and R-absorb active,
+/// restoration by value (the generalized toggle off), no designated
+/// group, no fixing seam - over the ring keys.
+pub struct RingReading {
+    /// Key algebra of the map axis.
+    pub keys: RingKeys,
+}
+
+impl Controller for RingReading {
+    type Key = u8;
+    type Payload = bool;
+    type Argument = ();
+    type Keys = RingKeys;
+
+    fn fingerprint(&self) -> Fingerprint {
+        Fingerprint::compose(
+            true,
+            true,
+            false,
+            None,
+            u64::from(self.keys.default(Level(0))),
+            None,
+        )
+    }
+
+    fn keys(&self) -> &RingKeys {
+        &self.keys
+    }
+
+    fn default_payload(&self) -> bool {
+        false
+    }
+}
+
+/// Option reading controller of the lookup result pool (M2-7, issue
+/// #19): the same chain over the reading payloads - `Some(v)` under
+/// the value `v`, `None` the default algebra of the missing key (open
+/// question 3 of the specification, the absent edge stays
+/// collapsable).
+pub struct OptionReading {
+    /// Key algebra of the map axis.
+    pub keys: RingKeys,
+}
+
+impl Controller for OptionReading {
+    type Key = u8;
+    type Payload = Option<u8>;
+    type Argument = ();
+    type Keys = RingKeys;
+
+    fn fingerprint(&self) -> Fingerprint {
+        Fingerprint::compose(
+            true,
+            true,
+            false,
+            None,
+            u64::from(self.keys.default(Level(0))),
+            None,
+        )
+    }
+
+    fn keys(&self) -> &RingKeys {
+        &self.keys
+    }
+
+    fn default_payload(&self) -> Option<u8> {
+        None
+    }
+}
+
+/// The map axis of the ring encoding (M2-7, issue #19): `size`
+/// positions, each a presence level at the even position and a value
+/// level at the odd one, the value universe the five legal cells -
+/// the sweep of the ring schema of M2-6, one level per useful edge:
+/// presence, then value.
+pub fn ring_axis(size: usize) -> MapAxis<u8> {
+    let mut entries = Vec::new();
+    for position in 0..size {
+        let position = position as u32;
+        entries.push(MapKeyAxis {
+            presence: Level(2 * position),
+            present: RING_PRESENT,
+            absent: RING_ABSENT,
+            value: Level(2 * position + 1),
+            values: Cell::LEGAL_CELLS.map(|cell| cell.as_u64() as u8).to_vec(),
+        });
+    }
+    MapAxis::new(entries)
+}
+
+/// The diagram of one total map of the axis (M2-7, issue #19):
+/// present at every position, `cells[position]` the value. Built
+/// bottom-up, each level one arc, so the pool chain reduces every
+/// step; the terminal is the accepted payload.
+pub fn map_diagram<P>(pool: &mut P, axis: &MapAxis<u8>, cells: &[u64]) -> NodeId
+where
+    P: Pool<Key = u8, Payload = bool>,
+{
+    assert!(cells.len() <= axis.len(), "the map covers at most the axis");
+    let mut current = pool.intern(ANCHOR, Form::Terminal(true));
+    for index in (0..cells.len()).rev() {
+        let entry = axis.entry(index);
+        let value = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: entry.value,
+                arcs: [(cells[index] as u8, current)].into_iter().collect(),
+            },
+        );
+        current = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: entry.presence,
+                arcs: [(RING_PRESENT, value)].into_iter().collect(),
+            },
+        );
+    }
+    current
+}
+
+/// The diagram of one partial map (M2-7, issue #19): the listed
+/// positions present with their cells, the listed key explicitly
+/// absent, every other position crossed free - the path never
+/// mentions its levels, so the reading accepts every spelling there.
+/// Built bottom-up like `map_diagram`, the absent key a leaf at its
+/// presence level.
+pub fn partial_map_diagram<P>(
+    pool: &mut P,
+    axis: &MapAxis<u8>,
+    present: &[(usize, u64)],
+    absent_key: usize,
+) -> NodeId
+where
+    P: Pool<Key = u8, Payload = bool>,
+{
+    assert!(absent_key < axis.len(), "the absent key sits on the axis");
+    let cells: BTreeMap<usize, u64> = present.iter().copied().collect();
+    let mut current = pool.intern(ANCHOR, Form::Terminal(true));
+    for index in (0..axis.len()).rev() {
+        let entry = axis.entry(index);
+        current = if index == absent_key {
+            pool.intern(
+                ANCHOR,
+                Form::Node {
+                    level: entry.presence,
+                    arcs: [(RING_ABSENT, current)].into_iter().collect(),
+                },
+            )
+        } else if let Some(cell) = cells.get(&index) {
+            let value = pool.intern(
+                ANCHOR,
+                Form::Node {
+                    level: entry.value,
+                    arcs: [(*cell as u8, current)].into_iter().collect(),
+                },
+            );
+            pool.intern(
+                ANCHOR,
+                Form::Node {
+                    level: entry.presence,
+                    arcs: [(RING_PRESENT, value)].into_iter().collect(),
+                },
+            )
+        } else {
+            current
+        };
+    }
+    current
+}
+
+/// The corpus diagram (M2-7, issue #19): the merge of the diagram of
+/// every ring of the philosophers language of `size` - the states of
+/// the golden thread, written once into the pool. The first map lands
+/// as itself, every next one merges in; the returned node is the
+/// reduced corpus.
+pub fn ring_diagram<P, C>(pool: &mut P, controller: &C, axis: &MapAxis<u8>, size: usize) -> NodeId
+where
+    P: Pool<Key = u8, Payload = bool>,
+    C: Controller<Key = u8, Payload = bool>,
+{
+    let mut corpus: Option<NodeId> = None;
+    for state in philosophers::language(size) {
+        let cells = philosophers::decode(&state);
+        let cells: Vec<u64> = cells.iter().map(|cell| cell.as_u64()).collect();
+        let diagram = map_diagram(pool, axis, &cells);
+        corpus = Some(match corpus {
+            None => diagram,
+            Some(current) => merge(pool, controller, axis, current, diagram),
+        });
+    }
+    corpus.expect("the language of the golden thread is never empty")
+}
+
+/// The functional reading of a diagram (M2-7, issue #19): the payload
+/// the assignment reaches, `None` when the path breaks. A level of a
+/// key the structure does not hold at that point reads free (the
+/// collapsed paths crossed it); the value level of a key the
+/// assignment spells absent is present-implied: the path breaks
+/// there. The assignment must cover the axis - the walk pins the
+/// terminal it reaches.
+pub fn walk_reading<P>(
+    pool: &P,
+    axis: &MapAxis<u8>,
+    assignment: &[(usize, Option<u8>)],
+    root: NodeId,
+) -> Option<P::Payload>
+where
+    P: Pool<Key = u8>,
+{
+    let mut node = root;
+    for (index, choice) in assignment {
+        let entry = axis.entry(*index);
+        let form = pool
+            .resolve(node)
+            .expect("the pool resolves interned nodes");
+        let (level, arcs) = match form {
+            Form::Terminal(payload) => return Some(payload),
+            Form::Node { level, arcs } => (level, arcs),
+        };
+        if level == entry.presence {
+            let edge = if choice.is_some() {
+                entry.present
+            } else {
+                entry.absent
+            };
+            let target = arcs.get(&edge).copied()?;
+            node = match choice {
+                None => target,
+                Some(choice) => {
+                    let child = pool
+                        .resolve(target)
+                        .expect("the pool resolves interned nodes");
+                    match child {
+                        Form::Terminal(payload) => return Some(payload),
+                        Form::Node { level, arcs } if level == entry.value => {
+                            arcs.get(choice).copied()?
+                        }
+                        Form::Node { .. } => target,
+                    }
+                }
+            };
+        } else if level == entry.value {
+            let choice = choice.as_ref()?;
+            node = arcs.get(choice).copied()?;
+        }
+        // A level of another key: the structure crossed this key
+        // free, every spelling reads.
+    }
+    match pool
+        .resolve(node)
+        .expect("the pool resolves interned nodes")
+    {
+        Form::Terminal(payload) => Some(payload),
+        Form::Node { .. } => panic!("the assignment must cover the whole axis"),
+    }
 }
