@@ -50,7 +50,9 @@ pub fn lookup(set: &BTreeSet<Value>, key: &Value) -> BTreeMap<Value, Option<Valu
         .map(|member| {
             let value = match member {
                 Value::Map(map) => map.get(key).cloned(),
-                Value::Atom(_) | Value::Set(_) => None,
+                Value::Atom(_) | Value::Set(_) | Value::Seq(_) | Value::Tag(_, _) | Value::End => {
+                    None
+                }
             };
             (member.clone(), value)
         })
