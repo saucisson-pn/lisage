@@ -16,7 +16,7 @@ next free, recorded in this map before the pull request opens.
 | 0104 | Memory observability (trace v1 events) | M2-9 | draft (date-opened 2026-12-07, issue #21) |
 | 0105 | Arc store port, per-controller-instance layouts | M2-11 | draft (date-opened 2026-12-07, issue #23) |
 | 0106 | Inline exact-class entries and owned resolve | M2-11 | draft (date-opened 2026-12-07, issue #23) |
-| 0107 | Local Docker witnesses for external BDD libraries | M2-15 | proposed |
+| 0107 | Local Docker witnesses for external BDD libraries | M2-15 | draft (date-opened 2026-12-07, issue #27) |
 | 0108 | Authentication (OIDC server, Authorization Code + PKCE, server-side sessions) | M3-1 | proposed |
 | 0109 | Accounts and per-user scoping | M5-1 | proposed |
 | 0110 | Trace and run-record versioning (v1 schemas, protocol-level gate) | M6-1 | proposed |
