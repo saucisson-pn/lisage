@@ -18,9 +18,7 @@ pub enum CoreError {
 impl std::fmt::Display for CoreError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            CoreError::Pool(cause) => {
-                write!(formatter, "core pool error: {cause}")
-            }
+            CoreError::Pool(cause) => write!(formatter, "core pool error: {cause}"),
         }
     }
 }
@@ -55,11 +53,7 @@ mod tests {
 
     #[test]
     fn handles_flow_through_the_same_cause() {
-        let handle = Handle {
-            controller: ControllerId(0),
-            anchor: Anchor(0),
-            node: NodeId(4),
-        };
+        let handle = Handle { controller: ControllerId(0), anchor: Anchor(0), node: NodeId(4) };
         let error = CoreError::from(PoolError::UnknownHandle(handle));
         assert!(error.to_string().contains("unknown handle"));
         assert!(error.source().is_some());
