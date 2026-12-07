@@ -316,6 +316,14 @@ mod tests {
     }
 
     #[test]
+    fn unknown_verdict_label_is_a_typed_error_not_a_coercion() {
+        assert!(matches!(
+            verdict_from_label("corrupted"),
+            Err(StoreError::InvalidData(_))
+        ));
+    }
+
+    #[test]
     fn system_time_maps_to_timestamptz() {
         fn assert_to_sql<T: tokio_postgres::types::ToSql>() {}
         assert_to_sql::<SystemTime>();
