@@ -49,6 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
+      - uses: actions/checkout@v7
+
       - name: Install the pinned host key
         run: |
           mkdir -p ~/.ssh
