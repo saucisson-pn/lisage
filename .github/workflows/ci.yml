@@ -12,6 +12,23 @@ jobs:
   check:
     name: quality gate
     runs-on: ubuntu-latest
+    env:
+      # M1-9: the store contract harness runs against a real PostgreSQL too.
+      DATABASE_URL: postgres://lisage:lisage@localhost:5432/lisage
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: lisage
+          POSTGRES_PASSWORD: lisage
+          POSTGRES_DB: lisage
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lisage -d lisage"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v7
         with:

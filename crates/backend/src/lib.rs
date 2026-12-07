@@ -9,12 +9,14 @@
 
 pub mod in_memory;
 pub mod models;
+pub mod postgres;
 
 pub use in_memory::InMemoryStore;
 pub use models::{
     Account, AccountId, PullRequestNumber, ReviewVerdict, RunRecord, RunRecordId, Session,
     SessionId, Verdict,
 };
+pub use postgres::PostgresStore;
 
 use std::fmt;
 
@@ -29,6 +31,8 @@ pub enum StoreError {
     /// marker's message is preserved verbatim (PoisonError carries no
     /// inner cause, so the chain ends here by construction).
     LockPoisoned(String),
+    /// The backend reported an error; the original error stays the source.
+    Backend(Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl fmt::Display for StoreError {
@@ -37,11 +41,19 @@ impl fmt::Display for StoreError {
             StoreError::Conflict(reason) => write!(f, "store conflict: {reason}"),
             StoreError::Unavailable(reason) => write!(f, "store unavailable: {reason}"),
             StoreError::LockPoisoned(reason) => write!(f, "store lock poisoned: {reason}"),
+            StoreError::Backend(_) => write!(f, "store backend error"),
         }
     }
 }
 
-impl std::error::Error for StoreError {}
+impl std::error::Error for StoreError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            StoreError::Backend(error) => Some(error.as_ref()),
+            _ => None,
+        }
+    }
+}
 
 /// The store contract: every server-side state kind, behind one seam.
 /// Signatures are desugared async (Send futures), not `async fn`, so the
