@@ -156,7 +156,14 @@ impl<T: StepTransduction> StepTransduction for RestrictedToLevels<T> {
         if self.active.contains(&ctx.level) {
             let input = ctx.input;
             let level = ctx.level;
-            let (node, effect) = self.inner.phi_out(pool, ctx);
+            let inner = PhiOutContext {
+                level: ctx.level,
+                h: ctx.h,
+                arcs: ctx.arcs,
+                memory: ctx.memory,
+                input: ctx.input,
+            };
+            let (node, effect) = self.inner.phi_out(pool, inner);
             if node != input {
                 self.modified.insert(level);
             }
