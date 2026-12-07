@@ -12,17 +12,21 @@
 //! ([`witness_bdd`]) that pins the cross-check constants in CI. The
 //! instance installations of M2-16 (issue #28) sit over the pool: the
 //! sentential installation through the vtree ([`sdd`]) is the C6
-//! completeness test - no ad hoc extension of the kernel.
+//! completeness test - no ad hoc extension of the kernel; the ZDD
+//! instance ([`zdd`]) pins the presence triples of the instance
+//! table and the A8 restorations; the HSDD tower ([`hsdd`]) benches
+//! the storage and fold core of the hierarchical spike.
 
 pub mod confrontation;
 pub mod forms;
+pub mod hsdd;
 pub mod philosophers;
 pub mod pnml;
 pub mod sdd;
-pub mod zdd;
 pub mod triptych;
 pub mod witness_bdd;
 pub mod window;
+pub mod zdd;
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
 pub fn crate_name() -> &'static str {
