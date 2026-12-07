@@ -1,4 +1,13 @@
-//! lisage-core: pool, unique table, handles, reduction chain, saturation.
+//! lisage-core: level 1 - canonical storage (the pool port; arena at
+//! M2-5). This crate implements the core contract carried by
+//! `lisage-algebra` (re-exported as [`interface`]), narrates through
+//! [`observer::Observer`], and crosses its errors typed through
+//! [`error::CoreError`] (ADR-0103, draft).
+
+pub mod error;
+pub mod observer;
+
+pub use lisage_algebra::interface;
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
 pub fn crate_name() -> &'static str {
