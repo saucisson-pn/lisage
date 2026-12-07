@@ -7,7 +7,12 @@
 //! (implemented by `lisage-core` at M2-5) only stores forms, keyed by
 //! handles; it implements that contract and nothing else
 //! (ADR-0103, draft).
+//!
+//! The class and tag bits of the `NodeId` budget arrive at M2-11
+//! (issue #23, [`class_bits`]): the tripartite identifier arbitrated
+//! by the storage port (ADR-0105, proposed).
 
+pub mod class_bits;
 pub mod interface;
 pub mod reduction;
 pub mod transduction;
