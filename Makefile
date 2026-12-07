@@ -10,13 +10,13 @@ GABARIT := $(UV) run gabarit
 DAY_TAG := daily-$(shell date +%F)
 
 .DEFAULT_GOAL := help
-.PHONY: help install fmt clippy nextest cov deny bench-smoke mutants-gate web-lint web-test web-build web-i18n \
+.PHONY: help install fmt clippy nextest cov deny bench-smoke mutants-gate web-lint web-test web-build web-i18n bench-confrontation machine-fingerprint \
         english-only adr-sequence audit-cards labels check day-start \
         review merge-pr sync-main verify-protection probe-merge night day clean
 
 help: ## List available targets with their description.
 	@grep --extended-regexp '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
-		| awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\n", $$1, $$2}'
+		| awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\\n", $$1, $$2}'
 
 install: ## Install the environment and the pre-commit hooks.
 	$(UV) sync --locked
@@ -55,9 +55,9 @@ mutants-gate: ## Fail when the mutation score drops below mutants-baseline.txt (
 	  n = split(run, r, /[^0-9]+/); m = split(base, b, /[^0-9]+/); \
 	  tested = r[1]; caught = r[2]; btested = b[1]; bcaught = b[2]; \
 	  if (tested == 0 || caught/tested < bcaught/btested) { \
-	    printf "mutants-gate: %s is below the baseline %s\n", run, base > "/dev/stderr"; exit 1; \
+	    printf "mutants-gate: %s is below the baseline %s\\n", run, base > "/dev/stderr"; exit 1; \
 	  } \
-	  printf "mutants-gate: %s meets the baseline %s\n", run, base; }'
+	  printf "mutants-gate: %s meets the baseline %s\\n", run, base; }'
 
 web-lint: ## eslint over the web/ front (M1-3).
 	npm run lint --prefix web
@@ -70,6 +70,14 @@ web-build: ## tsc --noEmit + vite build (M1-3).
 
 web-i18n: ## i18n completeness gate over the locale dictionaries (M1-7).
 	npm run i18n:check --prefix web
+
+# --- Confrontation harness (M2-15, issue #27; local only, never in CI - ADR-0107) ---
+
+bench-confrontation: ## Run the local witness confrontation campaign (M2-15, issue #27).
+	$(UV) run python -m scripts bench-confrontation
+
+machine-fingerprint: ## Emit one JSON line fingerprinting this machine (M2-15, issue #27).
+	$(UV) run python -m scripts machine-fingerprint
 
 # --- Protocol gates ---
 
