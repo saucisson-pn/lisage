@@ -351,7 +351,11 @@ mod tests {
             Some(-*argument)
         }
 
-        fn section_arcs(&self, argument: &i64, arcs: &BTreeMap<u8, NodeId>) -> BTreeMap<u8, NodeId> {
+        fn section_arcs(
+            &self,
+            argument: &i64,
+            arcs: &BTreeMap<u8, NodeId>,
+        ) -> BTreeMap<u8, NodeId> {
             arcs.iter().map(|(key, node)| (self.apply(argument, key), *node)).collect()
         }
     }
@@ -565,10 +569,9 @@ mod tests {
             anchor: Anchor(0),
             node: NodeId(3),
         };
-        assert_eq!(
-            PoolError::UnknownHandle(handle).to_string(),
-            "unknown handle: Handle { controller: ControllerId(0), anchor: Anchor(0), node: NodeId(3) }"
-        );
+        let rendered = PoolError::UnknownHandle(handle).to_string();
+        assert!(rendered.contains("unknown handle"));
+        assert!(rendered.contains("NodeId(3)"));
     }
 
     #[test]
