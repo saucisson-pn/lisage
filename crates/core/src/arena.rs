@@ -1,30 +1,52 @@
-//! Arena (M2-5, issue #17): the hash-consed pool implementing the
-//! `Pool` port - canonical storage keyed on (controller, anchor,
-//! reduced form), creation order never moved (ADR-0103, draft). The
-//! SOCLE reduction chain executes at every node-form handle creation,
-//! children before parents (ADR-0102, draft): R-fix at the seam on
-//! the incoming edge, R-section through the designated group (the
-//! base argument rising onto the incoming edge), R-absorb,
-//! R-transparent, R-share at the unique table.
+//! Arena (M2-5, issue #17, amended at M2-11, issue #23): the
+//! hash-consed pool implementing the `Pool` port - canonical storage
+//! keyed on (controller, anchor, reduced form), the SOCLE reduction
+//! chain executing at every node-form handle creation, children
+//! before parents (ADR-0102, draft): R-fix at the seam on the
+//! incoming edge, R-section through the designated group (the base
+//! argument rising onto the incoming edge), R-absorb, R-transparent,
+//! R-share at the unique table.
 //!
-//! The pool stays blind: the accumulated channel history never enters
-//! storage, it lives on the edges, carried by the caller. The section
-//! base of each node - the reading convention of its stored form, a
-//! per-node structural datum like its level - is remembered so a chain
-//! that lands on an existing node returns the argument that node's
-//! form reads through; it is not a channel-history term.
+//! Amended at M2-11 (issue #23, statement C5): the storage becomes
+//! the two-plane pool - the `NodeId` split into tag bits, class bits
+//! and index bits, one arena per class behind the object-safe
+//! contract of `classes` (the exact degrees inline at the stride
+//! `8·d + header`, ADR-0106 proposed), the unique table without form
+//! clone (`unique`, MEM-14), the shadow-plane level index, the
+//! mark-and-sweep GC and the profiled compaction with its remap
+//! (`biplan`). The pool stays blind: the accumulated channel history
+//! never enters storage, it lives on the edges, carried by the
+//! caller. The section base of each node - the reading convention of
+//! its stored form, a per-node structural datum like its level - is
+//! remembered so a chain that lands on an existing node returns the
+//! argument that node's form reads through; it is not a
+//! channel-history term.
+//!
+//! The trace vocabulary of M2-9 is frozen (ten events, ADR-0104,
+//! draft), so the gc narrates nothing: it returns its `StatsGc`.
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::fmt::Debug;
+use std::mem::size_of;
 
+use lisage_algebra::class_bits::TERMINAL_CLASS;
 use lisage_algebra::interface::{
     Anchor, ArcRun, Controller, ControllerId, CycleGroup, Form, Handle, KeyAlgebra, Level,
     NodeId, Pool, PoolError,
 };
 use lisage_algebra::reduction::{self, Reduced};
 
+use crate::biplan::{IndexLevels, MetricsPool, Plan, StatsGc, threshold_reached};
+use crate::classes::{ClassArenaDyn, ClassMap, ClassMetrics, mark_of, new_arena, set_mark};
 use crate::observer::{CoreEvent, Observer, ReductionRule};
+use crate::unique::{TableUnique, hash_key};
+
+/// Per-class arenas behind the object-safe contract (M2-11): exact
+/// classes hold monomorphic inline entries, the terminal class and
+/// the catch-all hold the `NodeEntry` with the full form.
+type Arenas<C> =
+    Vec<Option<Box<dyn ClassArenaDyn<<C as Controller>::Keys, <C as Controller>::Payload>>>>;
 
 /// Arena: canonical, content-addressed storage of forms. One arena
 /// per controller; the nominal `ControllerId` is data of the instance,
@@ -38,41 +60,67 @@ pub struct Arena<C: Controller> {
     /// Narration port (ADR-0103, decision 9): the pool never relies
     /// on it.
     observer: Box<dyn Observer>,
-    /// Stored forms, creation order: `NodeId` is the index, never
-    /// moved.
-    nodes: Vec<Form<C::Key, C::Payload>>,
-    /// Unique table (R-share): (anchor, reduced form) -> node.
-    unique: HashMap<(Anchor, Form<C::Key, C::Payload>), NodeId>,
-    /// Terminal singletons, keyed by payload only: the anchor does not
-    /// enter terminal canonicity.
+    /// Frozen class map (MEM-9): class bits + index bits of the
+    /// `NodeId`, derived from the key algebra and frozen here.
+    class_map: ClassMap,
+    /// Per-class arenas, created lazily.
+    arenas: Arenas<C>,
+    /// Unique table (MEM-14, R-share): open addressing of
+    /// `(hash, anchor, NodeId)` - the semantic form is compared
+    /// through the stored entry, never cloned into the key.
+    unique: TableUnique,
+    /// Terminal singletons, keyed by payload only: the anchor does
+    /// not enter terminal canonicity.
     terminals: HashMap<C::Payload, NodeId>,
     /// Section base of each node (R-section): the argument its stored
-    /// form reads through, `None` for terminals and for forms created
-    /// without a designated group.
-    bases: Vec<Option<C::Argument>>,
+    /// form reads through, held by the sectioned nodes - `None` for
+    /// terminals and for forms created without a designated group.
+    /// A `BTreeMap`: the compaction remaps the held keys.
+    bases: BTreeMap<NodeId, Option<C::Argument>>,
+    /// Shadow-plane index: the live nodes of each level.
+    index_levels: IndexLevels,
+    /// Interning and GC counters.
+    metrics: MetricsPool,
+    /// Remapping table of the last compaction, keyed by the old raw
+    /// `NodeId` (empty otherwise).
+    remap: BTreeMap<u32, Option<NodeId>>,
+    /// Layout toggle (MEM-19): `true` = inline exact-class entries;
+    /// `false` = every node in the catch-all class. Same node counts
+    /// either way (C1): only the container differs. Set before any
+    /// interning.
+    layout_inline: bool,
 }
 
 impl<C: Controller> Arena<C>
 where
+    C::Keys: 'static,
+    C::Payload: Clone + Eq + Hash + Debug + Send + Sync + 'static,
     C::Key: Clone + Eq + Hash + Ord + Debug + Send + Sync,
-    C::Payload: Clone + Eq + Hash,
     C::Argument: Clone,
 {
-    /// New arena. The default terminal (D_delta = D^def, statement A8)
-    /// is interned first, `NodeId(0)`: the empty form of R-transparent
-    /// collapses to it from the first creation on, and the chain's
-    /// guards read it from the start.
+    /// New arena. The class map is derived from the controller's key
+    /// algebra and frozen here; the default terminal (D_delta =
+    /// D^def, statement A8) is interned first, `NodeId(0)`: the empty
+    /// form of R-transparent collapses to it from the first creation
+    /// on, and the chain's guards read it from the start.
     pub fn new(controller_id: ControllerId, controller: C, observer: Box<dyn Observer>) -> Self {
-        let payload = controller.default_payload();
+        let class_map = ClassMap::new(controller.keys(), controller.keys().sweep_levels());
+        let arenas = (0..class_map.number_classes()).map(|_| None).collect();
         let mut arena = Arena {
             controller_id,
             controller,
             observer,
-            nodes: Vec::new(),
-            unique: HashMap::new(),
+            class_map,
+            arenas,
+            unique: TableUnique::new(),
             terminals: HashMap::new(),
-            bases: Vec::new(),
+            bases: BTreeMap::new(),
+            index_levels: IndexLevels::new(),
+            metrics: MetricsPool::default(),
+            remap: BTreeMap::new(),
+            layout_inline: true,
         };
+        let payload = arena.controller.default_payload();
         let node = arena.intern_terminal(payload).0;
         debug_assert_eq!(node, NodeId(0), "the default terminal is interned first");
         arena
@@ -88,6 +136,307 @@ where
     /// `NodeId(0)` by construction.
     pub fn default_terminal(&self) -> NodeId {
         NodeId(0)
+    }
+
+    /// Frozen class map of the pool (MEM-9).
+    pub fn class_map(&self) -> ClassMap {
+        self.class_map
+    }
+
+    /// Layout toggle (MEM-19): inline exact-class entries on?
+    pub fn layout_inline(&self) -> bool {
+        self.layout_inline
+    }
+
+    /// Layout toggle (MEM-19): move every node to the catch-all class
+    /// (`false`) or back to the exact classes (`true`). Must be set
+    /// before any interning: the node ids of the two layouts differ.
+    pub fn set_layout_inline(&mut self, active: bool) {
+        self.layout_inline = active;
+    }
+
+    /// Number of keys in the unique table (MEM-14).
+    pub fn unique_len(&self) -> usize {
+        self.unique.len()
+    }
+
+    /// Memory of the unique table in bytes (MEM-14).
+    pub fn unique_bytes(&self) -> usize {
+        self.unique.bytes()
+    }
+
+    /// Memory of the class arenas alone, in bytes (MEM-19: the
+    /// structural counter, without the unique table and the shadow
+    /// index).
+    pub fn arenas_bytes(&self) -> usize {
+        self.arenas.iter().flatten().map(|arena| arena.bytes()).sum()
+    }
+
+    /// Pool metrics: the interning counters and the GC counters.
+    pub fn metrics(&self) -> MetricsPool {
+        self.metrics
+    }
+
+    /// Number of live nodes (the allocated slots minus the
+    /// tombstones).
+    pub fn live(&self) -> usize {
+        self.arenas
+            .iter()
+            .flatten()
+            .map(|arena| arena.live_count() as usize)
+            .sum()
+    }
+
+    /// Live, peak and slack per class (MEM-17): the instrument that
+    /// fixes the boundary of the exact window.
+    pub fn class_metrics(&self) -> Vec<ClassMetrics> {
+        self.arenas
+            .iter()
+            .enumerate()
+            .filter_map(|(class, arena)| arena.as_ref().map(|arena| arena.metrics(class as u32)))
+            .collect()
+    }
+
+    /// Live nodes of a level (the shadow-plane index).
+    pub fn index_level(&self, level: Level) -> &[NodeId] {
+        static EMPTY: &[NodeId] = &[];
+        self.index_levels
+            .get(&level)
+            .map(Vec::as_slice)
+            .unwrap_or(EMPTY)
+    }
+
+    /// Remapping table of the last compaction, keyed by the old raw
+    /// `NodeId`: `remap[old] = Some(new)`, `None` for a collected
+    /// slot. Empty when the last GC did not compact.
+    pub fn last_remap(&self) -> &BTreeMap<u32, Option<NodeId>> {
+        &self.remap
+    }
+
+    /// End-to-end memory per live node in bytes (MEM-14 counter): the
+    /// unique table + the class arenas + the shadow index, over the
+    /// live node count.
+    pub fn bytes_per_node(&self) -> f64 {
+        let live = self.live().max(1) as f64;
+        let unique = self.unique.bytes() as f64;
+        let arenas = self.arenas_bytes() as f64;
+        let index: usize = self
+            .index_levels
+            .values()
+            .map(|nodes| nodes.len() * size_of::<NodeId>())
+            .sum();
+        (unique + arenas + index as f64) / live
+    }
+
+    /// Plane of a live node.
+    pub fn plan_of(&self, node: NodeId) -> Option<Plan> {
+        let (class, index) = self.decode(node);
+        self.arena_of(class).and_then(|arena| arena.plan_of(index))
+    }
+
+    /// Interning into a given plane: on a hash-consing hit the
+    /// existing node is returned and moved to `plan`.
+    pub fn intern_plan(
+        &mut self,
+        anchor: Anchor,
+        form: Form<C::Key, C::Payload>,
+        plan: Plan,
+    ) -> NodeId {
+        let node = self.chain(anchor, form).0;
+        let (class, index) = self.decode(node);
+        if let Some(arena) = self
+            .arenas
+            .get_mut(class as usize)
+            .and_then(|arena| arena.as_mut())
+        {
+            arena.set_plan(index, plan);
+        }
+        node
+    }
+
+    /// Mark-and-sweep GC from the given roots: the unreachable nodes
+    /// become tombstones (removed from the unique table and the
+    /// shadow index); when the dead threshold is reached, the
+    /// profiled compaction runs and fills the remap table. Silent by
+    /// construction: the trace vocabulary of M2-9 is frozen, the
+    /// statistics travel in the returned `StatsGc`.
+    pub fn gc(&mut self, roots: &[NodeId]) -> StatsGc {
+        let class_bits = self.class_map.class_bits;
+        // Marking: one bitmap per class arena, one bit per slot
+        // (MEM-10); the children read through the arena contract - the
+        // exact classes store the arcs inline, no form is rebuilt.
+        let mut marks: Vec<Option<Vec<u64>>> = self
+            .arenas
+            .iter()
+            .map(|arena| arena.as_ref().map(|arena| arena.empty_marks()))
+            .collect();
+        let mut stack: Vec<NodeId> = roots.to_vec();
+        while let Some(node) = stack.pop() {
+            let (class, index) = node.decode(class_bits);
+            let Some(Some(words)) = marks.get_mut(class as usize) else {
+                continue;
+            };
+            if mark_of(words, index) {
+                continue;
+            }
+            set_mark(words, index);
+            if let Some(arena) = self.arena_of(class) {
+                stack.extend(arena.targets(index));
+            }
+        }
+        let mark_bytes: u64 = marks
+            .iter()
+            .flatten()
+            .map(|words| words.len() as u64 * 8)
+            .sum();
+        let total = self.node_count() as u64;
+        // Sweep: the unmarked live slots tombstone.
+        let mut collected = 0u64;
+        for class in 0..self.class_map.number_classes() {
+            let Some(arena) = self
+                .arenas
+                .get_mut(class as usize)
+                .and_then(|arena| arena.as_mut())
+            else {
+                continue;
+            };
+            let words = marks[class as usize]
+                .as_ref()
+                .expect("the marks were allocated per arena");
+            collected += arena.sweep(words);
+        }
+        // The dead records leave the unique table, the terminal
+        // singletons and the shadow index.
+        let arenas = &self.arenas;
+        let is_live = move |node: NodeId| -> bool {
+            let (class, index) = node.decode(class_bits);
+            arenas
+                .get(class as usize)
+                .and_then(|arena| arena.as_ref())
+                .is_some_and(|arena| arena.is_live(index))
+        };
+        self.unique.retain(&is_live);
+        self.terminals.retain(|_, node| is_live(*node));
+        for nodes in self.index_levels.values_mut() {
+            nodes.retain(|node| is_live(*node));
+        }
+        let live = self.live() as u64;
+        let compaction = threshold_reached(collected, total);
+        if compaction {
+            self.remap = self.compacter();
+        } else {
+            self.remap.clear();
+            // Page rendering: an emptied class releases its slabs, the
+            // slot count staying as the high-water mark - no index is
+            // recycled outside the remap protocol (MEM-10).
+            for arena in self.arenas.iter_mut().flatten() {
+                if arena.live_count() == 0 {
+                    arena.release_pages();
+                }
+            }
+        }
+        self.metrics.gc += 1;
+        self.metrics.live = live;
+        self.metrics.dead += collected;
+        if compaction {
+            self.metrics.compactions += 1;
+        }
+        StatsGc {
+            live,
+            collected,
+            compaction,
+            mark_bytes,
+        }
+    }
+
+    /// Compaction: every class arena drops its tombstones and the
+    /// full remap is built first, so the stored arc targets of the
+    /// kept entries rewrite through it (an entry that kept the stale
+    /// ids would point at recycled slots), and the unique table is
+    /// rebuilt from its records - the hash-consing key embeds the arc
+    /// targets, which the remap just rewrote, so the stale hash tags
+    /// would send a re-intern to the wrong bucket, duplicate the
+    /// node and break C1. Reserved for the `gc` path, which has
+    /// already dropped the dead records.
+    fn compacter(&mut self) -> BTreeMap<u32, Option<NodeId>> {
+        let class_bits = self.class_map.class_bits;
+        // Phase 1: compact every class, build the full remap.
+        let mut remap: BTreeMap<u32, Option<NodeId>> = BTreeMap::new();
+        for class in 0..self.class_map.number_classes() {
+            let Some(arena) = self
+                .arenas
+                .get_mut(class as usize)
+                .and_then(|arena| arena.as_mut())
+            else {
+                continue;
+            };
+            let index_remap = arena.compact();
+            for (old_index, new_index) in index_remap.into_iter().enumerate() {
+                let old = NodeId::encode(class, old_index as u32, class_bits);
+                remap.insert(
+                    old.0,
+                    new_index.map(|new| NodeId::encode(class, new, class_bits)),
+                );
+            }
+        }
+        // Phase 2: rewrite the stored arc targets of the kept entries.
+        let rewrite = |node: NodeId| -> NodeId {
+            remap.get(&node.0).and_then(|entry| *entry).unwrap_or(node)
+        };
+        for arena in self.arenas.iter_mut().flatten() {
+            arena.remap_targets(&rewrite);
+        }
+        // Phase 3: rebuild the unique table - every surviving record
+        // re-hashed from the remapped stored form.
+        let mut rebuilt = TableUnique::new();
+        for (anchor, old) in self.unique.records() {
+            let Some(new) = remap.get(&old.0).and_then(|entry| *entry) else {
+                continue; // a dead record: the sweep already dropped it
+            };
+            let form = self.resolve(new).expect("the remapped node resolves");
+            let hash = hash_key(anchor, &form);
+            rebuilt.insert(hash, anchor, new);
+        }
+        self.unique = rebuilt;
+        // Phase 4: the terminal singletons, the shadow index and the
+        // bases follow the remap.
+        let terminals = std::mem::take(&mut self.terminals);
+        for (payload, node) in terminals {
+            let new = remap.get(&node.0).and_then(|entry| *entry).unwrap_or(node);
+            self.terminals.insert(payload, new);
+        }
+        for nodes in self.index_levels.values_mut() {
+            *nodes = nodes
+                .iter()
+                .map(|node| remap.get(&node.0).and_then(|entry| *entry).unwrap_or(*node))
+                .collect();
+        }
+        let bases = std::mem::take(&mut self.bases);
+        for (node, base) in bases {
+            if let Some(Some(new)) = remap.get(&node.0) {
+                self.bases.insert(*new, base);
+            }
+        }
+        remap
+    }
+
+    /// Decode a `NodeId` into `(class, index)` with the effective
+    /// width.
+    fn decode(&self, node: NodeId) -> (u32, u32) {
+        node.decode(self.class_map.class_bits)
+    }
+
+    /// Arena of a class, if created.
+    fn arena_of(&self, class: u32) -> Option<&dyn ClassArenaDyn<C::Keys, C::Payload>> {
+        self.arenas.get(class as usize)?.as_deref()
+    }
+
+    /// True when every arc key of the run narrows to its 32-bit
+    /// storage form at this level (MEM-16): the node can live in an
+    /// exact class.
+    fn narrowable(&self, level: Level, arcs: &ArcRun<C::Key>) -> bool {
+        let keys = self.controller.keys();
+        arcs.iter().all(|(key, _)| keys.narrow(level, key).is_some())
     }
 
     /// The chain over (form, channel history): R-fix at the seam (the
@@ -135,10 +484,20 @@ where
         if let Some(node) = self.terminals.get(&payload) {
             return (*node, true);
         }
-        let node = NodeId(self.nodes.len() as u32);
-        self.nodes.push(Form::Terminal(payload.clone()));
-        self.bases.push(None);
+        let keys = self.controller.keys();
+        let map = self.class_map;
+        let arena = self
+            .arenas
+            .get_mut(TERMINAL_CLASS as usize)
+            .expect("the terminal class is within the frozen map")
+            .get_or_insert_with(|| new_arena(TERMINAL_CLASS, &map));
+        let index = arena
+            .push_form(Plan::Principal, Form::Terminal(payload.clone()), keys)
+            .expect("the terminal form is representable in the terminal class");
+        let node = NodeId::encode(TERMINAL_CLASS, index, self.class_map.class_bits);
         self.terminals.insert(payload, node);
+        self.metrics.terminals += 1;
+        self.metrics.creations += 1;
         (node, false)
     }
 
@@ -219,6 +578,7 @@ where
                 .on_event(&CoreEvent::Reduce { rule: ReductionRule::Transparent, handle });
         }
         if shared {
+            self.metrics.shared += 1;
             self.emit(landed, anchor, true);
         } else if !collapsed {
             self.emit(landed, anchor, false);
@@ -228,7 +588,7 @@ where
             // happened. The caller lands on the target, whose stored
             // form reads through the target's own base, recorded at
             // its creation.
-            self.bases.get(landed.0 as usize).cloned().flatten()
+            self.bases.get(&landed).cloned().flatten()
         } else {
             base
         };
@@ -270,8 +630,13 @@ where
 
     /// R-share: the unique table, keyed on (anchor, reduced form) -
     /// the controller is constant per pool and out of the key, the
-    /// reduced form is the chain's output. Returns the node and
-    /// whether the table hit.
+    /// reduced form is the chain's output, hashed in place (MEM-14),
+    /// equality decided through the stored entry (MEM-16). The
+    /// family is chosen in normalization: an exact-class node keeps
+    /// its sorted run (the dense choice is skipped for the inline
+    /// classes, PERF-3), the catch-all chooses the dense ordinal
+    /// family when the fill crosses the threshold. Returns the node
+    /// and whether the table hit.
     fn intern_reduced(
         &mut self,
         anchor: Anchor,
@@ -279,14 +644,57 @@ where
         base: Option<C::Argument>,
         arcs: ArcRun<C::Key>,
     ) -> (NodeId, bool) {
-        let form = Form::Node { level, arcs };
-        if let Some(node) = self.unique.get(&(anchor, form.clone())).copied() {
+        let degree = arcs.len() as u32;
+        let exact_inline = self.layout_inline
+            && degree >= 1
+            && degree <= self.class_map.exact_max
+            && self.narrowable(level, &arcs);
+        let form = Form::Node {
+            level,
+            arcs: if exact_inline {
+                // PERF-3: the dense family would be dropped by the
+                // inline entry, so the choice is deterministic without
+                // it - and the stored form stays the sorted run the
+                // chain hashed.
+                arcs
+            } else {
+                ArcRun::choose_dense_family(level, self.controller.keys(), arcs)
+            },
+        };
+        let hash = hash_key(anchor, &form);
+        let keys = self.controller.keys();
+        let same_form = |node: NodeId| {
+            let (class, index) = node.decode(self.class_map.class_bits);
+            self.arena_of(class)
+                .is_some_and(|arena| arena.same_form(index, &form, keys))
+        };
+        if let Some(node) = self.unique.get(hash, anchor, same_form) {
             return (node, true);
         }
-        let node = NodeId(self.nodes.len() as u32);
-        self.nodes.push(form.clone());
-        self.bases.push(base);
-        self.unique.insert((anchor, form), node);
+        // MEM-9: the node is routed to the arena of its class (the
+        // degree when the keys narrow, the catch-all otherwise), the
+        // `NodeId` carrying class bits + index bits.
+        let class = if exact_inline {
+            degree
+        } else {
+            self.class_map.catch_all
+        };
+        let map = self.class_map;
+        let arena = self
+            .arenas
+            .get_mut(class as usize)
+            .expect("the class is within the frozen map")
+            .get_or_insert_with(|| new_arena(class, &map));
+        let index = arena
+            .push_form(Plan::Principal, form.clone(), keys)
+            .expect("the form is representable in its class");
+        let node = NodeId::encode(class, index, self.class_map.class_bits);
+        self.index_levels.entry(level).or_default().push(node);
+        self.unique.insert(hash, anchor, node);
+        if base.is_some() {
+            self.bases.insert(node, base);
+        }
+        self.metrics.creations += 1;
         (node, false)
     }
 
@@ -304,8 +712,9 @@ where
 
 impl<C: Controller> Pool for Arena<C>
 where
+    C::Keys: 'static,
+    C::Payload: Clone + Eq + Hash + Debug + Send + Sync + 'static,
     C::Key: Clone + Eq + Hash + Ord + Debug + Send + Sync,
-    C::Payload: Clone + Eq + Hash + Send + Sync,
     C::Argument: Clone + Send + Sync,
 {
     type Key = C::Key;
@@ -326,9 +735,12 @@ where
     }
 
     fn resolve(&self, node: NodeId) -> Result<Form<Self::Key, Self::Payload>, PoolError> {
-        self.nodes
-            .get(node.0 as usize)
-            .cloned()
+        // MEM-16 (ADR-0106, proposed): owned form - an exact-class
+        // entry stores the arcs inline, so the form is rebuilt here
+        // with the keys widened back from their narrowed storage form.
+        let (class, index) = self.decode(node);
+        self.arena_of(class)
+            .and_then(|arena| arena.to_form(index, self.controller.keys()))
             .ok_or(PoolError::UnknownNode(node))
     }
 
@@ -337,7 +749,15 @@ where
     }
 
     fn node_count(&self) -> usize {
-        self.nodes.len()
+        self.arenas
+            .iter()
+            .flatten()
+            .map(|arena| arena.slot_count())
+            .sum()
+    }
+
+    fn class_bits(&self) -> u32 {
+        self.class_map.class_bits
     }
 }
 
@@ -350,7 +770,9 @@ mod tests {
     use std::sync::Arc;
     use std::sync::Mutex;
 
-    /// Key algebra of the test universe: three keys, default 0.
+    /// Key algebra of the test universe: three keys, default 0. No
+    /// rank (M2-11): this universe stays on the catch-all path, the
+    /// M2-5 pins ride on it.
     struct TestKeys;
 
     impl KeyAlgebra for TestKeys {
@@ -362,6 +784,83 @@ mod tests {
 
         fn cardinality(&self, _level: Level) -> u64 {
             3
+        }
+
+        fn default(&self, _level: Level) -> u8 {
+            0
+        }
+    }
+
+    /// Ranked key algebra over the card-3 universe (M2-11): every key
+    /// narrows, so the degrees route into the exact classes.
+    struct RankedKeys;
+
+    impl KeyAlgebra for RankedKeys {
+        type Key = u8;
+
+        fn normal_form(&self, key: &u8) -> u8 {
+            *key % 3
+        }
+
+        fn cardinality(&self, _level: Level) -> u64 {
+            3
+        }
+
+        fn default(&self, _level: Level) -> u8 {
+            0
+        }
+
+        fn rank(&self, _level: Level, key: &u8) -> Option<u64> {
+            Some(u64::from(*key))
+        }
+
+        fn unrank(&self, _level: Level, rank: u64) -> Option<u8> {
+            (rank < 3).then_some(rank as u8)
+        }
+    }
+
+    /// Ranked key algebra over the card-5 cell universe of the gc
+    /// corpus (M2-11): the five legal cells spell their own rank.
+    struct CellKeys;
+
+    impl KeyAlgebra for CellKeys {
+        type Key = u8;
+
+        fn normal_form(&self, key: &u8) -> u8 {
+            *key % 5
+        }
+
+        fn cardinality(&self, _level: Level) -> u64 {
+            5
+        }
+
+        fn default(&self, _level: Level) -> u8 {
+            0
+        }
+
+        fn rank(&self, _level: Level, key: &u8) -> Option<u64> {
+            Some(u64::from(*key))
+        }
+
+        fn unrank(&self, _level: Level, rank: u64) -> Option<u8> {
+            (rank < 5).then_some(rank as u8)
+        }
+    }
+
+    /// Open-domain key algebra (M2-11): the cardinality of the
+    /// continuum, no rank, no lossless narrowing - the catch-all path
+    /// without loss.
+    struct OpenTestKeys;
+
+    impl KeyAlgebra for OpenTestKeys {
+        type Key = u8;
+
+        fn normal_form(&self, key: &u8) -> u8 {
+            *key
+        }
+
+        fn cardinality(&self, _level: Level) -> u64 {
+            u64::MAX
         }
 
         fn default(&self, _level: Level) -> u8 {
@@ -505,6 +1004,93 @@ mod tests {
         }
     }
 
+    /// Reading controller over the ranked card-3 universe (M2-11):
+    /// the conventional chain, the designated group on demand - the
+    /// exact classes and the sections exercised on the same universe.
+    struct RankedReading {
+        designated: bool,
+        keys: RankedKeys,
+    }
+
+    impl Controller for RankedReading {
+        type Key = u8;
+        type Payload = bool;
+        type Argument = i64;
+        type Keys = RankedKeys;
+
+        fn fingerprint(&self) -> Fingerprint {
+            let group = if self.designated {
+                Some(TestGroup.identity())
+            } else {
+                None
+            };
+            Fingerprint::compose(true, true, true, group, 0, None)
+        }
+
+        fn keys(&self) -> &RankedKeys {
+            &self.keys
+        }
+
+        fn default_payload(&self) -> bool {
+            false
+        }
+
+        fn cycle_group(&self) -> Option<&dyn CycleGroup<Key = u8, Argument = i64>> {
+            self.designated.then_some(&TestGroup)
+        }
+    }
+
+    /// Groupless reading over the card-5 cell universe (M2-11): the
+    /// gc corpus of the two-plane pool - no designated group, so no
+    /// section bases, the corpus is all storage.
+    struct CorpusReading {
+        keys: CellKeys,
+    }
+
+    impl Controller for CorpusReading {
+        type Key = u8;
+        type Payload = bool;
+        type Argument = ();
+        type Keys = CellKeys;
+
+        fn fingerprint(&self) -> Fingerprint {
+            Fingerprint::compose(true, true, true, None, 0, None)
+        }
+
+        fn keys(&self) -> &CellKeys {
+            &self.keys
+        }
+
+        fn default_payload(&self) -> bool {
+            false
+        }
+    }
+
+    /// Groupless reading over the open domain (M2-11): the catch-all
+    /// path without loss.
+    struct OpenReading {
+        keys: OpenTestKeys,
+    }
+
+    impl Controller for OpenReading {
+        type Key = u8;
+        type Payload = bool;
+        type Argument = ();
+        type Keys = OpenTestKeys;
+
+        fn fingerprint(&self) -> Fingerprint {
+            Fingerprint::compose(true, true, true, None, 0, None)
+        }
+
+        fn keys(&self) -> &OpenTestKeys {
+            &self.keys
+        }
+
+        fn default_payload(&self) -> bool {
+            false
+        }
+    }
+
     /// Observer recording the event names behind a shared mirror, so
     /// the test reads the sequence while the arena owns the observer.
     #[derive(Clone, Default)]
@@ -531,6 +1117,18 @@ mod tests {
         Arena::new(ControllerId(0), TestController::conventional(), Box::new(NoOpObserver))
     }
 
+    fn ranked_arena(designated: bool) -> Arena<RankedReading> {
+        Arena::new(
+            ControllerId(0),
+            RankedReading { designated, keys: RankedKeys },
+            Box::new(NoOpObserver),
+        )
+    }
+
+    fn corpus_arena() -> Arena<CorpusReading> {
+        Arena::new(ControllerId(0), CorpusReading { keys: CellKeys }, Box::new(NoOpObserver))
+    }
+
     fn node_form(pairs: &[(u8, u32)]) -> Form<u8, bool> {
         Form::Node {
             level: Level(0),
@@ -547,12 +1145,50 @@ mod tests {
         }
     }
 
+    /// Semantic pairs of a form, family-agnostic (the dense ordinal
+    /// family iterates the same pairs as the sorted run).
+    fn pairs_of(form: &Form<u8, bool>) -> Vec<(u8, NodeId)> {
+        match form {
+            Form::Node { arcs, .. } => {
+                arcs.iter().map(|(key, target)| (*key, *target)).collect()
+            }
+            Form::Terminal(_) => Vec::new(),
+        }
+    }
+
+    /// The map corpus of the gc tests (M2-11): two positions over
+    /// the five cells, one presence level and one value level per
+    /// position, built bottom-up like the ring corpus of the bench.
+    fn build_map(arena: &mut Arena<CorpusReading>, cells: [u8; 2]) -> NodeId {
+        let mut current = arena.intern(Anchor(0), Form::Terminal(true));
+        for index in [1usize, 0] {
+            let value_level = Level(2 * index as u32 + 1);
+            let presence_level = Level(2 * index as u32);
+            let value = arena.intern(
+                Anchor(0),
+                Form::Node {
+                    level: value_level,
+                    arcs: ArcRun::from_pairs([(cells[index], current)]),
+                },
+            );
+            current = arena.intern(
+                Anchor(0),
+                Form::Node {
+                    level: presence_level,
+                    arcs: ArcRun::from_pairs([(1, value)]),
+                },
+            );
+        }
+        current
+    }
+
     #[test]
     fn new_interns_the_default_terminal_first() {
         let arena = conventional_arena();
         assert_eq!(arena.node_count(), 1);
         assert_eq!(arena.default_terminal(), NodeId(0));
         assert_eq!(arena.resolve(NodeId(0)), Ok(Form::Terminal(false)));
+        assert_eq!(arena.metrics().terminals, 1, "the default terminal is counted");
     }
 
     #[test]
@@ -563,6 +1199,7 @@ mod tests {
         assert_eq!(first, NodeId(1));
         assert_eq!(first, second);
         assert_eq!(arena.node_count(), 2);
+        assert_eq!(arena.metrics().terminals, 2);
     }
 
     #[test]
@@ -573,6 +1210,8 @@ mod tests {
         let second = arena.intern(Anchor(1), node_form(&[(1, 1)]));
         assert_eq!(first, second);
         assert_eq!(arena.node_count(), count);
+        assert_eq!(arena.unique_len(), 1);
+        assert_eq!(arena.metrics().shared, 1, "the share hit is counted");
     }
 
     #[test]
@@ -787,6 +1426,7 @@ mod tests {
         assert_eq!(handle.anchor, Anchor(3));
         assert_eq!(handle.node, node);
     }
+
     #[test]
     fn resolving_an_unknown_node_is_a_typed_error() {
         let arena = conventional_arena();
@@ -797,11 +1437,23 @@ mod tests {
     }
 
     #[test]
+    fn an_id_of_an_unallocated_class_is_a_typed_error() {
+        let arena = conventional_arena();
+        let stranger = NodeId::encode(5, 0, 3);
+        assert_eq!(
+            arena.resolve(stranger),
+            Err(PoolError::UnknownNode(stranger)),
+            "the class was never allocated: the resolve is a typed error"
+        );
+    }
+
+    #[test]
     fn the_pool_port_serves_the_arena() {
         let mut arena = conventional_arena();
         arena.intern(Anchor(1), Form::Terminal(true));
         let pool: &mut dyn Pool<Key = u8, Payload = bool> = &mut arena;
         assert_eq!(pool.controller_id(), ControllerId(0));
+        assert_eq!(pool.class_bits(), 3, "card 3: the window covers the universe");
         let interned = pool.intern(Anchor(2), node_form(&[(1, 1)]));
         assert_eq!(pool.resolve(interned), Ok(node_form(&[(0, 1)])));
         let handle = pool.handle(interned, Anchor(2));
@@ -835,5 +1487,287 @@ mod tests {
         mirror.lock().expect("observer lock poisoned").clear();
         arena.intern(Anchor(3), node_form(&[(0, 0), (1, 1)]));
         assert_eq!(seen(), vec!["reduce-absorb", "intern"]);
+    }
+
+    // ------------------------------------------------------------------
+    // M2-11 (issue #23): the two-plane storage
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn the_exact_classes_route_the_narrowable_degrees() {
+        let mut arena = ranked_arena(false);
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let node = arena.intern(Anchor(1), node_form(&[(1, 1)]));
+        let (class, index) = arena.decode(node);
+        assert_eq!(class, 1, "the degree-1 node lands in the exact class 1");
+        assert_eq!(node, NodeId::encode(1, index, 3), "the id carries the class bits");
+        let second = arena.intern(Anchor(1), node_form(&[(0, 1), (2, 1)]));
+        assert_eq!(arena.decode(second).0, 2, "the degree-2 node lands in class 2");
+        let resolved = arena.resolve(node).expect("the exact entry resolves");
+        assert_eq!(pairs_of(&resolved), vec![(1, NodeId(1))], "the keys widen back");
+        let Form::Node { arcs, .. } = resolved else {
+            panic!("a node form");
+        };
+        assert!(!arcs.is_dense(), "the owned form is the sorted family");
+        assert_eq!(
+            arena.resolve(second),
+            Ok(node_form(&[(0, 1), (2, 1)])),
+            "the narrowed keys widen back to the submitted spelling"
+        );
+    }
+
+    #[test]
+    fn the_layout_toggle_keeps_the_semantics_and_the_counts() {
+        let mut on = ranked_arena(false);
+        let mut off = ranked_arena(false);
+        off.set_layout_inline(false);
+        on.intern(Anchor(0), Form::Terminal(true));
+        off.intern(Anchor(0), Form::Terminal(true));
+        let node_on = on.intern(Anchor(1), node_form(&[(1, 1)]));
+        let node_off = off.intern(Anchor(1), node_form(&[(1, 1)]));
+        for pool in [&mut on, &mut off] {
+            pool.intern(Anchor(1), node_form(&[(0, 1), (2, 1)]));
+            pool.intern(Anchor(1), node_form(&[(1, 1)]));
+        }
+        assert_eq!(on.node_count(), off.node_count(), "MEM-19: same counts");
+        assert_eq!(on.decode(node_on).0, 1, "layout on: the exact class");
+        assert_eq!(
+            off.decode(node_off).0,
+            off.class_map().catch_all,
+            "layout off: everything in the catch-all"
+        );
+        assert_eq!(
+            pairs_of(&on.resolve(node_on).expect("resolves")),
+            pairs_of(&off.resolve(node_off).expect("resolves")),
+            "the two layouts hold the same semantic form"
+        );
+    }
+
+    #[test]
+    fn the_catch_all_stores_the_dense_family_when_laid_out_flat() {
+        let mut arena = ranked_arena(false);
+        arena.set_layout_inline(false);
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let node = arena.intern(Anchor(1), node_form(&[(0, 1), (1, 1)]));
+        assert_eq!(arena.decode(node).0, arena.class_map().catch_all);
+        let resolved = arena.resolve(node).expect("the catch-all entry resolves");
+        let Form::Node { arcs, .. } = resolved else {
+            panic!("a node form");
+        };
+        assert!(arcs.is_dense(), "card 3, 2 arcs: the dense threshold is met");
+        assert_eq!(
+            pairs_of(&resolved),
+            vec![(0, NodeId(1)), (1, NodeId(1))],
+            "the dense family iterates the submitted pairs"
+        );
+        let again = arena.intern(Anchor(1), node_form(&[(0, 1), (1, 1)]));
+        assert_eq!(again, node, "the family choice is part of the key: C1 holds");
+    }
+
+    #[test]
+    fn the_unranked_universe_stays_on_the_catch_all() {
+        let controller = TestController::bare();
+        let mut arena = Arena::new(ControllerId(0), controller, Box::new(NoOpObserver));
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let node = arena.intern(Anchor(1), node_form(&[(0, 1), (1, 1)]));
+        assert_eq!(
+            arena.decode(node).0,
+            arena.class_map().catch_all,
+            "without rank the node keeps the full run"
+        );
+        let resolved = arena.resolve(node).expect("the catch-all entry resolves");
+        let Form::Node { arcs, .. } = resolved else {
+            panic!("a node form");
+        };
+        assert!(!arcs.is_dense(), "without rank the run stays sorted");
+        assert_eq!(pairs_of(&resolved), vec![(0, NodeId(1)), (1, NodeId(1))]);
+    }
+
+    #[test]
+    fn the_open_domain_keeps_the_full_key_run() {
+        let mut arena = Arena::new(
+            ControllerId(0),
+            OpenReading { keys: OpenTestKeys },
+            Box::new(NoOpObserver),
+        );
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let node = arena.intern(Anchor(1), node_form(&[(7, 1), (9, 1)]));
+        assert_eq!(
+            arena.class_bits(),
+            1,
+            "the open domain falls back to the low default width"
+        );
+        assert_eq!(
+            arena.decode(node).0,
+            arena.class_map().catch_all,
+            "no lossless narrowing: the catch-all class"
+        );
+        assert_eq!(
+            pairs_of(&arena.resolve(node).expect("the catch-all entry resolves")),
+            vec![(7, NodeId(1)), (9, NodeId(1))],
+            "the full key/value run, no loss"
+        );
+    }
+
+    #[test]
+    fn the_planes_carry_the_nodes_and_the_index() {
+        let mut arena = conventional_arena();
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let node = arena.intern(Anchor(1), node_form(&[(1, 1)]));
+        assert_eq!(arena.plan_of(node), Some(Plan::Principal));
+        assert_eq!(
+            arena.plan_of(arena.default_terminal()),
+            Some(Plan::Principal),
+            "the terminal singleton sits in the principal plane"
+        );
+        assert_eq!(arena.index_level(Level(0)), &[node], "the shadow index");
+        let moved = arena.intern_plan(Anchor(1), node_form(&[(1, 1)]), Plan::Shadow);
+        assert_eq!(moved, node, "the plane move lands on the same node");
+        assert_eq!(arena.plan_of(node), Some(Plan::Shadow));
+        assert_eq!(
+            arena.intern(Anchor(1), node_form(&[(1, 1)])),
+            node,
+            "the plane move does not change the canonicity"
+        );
+    }
+
+    #[test]
+    fn the_light_gc_tombstones_without_compacting() {
+        let mut arena = corpus_arena();
+        let root = build_map(&mut arena, [4, 4]);
+        let second_live = build_map(&mut arena, [4, 0]);
+        let garbage = build_map(&mut arena, [0, 4]);
+        assert_eq!(arena.node_count(), 12, "the corpus holds 12 slots");
+        let stats = arena.gc(&[root, second_live, arena.default_terminal()]);
+        assert_eq!(
+            stats,
+            StatsGc {
+                live: 10,
+                collected: 2,
+                compaction: false,
+                mark_bytes: 16,
+            },
+            "dead x 4 < total: the tombstones stay, no compaction"
+        );
+        assert!(arena.resolve(root).is_ok(), "the root survives with its id");
+        assert!(
+            arena.resolve(second_live).is_ok(),
+            "the second live chain survives"
+        );
+        assert_eq!(
+            arena.resolve(garbage),
+            Err(PoolError::UnknownNode(garbage)),
+            "a collected id resolves to the typed error"
+        );
+        assert_eq!(arena.unique_len(), 8, "the two live chains of 4 nodes");
+        assert_eq!(arena.last_remap().len(), 0, "the remap stays empty");
+        assert_eq!(arena.metrics().gc, 1);
+        assert_eq!(arena.metrics().dead, 2);
+        assert_eq!(arena.metrics().live, 10);
+    }
+
+    #[test]
+    fn the_gc_compacts_remaps_and_rebuilds_the_unique_table() {
+        let mut arena = corpus_arena();
+        let root = build_map(&mut arena, [4, 4]);
+        let root_form = arena.resolve(root).expect("the root resolves");
+        build_map(&mut arena, [0, 3]);
+        build_map(&mut arena, [1, 2]);
+        build_map(&mut arena, [3, 0]);
+        let total = arena.node_count();
+        assert_eq!(total, 18, "2 terminals + 4 maps of 4 disjoint nodes");
+        let stats = arena.gc(&[root, arena.default_terminal()]);
+        assert_eq!(
+            stats,
+            StatsGc {
+                live: 6,
+                collected: 12,
+                compaction: true,
+                mark_bytes: 16,
+            },
+            "dead x 4 >= total: the profiled compaction fires"
+        );
+        let remap = arena.last_remap();
+        assert_eq!(remap.len(), total, "the remap covers every slot");
+        let new_root = remap
+            .get(&root.0)
+            .and_then(|entry| *entry)
+            .expect("the root was kept");
+        assert_eq!(
+            arena.resolve(root),
+            Err(PoolError::UnknownNode(root)),
+            "the old id is gone from the compacted arena"
+        );
+        let resolved = arena.resolve(new_root).expect("the remapped root resolves");
+        let Form::Node { level, arcs } = resolved else {
+            panic!("a node form");
+        };
+        let Form::Node { level: old_level, arcs: old_arcs } = root_form else {
+            panic!("a node form");
+        };
+        assert_eq!(level, old_level, "the level survives the compaction");
+        // Every child id went through the remap: the stored targets
+        // were rewritten, none dangles.
+        for ((old_key, old_target), (key, target)) in old_arcs.iter().zip(arcs.iter()) {
+            assert_eq!(key, old_key);
+            assert_eq!(
+                remap.get(&old_target.0).and_then(|entry| *entry),
+                Some(*target),
+                "the stored target went through the remap"
+            );
+        }
+        assert_eq!(arena.unique_len(), 4, "the live chain of 4 nodes");
+        // The live corpus still walks to its terminal.
+        let mut walked = new_root;
+        loop {
+            match arena.resolve(walked).expect("the walk resolves") {
+                Form::Terminal(true) => break,
+                Form::Node { arcs, .. } => {
+                    walked = arcs.iter().next().expect("one arc per node").1;
+                }
+                Form::Terminal(false) => panic!("the walk left the live corpus"),
+            }
+        }
+        // C1 across the rebuilt table: a re-interned map lands on the
+        // remapped chain, not on a duplicate.
+        let again = build_map(&mut arena, [4, 4]);
+        assert_eq!(again, new_root, "the rebuilt unique table hits");
+    }
+
+    #[test]
+    fn the_compaction_remaps_the_bases_of_the_live_sections() {
+        let mut arena = ranked_arena(true);
+        arena.intern(Anchor(0), Form::Terminal(true));
+        for first in 0..3u8 {
+            for second in 0..3u8 {
+                if (first, second) == (0, 0) {
+                    continue;
+                }
+                arena.create(&0, Anchor(1), node_form(&[(first, 1), (second, 1)]));
+            }
+        }
+        let (handle, _) = arena.create(&0, Anchor(1), node_form(&[(1, 1)]));
+        let live = handle.node;
+        let stats = arena.gc(&[live, arena.default_terminal()]);
+        assert!(stats.compaction, "the dead threshold fires the compaction");
+        let new_live = arena
+            .last_remap()
+            .get(&live.0)
+            .and_then(|entry| *entry)
+            .expect("the live node was kept");
+        assert!(
+            arena.bases.contains_key(&new_live),
+            "the base holder was remapped with its node"
+        );
+        for holder in arena.bases.keys() {
+            assert!(
+                arena.resolve(*holder).is_ok(),
+                "every base holder resolves after the remap"
+            );
+        }
+        let stored = arena.resolve(new_live).expect("the live node resolves");
+        let base = arena.bases.get(&new_live).copied().flatten().unwrap_or(0);
+        let (again, _) = arena.create(&base, Anchor(1), stored);
+        assert_eq!(again.node, new_live, "the chain is deterministic after the remap");
     }
 }

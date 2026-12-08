@@ -851,6 +851,16 @@ pub trait Pool: Send + Sync {
 
     /// Number of interned nodes.
     fn node_count(&self) -> usize;
+
+    /// Effective class width `b` of the `NodeId` layout (MEM-15,
+    /// ADR-0105, proposed): the tripartite split of the identifier -
+    /// tag bits, class bits, index bits - as the pool derives it from
+    /// its key algebra at construction. Default `0`: an implementer
+    /// that does not split the identifier keeps the plain layout, and
+    /// no existing implementer breaks.
+    fn class_bits(&self) -> u32 {
+        0
+    }
 }
 
 #[cfg(test)]
