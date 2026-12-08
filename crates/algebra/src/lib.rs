@@ -17,12 +17,15 @@
 //! section of the sequence numbers - algebra side only, the pool
 //! stays blind.
 //!
-//! The continuous delta arrives at M2-13 (issue #25, [`region`]):
-//! the region axes of the key contract - coverage, measure,
-//! intersection - and the one-dimensional region algebra. The keys
-//! read regions, the pool stays blind, the fold becomes an integral.
+//! The continuous delta arrives at M2-13 (issue #25, [`region`] and
+//! [`dbm`]): the region axes of the key contract - coverage,
+//! measure, intersection - and its two key algebras, the inclusive
+//! integer segments and the difference bound matrices with canonical
+//! closure. The keys read regions, the pool stays blind, the fold
+//! becomes an integral.
 
 pub mod class_bits;
+pub mod dbm;
 pub mod interface;
 pub mod reduction;
 pub mod region;

@@ -22,6 +22,11 @@
 //! Amended at M2-12 (issue #24): the relative forms of the anchors
 //! (re-exported as [`relative`]) - the pool stays blind, the reading
 //! stays on the algebra side.
+//!
+//! Amended at M2-13 (issue #25): the continuous delta (re-exported
+//! as [`region`] and [`dbm`]) - the region keys and the difference
+//! bound matrices declared on the controller side, the pool does not
+//! change.
 
 pub mod arena;
 pub mod biplan;
@@ -34,8 +39,10 @@ pub mod step;
 pub mod trace;
 mod unique;
 
+pub use lisage_algebra::dbm;
 pub use lisage_algebra::interface;
 pub use lisage_algebra::reduction;
+pub use lisage_algebra::region;
 pub use lisage_algebra::relative;
 pub use lisage_algebra::transduction;
 
