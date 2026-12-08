@@ -1,21 +1,37 @@
 //! Statement A8 (M2-4, issue #16): one designation of the default,
 //! D_delta = D_def - R-default is the value-side encoding of
 //! R-absorb, restoration by value and restoration by target read the
-//! same absorbed object. The value side is executable today, on the
-//! key algebra of the M2-2 contract: the designated default is a
-//! canonical key of the swept universe, and the normal form is
-//! idempotent (the canonical section is confluent, specification
-//! 2.4.5 clause iii - no hash-consing without it). The restoration
-//! property itself is committed red: the absorption lands with the
-//! chain (M2-5, issue #17), the ZDD instance that exercises the
-//! generalized form with the installations (M2-16, issue #28).
+//! same absorbed object. The value-side laws of the key algebra are
+//! executable today: the designated default is a canonical key of the
+//! swept universe, and the normal form is idempotent (the canonical
+//! section is confluent, specification 2.4.5 clause iii - no
+//! hash-consing without it). The restoration property itself is
+//! instantiated against the arena since M2-5 (issue #17): every
+//! one-, two- and three-arc form over the pinned universe is interned
+//! by value and by target and read back through the whole universe;
+//! the ZDD instance that exercises the generalized form with the
+//! installations stays at M2-16 (issue #28).
 
 mod common;
 
+use std::collections::BTreeMap;
+
+use common::KEYS;
 use common::LEVELS;
 use common::ModuloKeys;
 use common::SPELLINGS;
+use common::ShiftGroup;
+use common::ShiftReading;
+use lisage_core::arena::Arena;
+use lisage_core::interface::Anchor;
+use lisage_core::interface::ControllerId;
+use lisage_core::interface::CycleGroup;
+use lisage_core::interface::Form;
 use lisage_core::interface::KeyAlgebra;
+use lisage_core::interface::Level;
+use lisage_core::interface::NodeId;
+use lisage_core::interface::Pool;
+use lisage_core::observer::NoOpObserver;
 
 /// A8, value side: the designated default is in normal form - the
 /// restoration by value reads a canonical key (a default outside the
@@ -64,16 +80,114 @@ fn test_a8_normal_form_is_idempotent() {
     }
 }
 
-/// A8, red: restoration by value and restoration by target read the
-/// same absorbed object (R-default is the value-side encoding of
-/// R-absorb). The absorption lands with the chain (M2-5, issue #17).
+fn node_form(pairs: &[(u8, u32)]) -> Form<u8, bool> {
+    Form::Node {
+        level: Level(0),
+        arcs: pairs.iter().map(|(key, target)| (*key, NodeId(*target))).collect(),
+    }
+}
+
+/// The reading of a form over the whole universe: an explicit edge
+/// reads its target, a missing key reads the default terminal
+/// (D^def, the payload of `NodeId(0)` in these instances).
+fn direct_reading(form: &Form<u8, bool>) -> BTreeMap<u8, bool> {
+    let mut reading = BTreeMap::new();
+    for key in KEYS {
+        reading.insert(*key, false);
+    }
+    if let Form::Node { arcs, .. } = form {
+        for (key, target) in arcs {
+            reading.insert(*key, *target != NodeId(0));
+        }
+    }
+    reading
+}
+
+/// The reading of the form the arena stored for `form`, through the
+/// channel-history term the creation returned: the submitted keys
+/// restituted, every other key reading the default terminal. A form
+/// that collapsed onto a terminal reads that payload at every key.
+fn stored_reading(arena: &mut Arena<ShiftReading>, form: &Form<u8, bool>) -> BTreeMap<u8, bool> {
+    let (handle, argument) = arena.create(&0, Anchor(1), form.clone());
+    let stored = arena.resolve(handle.node).expect("the chain interns its result");
+    match &stored {
+        Form::Terminal(payload) => KEYS.iter().map(|key| (*key, *payload)).collect(),
+        Form::Node { arcs, .. } => {
+            let restituted = ShiftGroup.section_arcs(&argument, arcs);
+            KEYS
+                .iter()
+                .map(|key| match restituted.get(key) {
+                    None => (*key, false),
+                    Some(node) => (*key, *node != NodeId(0)),
+                })
+                .collect()
+        }
+    }
+}
+
+/// A8: restoration by value and restoration by target read the same
+/// absorbed object under the one designation D_delta = D_def
+/// (R-default is the value-side encoding of R-absorb). Instantiated
+/// against the arena over the pinned universe: every one-, two- and
+/// three-arc form with every target assignment, plus the two coverage
+/// forms, interned once by value (the designated key only) and once
+/// by target (every default edge), each read back through the whole
+/// universe - both readings must agree, and both must read the
+/// submitted form itself. A counterexample lands as a constant of
+/// the pinned form space, never as a sweep.
 #[test]
-#[ignore = "red (M2-4): the absorption lands with issue #17 (M2-5)"]
 fn test_a8_restorations_agree() {
-    panic!(
-        "red (M2-4): instantiate this property against the chain of issue #17 \
-         (M2-5): absorbing a sub-domain by value (R-default) and by target (R-absorb) \
-         must read the same object under the one designation D_delta = D_def; \
-         un-ignored today it fails, which is the committed red of the suite"
+    let mut by_value = Arena::new(
+        ControllerId(0),
+        ShiftReading::value_side(),
+        Box::new(NoOpObserver),
     );
+    let mut by_target = Arena::new(
+        ControllerId(0),
+        ShiftReading::conventional(),
+        Box::new(NoOpObserver),
+    );
+    let mut spellings: Vec<Vec<(u8, u32)>> = Vec::new();
+    for first in KEYS {
+        spellings.push(vec![(first, 0)]);
+        spellings.push(vec![(first, 1)]);
+        for second in KEYS {
+            if second <= first {
+                continue;
+            }
+            for left in [0u32, 1] {
+                for right in [0u32, 1] {
+                    spellings.push(vec![(first, left), (second, right)]);
+                }
+            }
+            for third in KEYS {
+                if third <= second {
+                    continue;
+                }
+                for a in [0u32, 1] {
+                    for b in [0u32, 1] {
+                        for c in [0u32, 1] {
+                            spellings.push(vec![(first, a), (second, b), (third, c)]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    spellings.push(KEYS.map(|key| (key, 1)).to_vec());
+    spellings.push(KEYS.map(|key| (key, 0)).to_vec());
+    for spelling in &spellings {
+        let form = node_form(spelling);
+        let expected = direct_reading(&form);
+        assert_eq!(
+            stored_reading(&mut by_value, &form),
+            expected,
+            "restoration by value must read the submitted form: {form:?}"
+        );
+        assert_eq!(
+            stored_reading(&mut by_target, &form),
+            expected,
+            "restoration by target must read the submitted form: {form:?}"
+        );
+    }
 }
