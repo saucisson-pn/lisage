@@ -1,7 +1,7 @@
 //! Narration port of the core (M2-2, issue #14): observers receive the
-//! pool-side events. The vocabulary of the full trace lands with the
-//! trace ADR (ADR-0104, planned, M2-9); this port stays minimal.
-//! `Send`/`Sync` frozen (ADR-0103, decision 5).
+//! pool-side events. The kernel-side trace vocabulary lives in
+//! [`crate::trace`] (ADR-0104, draft); this port keeps the pool
+//! side. `Send`/`Sync` frozen (ADR-0103, decision 5).
 
 use crate::interface::Handle;
 
@@ -47,6 +47,12 @@ pub enum CoreEvent {
 pub trait Observer: Send + Sync {
     /// Receive an event.
     fn on_event(&self, event: &CoreEvent);
+
+    /// Receive a kernel-side trace event (M2-9, issue #21): the
+    /// runner registers, the memory observability and the local
+    /// fires. The default discards them - the trace stays off
+    /// unless an observer opts in.
+    fn on_trace(&self, _event: &crate::trace::TraceEvent) {}
 }
 
 /// Observer that discards every event.

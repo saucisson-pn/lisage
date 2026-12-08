@@ -23,8 +23,11 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Debug;
 use std::hash::Hash;
+use std::sync::Arc;
 
 use crate::interface::{Form, Level, NodeId, Pool};
+use crate::observer::Observer;
+use crate::trace::{self, SpanKind, TraceEvent, TraceVal};
 use crate::transduction::ANCHOR;
 
 /// Storage policy of the level memory carried by a runner.
@@ -199,10 +202,59 @@ pub struct PhiOutContext<'a, T: StepTransduction> {
     pub h: &'a T::H,
     /// The transduced children, by arc key.
     pub arcs: BTreeMap<T::Key, (NodeId, T::S)>,
-    /// The runner memory, as read by the step.
-    pub memory: &'a MemoryLevel<T::M>,
+    /// The runner memory, read through the observed probe: every
+    /// read emits a `MemoryRead` event (ADR-0104, draft).
+    pub memory: MemoryProbe<'a, T::M>,
     /// The input node, for a raw re-read.
     pub input: NodeId,
+}
+
+/// The observed read port of the level memory (M2-9, issue #21,
+/// ADR-0104, draft): `phi_out` reads through the probe, so every
+/// consultation emits a `MemoryRead` event - the read half of the
+/// memory channel. A `None` observer keeps the probe transparent.
+pub struct MemoryProbe<'a, V: Clone + Eq + Hash + Debug> {
+    /// The memory the probe reads.
+    memory: &'a MemoryLevel<V>,
+    /// The observer the reads report to.
+    observer: Option<&'a dyn Observer>,
+}
+
+impl<'a, V: Clone + Eq + Hash + Debug> MemoryProbe<'a, V> {
+    /// Wraps the memory and the observer its reads report to.
+    pub fn new(memory: &'a MemoryLevel<V>, observer: Option<&'a dyn Observer>) -> Self {
+        MemoryProbe { memory, observer }
+    }
+
+    /// The observed read: emits the event, answers the value. The
+    /// stored value formats eagerly - the emission is gated, the
+    /// hot path stays free.
+    pub fn read(&self, node: NodeId, level: Level) -> Option<&V> {
+        let found = self.memory.read(node, level);
+        if let Some(observer) = self.observer {
+            let value = match found {
+                Some(value) => TraceVal::text(format!("{value:?}")),
+                None => TraceVal::Elided,
+            };
+            trace::emit_to(
+                observer,
+                TraceEvent::MemoryRead {
+                    node,
+                    level: level.0,
+                    hit: found.is_some(),
+                    value,
+                    span: None,
+                },
+            );
+        }
+        found
+    }
+
+    /// The same probe over the same memory, for a wrapper that
+    /// rebuilds the context of its inner step.
+    pub fn reborrow(&self) -> MemoryProbe<'_, V> {
+        MemoryProbe { memory: self.memory, observer: self.observer }
+    }
 }
 
 /// The step runner (M2-8, issue #20): one memoizing pass of a step
@@ -219,6 +271,7 @@ pub struct Transducer<T: StepTransduction> {
     memo: HashMap<(u64, NodeId, T::H, u64), (NodeId, T::S)>,
     memory: MemoryLevel<T::M>,
     policy: MemoryPolicy,
+    observer: Option<Arc<dyn Observer>>,
 }
 
 impl<T: StepTransduction> Transducer<T> {
@@ -234,6 +287,19 @@ impl<T: StepTransduction> Transducer<T> {
             memo: HashMap::new(),
             memory: MemoryLevel::new(),
             policy,
+            observer: None,
+        }
+    }
+
+    /// An observed runner under an explicit memory policy: the trace
+    /// events flow to the observer (M2-9, issue #21).
+    pub fn with_observer(step: T, policy: MemoryPolicy, observer: Arc<dyn Observer>) -> Self {
+        Transducer {
+            step,
+            memo: HashMap::new(),
+            memory: MemoryLevel::new(),
+            policy,
+            observer: Some(observer),
         }
     }
 
@@ -259,7 +325,7 @@ impl<T: StepTransduction> Transducer<T> {
         node: NodeId,
     ) -> (NodeId, T::S) {
         let h0 = self.step.h0();
-        self.visit(pool, node, h0)
+        self.run_observed(pool, node, h0)
     }
 
     /// Runs the step over one node from an explicit channel - the
@@ -270,10 +336,57 @@ impl<T: StepTransduction> Transducer<T> {
         node: NodeId,
         h: T::H,
     ) -> (NodeId, T::S) {
-        self.visit(pool, node, h)
+        self.run_observed(pool, node, h)
     }
 
-    /// The memoizing visit of one node.
+    /// Sends one trace event, when the runner is observed.
+    fn emit(&self, event: TraceEvent) {
+        if let Some(observer) = self.observer.as_deref() {
+            trace::emit_to(observer, event);
+        }
+    }
+
+    /// Sends the S channel event of one completed visit.
+    fn emit_synth(&self, node: NodeId, synthesized: &T::S) {
+        self.emit(TraceEvent::Synthesized {
+            node,
+            value: TraceVal::text(format!("{synthesized:?}")),
+            span: None,
+        });
+    }
+
+    /// The observed run of one node from one channel: the operation
+    /// span, the registers around the visit, the memory state before
+    /// the end.
+    fn run_observed<P: Pool<Key = T::Key, Payload = T::Payload>>(
+        &mut self,
+        pool: &mut P,
+        node: NodeId,
+        h: T::H,
+    ) -> (NodeId, T::S) {
+        let guard = trace::push_span();
+        self.emit(TraceEvent::SpanOpen {
+            span: guard.span(),
+            kind: SpanKind::Op,
+            lane: 0,
+        });
+        self.emit(TraceEvent::OpStart { fingerprint: self.step.fingerprint(), span: None });
+        let (result, synthesized) = self.visit(pool, node, h);
+        self.emit(TraceEvent::MemoryState {
+            version: self.memory.version(),
+            entries: self.memory.size(),
+            span: None,
+        });
+        self.emit(TraceEvent::OpEnd { span: None });
+        self.emit(TraceEvent::SpanClose { span: guard.span() });
+        drop(guard);
+        (result, synthesized)
+    }
+
+    /// The memoizing visit of one node. An observed runner narrates
+    /// the visit: the entry, the S channel at the completion, the
+    /// exit - a memo hit completes a visit too, so it re-emits the
+    /// three (M2-9, issue #21).
     fn visit<P: Pool<Key = T::Key, Payload = T::Payload>>(
         &mut self,
         pool: &mut P,
@@ -282,8 +395,15 @@ impl<T: StepTransduction> Transducer<T> {
     ) -> (NodeId, T::S) {
         let key = (self.step.fingerprint(), node, h.clone(), self.memory.version());
         if let Some(hit) = self.memo.get(&key) {
-            return hit.clone();
+            let (result, synthesized) = hit.clone();
+            self.emit(TraceEvent::VisitEntry { node, span: None });
+            self.emit_synth(node, &synthesized);
+            self.emit(TraceEvent::VisitExit { node, result, span: None });
+            return (result, synthesized);
         }
+        let guard = trace::push_span();
+        self.emit(TraceEvent::SpanOpen { span: guard.span(), kind: SpanKind::Visit, lane: 0 });
+        self.emit(TraceEvent::VisitEntry { node, span: None });
         let form = pool.resolve(node).expect("the pool resolves interned nodes");
         let (result, synthesized) = match form {
             Form::Terminal(payload) => self.step.psi(pool, &payload, &h),
@@ -308,7 +428,7 @@ impl<T: StepTransduction> Transducer<T> {
                     level,
                     h: &h,
                     arcs: children,
-                    memory: &self.memory,
+                    memory: MemoryProbe::new(&self.memory, self.observer.as_deref()),
                     input: node,
                 };
                 let (node_result, effect) = self.step.phi_out(pool, ctx);
@@ -320,6 +440,10 @@ impl<T: StepTransduction> Transducer<T> {
                 (node_result, synthesized)
             }
         };
+        self.emit_synth(node, &synthesized);
+        self.emit(TraceEvent::VisitExit { node, result, span: None });
+        self.emit(TraceEvent::SpanClose { span: guard.span() });
+        drop(guard);
         self.memo.insert(key, (result, synthesized.clone()));
         (result, synthesized)
     }
@@ -557,6 +681,10 @@ pub(crate) mod test_universe {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
+    use crate::observer::CoreEvent;
+
     use super::test_universe::{IncStep, TokenStep, inc_initial, inc_pool};
     use super::*;
 
@@ -595,5 +723,139 @@ mod tests {
         let initial = inc_initial(&mut pool);
         let mut runner = Transducer::new(TokenStep::new());
         let _ = runner.run_same_pool(&mut pool, initial);
+    }
+
+    struct TraceRecorder {
+        events: Mutex<Vec<TraceEvent>>,
+    }
+
+    impl Observer for TraceRecorder {
+        fn on_event(&self, _event: &CoreEvent) {}
+
+        fn on_trace(&self, event: &TraceEvent) {
+            self.events.lock().expect("recorder lock poisoned").push(event.clone());
+        }
+    }
+
+    fn kinds(events: &[TraceEvent]) -> Vec<&'static str> {
+        events
+            .iter()
+            .map(|event| match event {
+                TraceEvent::SpanOpen { .. } => "span_open",
+                TraceEvent::SpanClose { .. } => "span_close",
+                TraceEvent::OpStart { .. } => "op_start",
+                TraceEvent::OpEnd { .. } => "op_end",
+                TraceEvent::VisitEntry { .. } => "visit_entry",
+                TraceEvent::VisitExit { .. } => "visit_exit",
+                TraceEvent::Synthesized { .. } => "synthesized",
+                TraceEvent::MemoryRead { .. } => "memory_read",
+                TraceEvent::MemoryState { .. } => "memory_state",
+                TraceEvent::LocalFire { .. } => "local_fire",
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_observed_runner_emits_the_registers_and_the_s_channel() {
+        let recorder = Arc::new(TraceRecorder { events: Mutex::new(Vec::new()) });
+        let observer: Arc<dyn Observer> = Arc::clone(&recorder) as Arc<dyn Observer>;
+        let mut pool = inc_pool();
+        let initial = inc_initial(&mut pool);
+        let mut runner =
+            Transducer::with_observer(IncStep::new(), MemoryPolicy::PerLevel, observer);
+        runner.run_same_pool(&mut pool, initial);
+        let first = {
+            let events = recorder.events.lock().expect("recorder lock poisoned");
+            kinds(&events)
+        };
+        assert_eq!(
+            first,
+            vec![
+                "span_open",
+                "op_start",
+                "span_open",
+                "visit_entry",
+                "span_open",
+                "visit_entry",
+                "span_open",
+                "visit_entry",
+                "synthesized",
+                "visit_exit",
+                "span_close",
+                "synthesized",
+                "visit_exit",
+                "span_close",
+                "synthesized",
+                "visit_exit",
+                "span_close",
+                "memory_state",
+                "op_end",
+                "span_close",
+            ],
+            "the first pass narrates the visits in order"
+        );
+        runner.run_same_pool(&mut pool, initial);
+        let events = recorder.events.lock().expect("recorder lock poisoned");
+        assert_eq!(
+            kinds(&events[20..]),
+            vec![
+                "span_open",
+                "op_start",
+                "visit_entry",
+                "synthesized",
+                "visit_exit",
+                "memory_state",
+                "op_end",
+                "span_close",
+            ],
+            "the second pass re-emits the memo hits"
+        );
+        let synthesized = events
+            .iter()
+            .filter(|event| matches!(event, TraceEvent::Synthesized { .. }))
+            .count();
+        let visit_exits = events
+            .iter()
+            .filter(|event| matches!(event, TraceEvent::VisitExit { .. }))
+            .count();
+        assert_eq!(synthesized, visit_exits, "the S channel matches the completed visits");
+        let states: Vec<(u64, usize)> = events
+            .iter()
+            .filter_map(|event| match event {
+                TraceEvent::MemoryState { version, entries, .. } => Some((*version, *entries)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(states, vec![(0, 0), (0, 0)], "the nil memory keeps its witness");
+    }
+
+    #[test]
+    fn the_probe_observes_the_reads_of_the_level_memory() {
+        let recorder = Arc::new(TraceRecorder { events: Mutex::new(Vec::new()) });
+        let observer: Arc<dyn Observer> = Arc::clone(&recorder) as Arc<dyn Observer>;
+        let mut memory = MemoryLevel::new();
+        memory.write(NodeId(7), Level(1), true);
+        let probe = MemoryProbe::new(&memory, Some(&*observer));
+        assert_eq!(probe.read(NodeId(7), Level(1)), Some(&true), "the hit reads through");
+        assert_eq!(probe.read(NodeId(8), Level(1)), None, "the miss reads through");
+        let events = recorder.events.lock().expect("recorder lock poisoned");
+        assert_eq!(events.len(), 2, "one event per consultation");
+        assert!(
+            matches!(
+                &events[0],
+                TraceEvent::MemoryRead { node, level, hit: true, value, .. }
+                    if *node == NodeId(7)
+                        && *level == 1
+                        && *value == TraceVal::text("true".to_string())
+            ),
+            "the hit names its key and its value"
+        );
+        assert!(
+            matches!(
+                &events[1],
+                TraceEvent::MemoryRead { hit: false, value, .. } if *value == TraceVal::Elided
+            ),
+            "the miss elides the value"
+        );
     }
 }
