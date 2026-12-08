@@ -1,0 +1,129 @@
+//! Narration port of the core (M2-2, issue #14): observers receive the
+//! pool-side events. The vocabulary of the full trace lands with the
+//! trace ADR (ADR-0104, planned, M2-9); this port stays minimal.
+//! `Send`/`Sync` frozen (ADR-0103, decision 5).
+
+use crate::interface::Handle;
+
+/// Rules of the minimal core observable from the pool (nomenclature of
+/// the reduction rules, section 5): the share side lives in the pool;
+/// the transparent and absorb sides live in the controllers.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ReductionRule {
+    /// R-share: a read hit an already interned form.
+    Share,
+    /// R-transparent: a value read through the default.
+    Transparent,
+    /// R-absorb: a value absorbed by the default.
+    Absorb,
+}
+
+/// Event sent to the observers: handles only, never forms - the pool
+/// stays blind and the trace stays cheap.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum CoreEvent {
+    /// A form was interned.
+    Intern {
+        /// Handle of the interned form.
+        handle: Handle,
+    },
+    /// A read hit the canonical node (R-share).
+    Share {
+        /// Handle of the shared node.
+        handle: Handle,
+    },
+    /// A reduction fired on a handle.
+    Reduce {
+        /// Rule that fired.
+        rule: ReductionRule,
+        /// Handle the rule fired on.
+        handle: Handle,
+    },
+}
+
+/// Narration port (ADR-0103, decision 9): observers see the pool-side
+/// events; the pool never relies on them. Implementations must not
+/// reenter the pool.
+pub trait Observer: Send + Sync {
+    /// Receive an event.
+    fn on_event(&self, event: &CoreEvent);
+}
+
+/// Observer that discards every event.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct NoOpObserver;
+
+impl Observer for NoOpObserver {
+    fn on_event(&self, _event: &CoreEvent) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::interface::{Anchor, ControllerId, NodeId};
+    use std::sync::Mutex;
+
+    fn assert_send_sync<Bound: ?Sized + Send + Sync>() {}
+
+    fn handle(node: u32) -> Handle {
+        Handle { controller: ControllerId(0), anchor: Anchor(0), node: NodeId(node) }
+    }
+
+    fn intern(node: u32) -> CoreEvent {
+        CoreEvent::Intern { handle: handle(node) }
+    }
+
+    fn share(node: u32) -> CoreEvent {
+        CoreEvent::Share { handle: handle(node) }
+    }
+
+    fn reduce(rule: ReductionRule, node: u32) -> CoreEvent {
+        CoreEvent::Reduce { rule, handle: handle(node) }
+    }
+
+    struct RecordingObserver {
+        seen: Mutex<Vec<&'static str>>,
+    }
+
+    impl Observer for RecordingObserver {
+        fn on_event(&self, event: &CoreEvent) {
+            let name = match event {
+                CoreEvent::Intern { .. } => "intern",
+                CoreEvent::Share { .. } => "share",
+                CoreEvent::Reduce { rule: ReductionRule::Share, .. } => "reduce-share",
+                CoreEvent::Reduce { rule: ReductionRule::Transparent, .. } => "reduce-transparent",
+                CoreEvent::Reduce { rule: ReductionRule::Absorb, .. } => "reduce-absorb",
+            };
+            self.seen.lock().expect("observer lock poisoned").push(name);
+        }
+    }
+
+    #[test]
+    fn observers_receive_the_pool_events() {
+        let observer = RecordingObserver { seen: Mutex::new(Vec::new()) };
+        observer.on_event(&intern(1));
+        observer.on_event(&share(1));
+        observer.on_event(&reduce(ReductionRule::Absorb, 2));
+        let seen = observer.seen.lock().expect("observer lock poisoned");
+        assert_eq!(seen.len(), 3);
+        assert_eq!(seen[0], "intern");
+        assert_eq!(seen[1], "share");
+        assert_eq!(seen[2], "reduce-absorb");
+    }
+
+    #[test]
+    fn no_op_observer_discards_events() {
+        let observer = NoOpObserver;
+        observer.on_event(&intern(1));
+        observer.on_event(&share(1));
+        observer.on_event(&reduce(ReductionRule::Transparent, 2));
+    }
+
+    #[test]
+    fn observers_are_send_and_sync() {
+        assert_send_sync::<NoOpObserver>();
+        assert_send_sync::<RecordingObserver>();
+        assert_send_sync::<dyn Observer>();
+    }
+}
