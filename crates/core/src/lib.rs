@@ -18,6 +18,10 @@
 //! - the split `NodeId` routed to the per-class arenas ([`classes`]),
 //! the unique table without form clone ([`unique`]), the planes, the
 //! GC and the profiled compaction ([`biplan`]).
+//!
+//! Amended at M2-12 (issue #24): the relative forms of the anchors
+//! (re-exported as [`relative`]) - the pool stays blind, the reading
+//! stays on the algebra side.
 
 pub mod arena;
 pub mod biplan;
@@ -32,6 +36,7 @@ mod unique;
 
 pub use lisage_algebra::interface;
 pub use lisage_algebra::reduction;
+pub use lisage_algebra::relative;
 pub use lisage_algebra::transduction;
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
