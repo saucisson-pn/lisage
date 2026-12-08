@@ -14,10 +14,14 @@ pair. The witnesses receive the exact charge serialized by the
 repository's own dumper (confrontation dump-charge, crates/bench),
 and nodes / satisfactions must be identical across tools for the
 same charge - any divergence invalidates the campaign (exit 1).
-The lisage measurement lane lands with M2-16 (issue #28): lisage
-is accepted in --tools and fails staged until then.
+The lisage measurement lane (M2-16, issue #28): lisage in --tools
+runs the repository's own classic BDD instance (confrontation
+measure-charge, crates/bench) as a fresh host process per
+measurement - no container; the process reports its own peak and
+the campaign enforces the same 1 GB rule on that report.
 
-Local only, never run in CI (ADR-0107); Docker required.
+Local only, never run in CI (ADR-0107); Docker required for the
+witnesses (the lisage lane runs on the host).
 """
 
 import json
@@ -47,6 +51,7 @@ DEFAULT_REGISTER = Path("bench-results") / "machines.md"
 DEFAULT_TOOLS = ("oxidd", "cudd", "libddd", "sylvan")
 ACCEPTED_TOOLS = (*DEFAULT_TOOLS, "lisage")
 MEMORY_LIMIT = "1g"
+MEMORY_LIMIT_KIB = 1 << 20
 
 # Containerized witnesses (ADR-0107, local only): image and stdin command
 # of each external tool. oxidd_env carries per-charge environment
@@ -108,9 +113,24 @@ def charge_parameters(*, charge: Charge) -> tuple[str, ...]:
 
 
 CHARGES: tuple[Charge, ...] = (
-    Charge("cnf-uf20-01", "cnf", Path("crates/bench/models/uf20-01.cnf")),
-    Charge("pnml-swimmingpool-1", "pnml", Path("crates/bench/models/SwimmingPool-1.pnml")),
-    Charge("pnml-erk-000001", "pnml", Path("crates/bench/models/erk-000001.pnml")),
+    Charge(
+        "cnf-uf20-01",
+        "cnf",
+        Path("crates/bench/models/uf20-01.cnf"),
+        tools=(*DEFAULT_TOOLS, "lisage"),
+    ),
+    Charge(
+        "pnml-swimmingpool-1",
+        "pnml",
+        Path("crates/bench/models/SwimmingPool-1.pnml"),
+        tools=(*DEFAULT_TOOLS, "lisage"),
+    ),
+    Charge(
+        "pnml-erk-000001",
+        "pnml",
+        Path("crates/bench/models/erk-000001.pnml"),
+        tools=(*DEFAULT_TOOLS, "lisage"),
+    ),
 )
 
 # Crossover charges (M2-15, issue #27): alea-lcg at several n to track
@@ -120,19 +140,40 @@ CHARGES: tuple[Charge, ...] = (
 # its capacities are raised via the environment (documented in the
 # campaign report; the default image stays the reference).
 CROSSOVER_CHARGES: tuple[Charge, ...] = (
-    Charge("alea-lcg-20", "alea-lcg", parameters=("20",)),
-    Charge("alea-lcg-22", "alea-lcg", parameters=("22",)),
+    Charge(
+        "alea-lcg-20",
+        "alea-lcg",
+        parameters=("20",),
+        tools=(*DEFAULT_TOOLS, "lisage"),
+    ),
+    Charge(
+        "alea-lcg-22",
+        "alea-lcg",
+        parameters=("22",),
+        tools=(*DEFAULT_TOOLS, "lisage"),
+    ),
     Charge(
         "alea-lcg-24",
         "alea-lcg",
         parameters=("24",),
+        tools=(*DEFAULT_TOOLS, "lisage"),
         oxidd_env=(
             ("OXIDD_INNER_CAPACITY", str(1 << 23)),
             ("OXIDD_APPLY_CACHE_CAPACITY", str(1 << 23)),
         ),
     ),
-    Charge("cnf-uf20-01", "cnf", Path("crates/bench/models/uf20-01.cnf")),
-    Charge("pnml-swimmingpool-1", "pnml", Path("crates/bench/models/SwimmingPool-1.pnml")),
+    Charge(
+        "cnf-uf20-01",
+        "cnf",
+        Path("crates/bench/models/uf20-01.cnf"),
+        tools=(*DEFAULT_TOOLS, "lisage"),
+    ),
+    Charge(
+        "pnml-swimmingpool-1",
+        "pnml",
+        Path("crates/bench/models/SwimmingPool-1.pnml"),
+        tools=(*DEFAULT_TOOLS, "lisage"),
+    ),
 )
 
 
@@ -247,6 +288,35 @@ def run_witness_measurement(
     return parse_measure_line(line=completed.stdout.strip())
 
 
+def run_lisage_measurement(*, binary: Path, charge: Charge) -> dict[str, object]:
+    """One lisage measurement: a fresh host process per measurement.
+
+    The lane runs the repository's own binary (measure-charge): the
+    charge generator is the same code the dump-charge lane
+    serializes, so the diagram is built from the same table the
+    witnesses receive. The process reports its own peak RSS; the
+    campaign enforces the 1 GB rule on that report - the host process
+    carries no container cap, the asymmetry is the disclosed price of
+    the in-tree lane (the witnesses stay container-capped).
+    """
+    completed = subprocess.run(
+        [str(binary), "measure-charge", charge.kind, *charge_parameters(charge=charge)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != EXIT_CODE_SUCCESS:
+        raise RuntimeError(f"lisage measurement failed: {completed.stderr.strip()}")
+    measure = parse_measure_line(line=completed.stdout.strip())
+    peak = int(cast("int", measure["rss_max_kib"]))
+    if peak > MEMORY_LIMIT_KIB:
+        raise RuntimeError(
+            f"lisage peak {peak} KiB exceeds the 1 GB cap "
+            f"({MEMORY_LIMIT_KIB} KiB): failed measurement, never a silent one"
+        )
+    return measure
+
+
 def write_run_readme(
     *,
     run_directory: Path,
@@ -305,10 +375,8 @@ def run_campaign(
             measures: list[dict[str, object]] = []
             for _ in range(repetitions):
                 if tool == "lisage":
-                    raise RuntimeError(
-                        "the lisage measurement lane lands with M2-16 (issue #28)"
-                    )
-                if tool in WITNESS_IMAGES:
+                    measure = run_lisage_measurement(binary=binary, charge=charge)
+                elif tool in WITNESS_IMAGES:
                     if charge_stdin is None:
                         charge_stdin = dump_charge(binary=binary, charge=charge)
                     measure = run_witness_measurement(
@@ -378,7 +446,7 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         "--tools",
         type=str,
         default=",".join(DEFAULT_TOOLS),
-        help="Comma-separated tools: oxidd,cudd,libddd,sylvan,lisage (staged).",
+        help="Comma-separated tools: oxidd,cudd,libddd,sylvan,lisage (the host lane of M2-16).",
     )
     subparser.add_argument(
         "--charges",

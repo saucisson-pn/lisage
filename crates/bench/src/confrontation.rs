@@ -2,12 +2,13 @@
 //! ADR-0107): the deterministic truth tables the containerized
 //! witnesses (CUDD, Sylvan, OxiDD, libDDD) build their diagrams from,
 //! and the standard stdin serialization every witness consumes - same
-//! input, same diagram, same cross-check count. The lisage
-//! measurement lane lands with M2-16 (issue #28): this module
-//! prepares the charges only, carries no measurement, and the pinned
-//! cross-check constants are enforced in CI against the internal
-//! mini-BDD witness ([`crate::witness_bdd`]), which shares no code
-//! with the kernel.
+//! input, same diagram, same cross-check count. The measurement
+//! lane of M2-16 (issue #28) reads these same generators: the
+//! confrontation binary compiles the pool's classic BDD instance
+//! from the table they build, so the lisage lane measures the same
+//! input the witnesses receive. The pinned cross-check constants
+//! are enforced in CI against the internal mini-BDD witness
+//! ([`crate::witness_bdd`]), which shares no code with the kernel.
 
 use crate::pnml::{NetworkPetri, NodeId, PnmlDocument, PnmlError};
 
