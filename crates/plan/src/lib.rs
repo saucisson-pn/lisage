@@ -3,11 +3,14 @@
 //! reference schemas of lisage-lang: alignment is typing, the
 //! conversions between orders are predicted before they are paid,
 //! the level tracks carry their tree shapes (the order view of the
-//! reader, M2-9). The planner consumes this contract downstream; the
-//! physical conversion at the pool is the M2-11 work (issue #23).
-//! This crate predicts, it never touches a diagram.
+//! reader, M2-9), and the controller kingdoms name the typed
+//! contracts whose conversions the plan predicts. The planner
+//! consumes this contract downstream; the physical conversion at
+//! the pool is the M2-11 work (issue #23). This crate predicts, it
+//! never touches a diagram.
 
 pub mod error;
+pub mod kingdom;
 pub mod order;
 pub mod vtree;
 
