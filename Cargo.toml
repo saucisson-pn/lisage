@@ -7,7 +7,7 @@
 #
 #   lisage-web     -> lisage-reader, lisage-core   (never lisage-backend)
 #   lisage-reader  -> lisage-core
-#   lisage-bench   -> lisage-core
+#   lisage-bench   -> lisage-core, lisage-lang
 #   lisage-backend -> lisage-core
 #   lisage-core    -> lisage-plan, lisage-algebra, lisage-lang
 #   lisage-plan    -> lisage-lang
@@ -29,7 +29,6 @@ license = "MIT"
 repository = "https://github.com/saucisson-pn/lisage"
 
 [workspace.dependencies]
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
@@ -37,8 +36,3 @@ tower = { version = "0.5", features = ["util"] }
 rust-embed = "8"
 tokio-postgres = "0.7"
 tracing = "0.1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "native-tls"] }
-jsonwebtoken = { version = "10", features = ["aws_lc_rs"] }
-base64 = "0.23"
-rand = "0.10"
-sha2 = "0.11"
