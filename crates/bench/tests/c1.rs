@@ -183,6 +183,7 @@ fn test_c1_the_saturation_kernels_intern_one_fixpoint() {
     let static_policy =
         PolicySaturation::Static((0..size).map(|index| Level(2 * index as u32 + 1)).collect());
     let mut params = SaturationParameters {
+        observer: None,
         step: &step,
         policy: &static_policy,
         pool: &mut pool,
@@ -194,6 +195,7 @@ fn test_c1_the_saturation_kernels_intern_one_fixpoint() {
     let node_static = saturate(&mut params).expect("the static schedule saturates").node;
     let auto_policy = PolicySaturation::AutoDetected;
     let mut params = SaturationParameters {
+        observer: None,
         step: &step,
         policy: &auto_policy,
         pool: &mut pool,
@@ -204,6 +206,7 @@ fn test_c1_the_saturation_kernels_intern_one_fixpoint() {
     };
     let node_auto = saturate(&mut params).expect("the detected schedule saturates").node;
     let mut params = SaturationParameters {
+        observer: None,
         step: &step,
         policy: &auto_policy,
         pool: &mut pool,

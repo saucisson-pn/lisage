@@ -15,6 +15,7 @@
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Mutex};
 
 use common::DiningStep;
 use common::RING_PRESENT;
@@ -36,12 +37,14 @@ use lisage_core::interface::Level;
 use lisage_core::interface::NodeId;
 use lisage_core::interface::Pool;
 use lisage_core::observer::NoOpObserver;
+use lisage_core::observer::Observer;
 use lisage_core::saturate::PolicySaturation;
 use lisage_core::saturate::RestrictedToLevels;
 use lisage_core::saturate::ResultSaturation;
 use lisage_core::saturate::SaturationParameters;
 use lisage_core::saturate::saturate;
 use lisage_core::step::{EffectMemory, MemoryPolicy, PhiOutContext, StepTransduction, Transducer};
+use lisage_core::trace::TraceEvent;
 use lisage_core::transduction::{ANCHOR, MapAxis, MapKeyAxis, count, merge};
 
 /// The dining pool: the corpus arena over the ring reading.
@@ -65,6 +68,7 @@ fn saturate_dining(
 ) -> ResultSaturation {
     let controller = RingReading { keys: RingKeys };
     let mut params = SaturationParameters {
+        observer: None,
         step,
         policy,
         pool,
@@ -430,6 +434,7 @@ fn test_t3_the_transfer_saturates_the_explicit_oracle() {
     let controller = TransferReading { keys: TransferKeys };
     let static_policy = PolicySaturation::Static(vec![Level(1), Level(3)]);
     let mut params = SaturationParameters {
+        observer: None,
         step: &step,
         policy: &static_policy,
         pool: &mut pool,
@@ -453,6 +458,7 @@ fn test_t3_the_transfer_saturates_the_explicit_oracle() {
     assert_ne!(non_member, Some(true), "the word (0, 1) never enters the closure");
     let auto_policy = PolicySaturation::AutoDetected;
     let mut params = SaturationParameters {
+        observer: None,
         step: &step,
         policy: &auto_policy,
         pool: &mut pool,
@@ -464,6 +470,7 @@ fn test_t3_the_transfer_saturates_the_explicit_oracle() {
     let node_auto = saturate(&mut params).expect("the detected schedule saturates").node;
     assert_eq!(node_auto, result.node, "the detected schedule matches the static one");
     let mut params = SaturationParameters {
+        observer: None,
         step: &step,
         policy: &auto_policy,
         pool: &mut pool,
@@ -568,6 +575,7 @@ fn test_t3_the_degenerate_initials_stay_terminally_read() {
     let controller = RingReading { keys: RingKeys };
     let policy = dining_static_policy(size);
     let mut params = SaturationParameters {
+        observer: None,
         step: &step,
         policy: &policy,
         pool: &mut pool,
@@ -605,4 +613,115 @@ fn test_t3_the_restriction_wrapper_reads_the_schedule() {
         !runner.step().modified_levels().is_empty(),
         "the initial corpus is fertile under some level"
     );
+}
+
+struct TraceRecorder {
+    events: Mutex<Vec<TraceEvent>>,
+}
+
+impl Observer for TraceRecorder {
+    fn on_event(&self, _event: &lisage_core::observer::CoreEvent) {}
+
+    fn on_trace(&self, event: &TraceEvent) {
+        self.events.lock().expect("recorder lock poisoned").push(event.clone());
+    }
+}
+
+#[test]
+fn test_t3_the_observed_saturation_keeps_the_s_channel() {
+    let axis = transfer_axis();
+    let mut pool = transfer_pool();
+    let left = map_diagram(&mut pool, &axis, &[2, 0]);
+    let right = map_diagram(&mut pool, &axis, &[2, 1]);
+    let initial =
+        merge(&mut pool, &TransferReading { keys: TransferKeys }, &axis, left, right);
+    let step = TransferStep::new();
+    let controller = TransferReading { keys: TransferKeys };
+    let static_policy = PolicySaturation::Static(vec![Level(1), Level(3)]);
+    let mut plain = SaturationParameters {
+        observer: None,
+        step: &step,
+        policy: &static_policy,
+        pool: &mut pool,
+        controller: &controller,
+        axis: &axis,
+        initial,
+        number_levels: 4,
+    };
+    let node_plain = saturate(&mut plain).expect("the unobserved transfer saturates").node;
+    let recorder = Arc::new(TraceRecorder { events: Mutex::new(Vec::new()) });
+    let observer: Arc<dyn Observer> = Arc::clone(&recorder) as Arc<dyn Observer>;
+    let mut params = SaturationParameters {
+        observer: Some(observer),
+        step: &step,
+        policy: &static_policy,
+        pool: &mut pool,
+        controller: &controller,
+        axis: &axis,
+        initial,
+        number_levels: 4,
+    };
+    let result = saturate(&mut params).expect("the observed transfer saturates");
+    assert_eq!(result.node, node_plain, "the observer never changes the fixpoint");
+    let events = recorder.events.lock().expect("recorder lock poisoned");
+    let synthesized = events
+        .iter()
+        .filter(|event| matches!(event, TraceEvent::Synthesized { .. }))
+        .count();
+    let visit_exits = events
+        .iter()
+        .filter(|event| matches!(event, TraceEvent::VisitExit { .. }))
+        .count();
+    assert_eq!(synthesized, visit_exits, "the S channel matches the completed visits");
+    assert!(synthesized > 0, "the observed run synthesized on the way");
+    let memory_reads = events
+        .iter()
+        .filter(|event| matches!(event, TraceEvent::MemoryRead { .. }))
+        .count();
+    assert!(memory_reads > 0, "the level-memory reads flow through the probe");
+    let memory_states = events
+        .iter()
+        .filter(|event| matches!(event, TraceEvent::MemoryState { .. }))
+        .count();
+    assert_eq!(memory_states, result.iterations as usize, "one memory state per round");
+    drop(events);
+    let recorder = Arc::new(TraceRecorder { events: Mutex::new(Vec::new()) });
+    let observer: Arc<dyn Observer> = Arc::clone(&recorder) as Arc<dyn Observer>;
+    let mut params = SaturationParameters {
+        observer: Some(observer),
+        step: &step,
+        policy: &static_policy,
+        pool: &mut pool,
+        controller: &controller,
+        axis: &axis,
+        initial,
+        number_levels: 4,
+    };
+    let result =
+        saturate_in_place(&mut params).expect("the observed in-place kernel saturates");
+    assert_eq!(result.node, node_plain, "the in-place trace never changes the fixpoint");
+    let events = recorder.events.lock().expect("recorder lock poisoned");
+    let fires = events
+        .iter()
+        .filter(|event| matches!(event, TraceEvent::LocalFire { .. }))
+        .count();
+    assert_eq!(fires, result.iterations as usize, "one local fire per iteration");
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(
+                event,
+                TraceEvent::LocalFire { merged, before, .. } if merged == before
+            )),
+        "the closing fire is sterile"
+    );
+    let synthesized = events
+        .iter()
+        .filter(|event| matches!(event, TraceEvent::Synthesized { .. }))
+        .count();
+    let visit_exits = events
+        .iter()
+        .filter(|event| matches!(event, TraceEvent::VisitExit { .. }))
+        .count();
+    assert_eq!(synthesized, visit_exits, "the in-place trace keeps the S channel");
 }
