@@ -200,9 +200,13 @@ where
     // Coverage guard: the missing edges read D^def, so the unanimous
     // collapse holds when the target is D^def (everything, missing
     // included, leads there) or when the explicit edges cover the
-    // universe (nothing is missing).
-    let covered =
-        target == default_terminal || arcs.len() as u64 >= keys.cardinality(level);
+    // universe (nothing is missing). The guard is the contract's own
+    // (M2-13, issue #25): the point universes count their arcs, the
+    // region algebras weigh the union of their keys.
+    let covered = target == default_terminal || {
+        let explicit: Vec<Key> = arcs.iter().map(|(key, _)| key.clone()).collect();
+        keys.covers(level, &explicit)
+    };
     if covered {
         Reduced::Collapse(target)
     } else {
@@ -448,5 +452,88 @@ mod tests {
             transparent(&mixed, Level(0), &keys, NodeId(0), true),
             Reduced::Form(runs(&[(0, 4), (2, 5)]))
         );
+    }
+
+    /// Region key algebra of the coverage tests (M2-13, issue #25):
+    /// the inclusive segments of the domain [0, 4), the empty region
+    /// the designated default, the coverage the union sweep.
+    #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+    enum Segment {
+        Empty,
+        Range(u8, u8),
+    }
+
+    struct SegmentKeys;
+
+    impl KeyAlgebra for SegmentKeys {
+        type Key = Segment;
+
+        fn normal_form(&self, key: &Segment) -> Segment {
+            key.clone()
+        }
+
+        fn cardinality(&self, _level: Level) -> u64 {
+            4
+        }
+
+        fn default(&self, _level: Level) -> Segment {
+            Segment::Empty
+        }
+
+        fn covers(&self, _level: Level, keys: &[Segment]) -> bool {
+            let mut spans: Vec<(u8, u8)> = keys
+                .iter()
+                .filter_map(|key| match key {
+                    Segment::Range(start, end) => Some((*start, *end)),
+                    Segment::Empty => None,
+                })
+                .collect();
+            spans.sort_unstable();
+            let mut reached = 0u8;
+            for (start, end) in spans {
+                if start > reached {
+                    return false;
+                }
+                reached = reached.max(end + 1);
+            }
+            reached >= 4
+        }
+    }
+
+    #[test]
+    fn transparent_collapses_the_covering_regions() {
+        let keys = SegmentKeys;
+        // Two unanimous segments covering the domain collapse: the count
+        // guard alone (2 < 4) would keep the form, the region sweep
+        // closes it (M2-13, issue #25).
+        let covered: BTreeMap<Segment, NodeId> = [
+            (Segment::Range(0, 1), NodeId(7)),
+            (Segment::Range(2, 3), NodeId(7)),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            transparent(&covered, Level(0), &keys, NodeId(1), true),
+            Reduced::Collapse(NodeId(7))
+        );
+    }
+
+    #[test]
+    fn transparent_keeps_the_unanimous_regions_with_a_hole() {
+        let keys = SegmentKeys;
+        // The hole keeps the form: the missing edge reads D^def, the
+        // union sweep stops at 3.
+        let hole: BTreeMap<Segment, NodeId> = [
+            (Segment::Range(0, 1), NodeId(7)),
+            (Segment::Range(3, 3), NodeId(7)),
+        ]
+        .into_iter()
+        .collect();
+        let kept = transparent(&hole, Level(0), &keys, NodeId(1), true);
+        let same = ArcRun::from_pairs(vec![
+            (Segment::Range(0, 1), NodeId(7)),
+            (Segment::Range(3, 3), NodeId(7)),
+        ]);
+        assert_eq!(kept, Reduced::Form(same));
     }
 }

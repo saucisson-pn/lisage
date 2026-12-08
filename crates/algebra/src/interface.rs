@@ -594,6 +594,45 @@ pub trait KeyAlgebra: Send + Sync {
     /// encoding of R-absorb.
     fn default(&self, level: Level) -> Self::Key;
 
+    /// Coverage of the level's universe by the explicit keys (the
+    /// R-transparent guard, the region amendment of M2-13, issue
+    /// #25, specification 10, question 9): `true` when nothing is
+    /// missing - every point of the level's domain reads an explicit
+    /// edge. The default counts the arcs against the cardinality
+    /// (every key of a point universe present); a region algebra
+    /// overrides with the union of its keys covering the domain, one
+    /// interval able to span the whole level alone. The prohibition
+    /// of question 9 bears on one key per point of the continuous
+    /// domain, not on the isolated point: a region key describes a
+    /// set of points, and the guard follows.
+    fn covers(&self, level: Level, keys: &[Self::Key]) -> bool {
+        keys.len() as u64 >= self.cardinality(level)
+    }
+
+    /// Measure of a key under the counting semiring (the fold as an
+    /// integral, question 9): the weight one arc's region contributes
+    /// to the fold. The default weighs one point per key - the atom
+    /// semiring every existing fold reads; a region algebra overrides
+    /// with the measure of its key's region (the length of the
+    /// segment, the integer points of the closed matrix). The
+    /// continuous fold stays the discrete counting measure at this
+    /// grain: the polyhedral regions with polynomial densities are
+    /// the ADD/MTBDD candidate (M5-4).
+    fn measure(&self, _level: Level, _key: &Self::Key) -> u64 {
+        1
+    }
+
+    /// Intersection of two keys (question 9, the region amendment):
+    /// the guard of the region well-typedness - the arcs of a node
+    /// partition the domain, two keys sharing a point read twice.
+    /// The default intersects the point keys iff they are equal; a
+    /// region algebra overrides with its regions overlapping (the
+    /// convex keys closed under the intersection - the unions lose
+    /// the normal form, which is why they stay out).
+    fn intersects(&self, left: &Self::Key, right: &Self::Key) -> bool {
+        left == right
+    }
+
     /// Ordinal rank of a key in the level's enumeration (MEM-4,
     /// ADR-0105): `Some(rank)` when the level's domain is bounded and
     /// the key belongs to it, `None` otherwise. The default `None`
@@ -1440,5 +1479,20 @@ mod tests {
         let keys = RankedKeys { cardinality: 4, ranked: true };
         assert_eq!(keys.enumeration(Level(0)).to_vec(), vec![0u32, 1, 2, 3]);
         assert_eq!(PartialKeys.enumeration(Level(0)).to_vec(), vec![0u32, 1]);
+    }
+
+    /// The region axes of the key contract default to the point
+    /// reading (M2-13, issue #25): the coverage counts the arcs
+    /// against the cardinality, the measure weighs one point per
+    /// key, the intersection is the equality of point keys.
+    #[test]
+    fn test_region_axes_default_to_the_point_reading() {
+        let keys = TestKeys;
+        assert!(keys.covers(Level(0), &[0u8, 1u8]));
+        assert!(!keys.covers(Level(0), &[0u8]));
+        assert_eq!(keys.measure(Level(0), &0u8), 1);
+        assert_eq!(keys.measure(Level(0), &1u8), 1);
+        assert!(keys.intersects(&0u8, &0u8));
+        assert!(!keys.intersects(&0u8, &1u8));
     }
 }
