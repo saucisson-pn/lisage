@@ -211,7 +211,9 @@ impl TransferStep {
         node: NodeId,
     ) -> BTreeMap<u8, NodeId> {
         match pool.resolve(node).expect("the pool resolves interned nodes") {
-            Form::Node { arcs, .. } => arcs,
+            Form::Node { arcs, .. } => {
+                arcs.iter().map(|(key, target)| (*key, *target)).collect()
+            }
             Form::Terminal(_) => BTreeMap::new(),
         }
     }
@@ -247,7 +249,7 @@ impl TransferStep {
                         outputs.insert(value + 1, child);
                     }
                 }
-                pool.intern(ANCHOR, Form::Node { level, arcs: outputs })
+                pool.intern(ANCHOR, Form::Node { level, arcs: outputs.into() })
             }
             Form::Node { level, arcs } => {
                 let mut rebuilt = BTreeMap::new();
@@ -255,7 +257,7 @@ impl TransferStep {
                     let image = self.increment(pool, child);
                     rebuilt.insert(key, image);
                 }
-                pool.intern(ANCHOR, Form::Node { level, arcs: rebuilt })
+                pool.intern(ANCHOR, Form::Node { level, arcs: rebuilt.into() })
             }
         };
         self.increment_memo.insert(node, result);
@@ -322,7 +324,7 @@ impl StepTransduction for TransferStep {
                     outputs.insert(value, *transduced);
                 }
             }
-            let node = pool.intern(ANCHOR, Form::Node { level: ctx.level, arcs: outputs });
+            let node = pool.intern(ANCHOR, Form::Node { level: ctx.level, arcs: outputs.into() });
             let effect = if fired {
                 EffectMemory::one(ctx.input, value_level, true)
             } else {

@@ -142,7 +142,7 @@ where
         let child = saturate_subtree(engine, pool, target, h_child)?;
         saturated.insert(arc, child);
     }
-    let mut current = pool.intern(ANCHOR, Form::Node { level, arcs: saturated });
+    let mut current = pool.intern(ANCHOR, Form::Node { level, arcs: saturated.into() });
     loop {
         let after = fire_round(engine, pool, level, current, &h)?;
         if after == current {
@@ -211,7 +211,7 @@ where
         let child = saturate_subtree(engine, pool, target, h_child)?;
         resaturated.insert(arc, child);
     }
-    Ok(pool.intern(ANCHOR, Form::Node { level, arcs: resaturated }))
+    Ok(pool.intern(ANCHOR, Form::Node { level, arcs: resaturated.into() }))
 }
 
 #[cfg(test)]
