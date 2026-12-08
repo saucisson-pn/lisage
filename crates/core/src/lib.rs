@@ -27,6 +27,11 @@
 //! as [`region`] and [`dbm`]) - the region keys and the difference
 //! bound matrices declared on the controller side, the pool does not
 //! change.
+//!
+//! Amended at M2-14 (issue #26): the workshop kernel ([`workshop`]) -
+//! the typed request over the real pool, the measured triptych
+//! (shared, paths, unfolded), no phantom control; the pool does not
+//! change.
 
 pub mod arena;
 pub mod biplan;
@@ -38,6 +43,7 @@ pub mod saturate;
 pub mod step;
 pub mod trace;
 mod unique;
+pub mod workshop;
 
 pub use lisage_algebra::dbm;
 pub use lisage_algebra::interface;
