@@ -71,7 +71,7 @@ fn allowed_graph() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("lisage-core", &["lisage-lang", "lisage-algebra", "lisage-plan"]),
         ("lisage-reader", &["lisage-core"]),
         ("lisage-backend", &["lisage-core"]),
-        ("lisage-bench", &["lisage-core", "lisage-lang"]),
+        ("lisage-bench", &["lisage-core", "lisage-lang", "lisage-plan"]),
         ("lisage-web", &["lisage-core", "lisage-reader"]),
     ])
 }
