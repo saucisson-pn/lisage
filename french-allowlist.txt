@@ -1,0 +1,13 @@
+# Argued exceptions of the english-only front (docs/gates.md): bare
+# relative POSIX paths, one per line, sorted; comments start with #.
+# The vendored normative corpus (issue #13) keeps one deliberately
+# French-bearing document byte-identical to the original repository:
+# the glossary, a bilingual French-to-English mapping table (owner
+# decision of 2026-12-07, issue #13; per-repository configuration on
+# the gabarit 0.5.0 argued-exceptions mechanism landed by PR #94).
+# The four other formerly French-bearing vendored files were translated
+# to English by the owner decision of 2026-12-08: the
+# confrontation-witnesses protocol's JSONL field names, the FFI
+# spike's witness module reference, the philosophers diagram SVG's
+# comments, and the nomenclature's mermaid subgraph identifiers.
+docs/glossary.md
