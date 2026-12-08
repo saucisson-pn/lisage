@@ -26,6 +26,11 @@
 //! per useful edge - with the reading controllers of the corpus and
 //! option pools, the pinned diagram builders and the functional walk
 //! every lookup and filter property reads through.
+//! The saturation instance (M2-8, issue #20) is the golden-thread
+//! events over the same ring axis: the dining step, the attributed
+//! step transduction the two kernels of lisage-core saturate into
+//! the reachable space, with the memoized continuation rewrites its
+//! non-local segments compile into (specification 7).
 //! The module is linked into several test targets, each using a
 //! different subset, so the dead-code lint would fire on the unused
 //! subset per target: the allow is the standard shape for a shared
@@ -35,6 +40,7 @@
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 use lisage_bench::philosophers;
 use lisage_bench::philosophers::LEGAL_CELLS;
@@ -48,6 +54,9 @@ use lisage_core::interface::Level;
 use lisage_core::interface::NodeId;
 use lisage_core::interface::Pool;
 use lisage_core::reduction::rebase_over;
+use lisage_core::step::EffectMemory;
+use lisage_core::step::PhiOutContext;
+use lisage_core::step::StepTransduction;
 use lisage_core::transduction::ANCHOR;
 use lisage_core::transduction::MapAxis;
 use lisage_core::transduction::MapKeyAxis;
@@ -523,6 +532,7 @@ pub const RING_PRESENT: u8 = 1;
 /// levels the axis declares - presence at the even positions, value
 /// at the odd ones - or the coverage guard of R-transparent would
 /// weigh the wrong universe.
+#[derive(Clone)]
 pub struct RingKeys;
 
 impl KeyAlgebra for RingKeys {
@@ -552,6 +562,7 @@ impl KeyAlgebra for RingKeys {
 /// conventional chain - R-transparent and R-absorb active,
 /// restoration by value (the generalized toggle off), no designated
 /// group, no fixing seam - over the ring keys.
+#[derive(Clone)]
 pub struct RingReading {
     /// Key algebra of the map axis.
     pub keys: RingKeys,
@@ -781,5 +792,388 @@ where
     match pool.resolve(node).expect("the pool resolves interned nodes") {
         Form::Terminal(payload) => Some(payload),
         Form::Node { .. } => panic!("the assignment must cover the whole axis"),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The saturation instance (M2-8, issue #20)
+// ---------------------------------------------------------------------------
+
+/// The fingerprint salt of the dining step.
+const SEL_DINING: u64 = 0xD171_0000_0000_0000;
+
+/// The thinking-free cell, at the u8 spelling of the arc universe.
+const THINK_FREE: u8 = philosophers::THINK_FREE as u8;
+/// The hungry-free cell.
+const HUNGRY_FREE: u8 = philosophers::HUNGRY_FREE as u8;
+/// The eating cell.
+const EAT_ME: u8 = philosophers::EAT_ME as u8;
+/// The thinking cell of the previous position (its left fork held).
+const THINK_PREV: u8 = philosophers::THINK_PREV as u8;
+/// The hungry cell of the previous position (its left fork held).
+const HUNGRY_PREV: u8 = philosophers::HUNGRY_PREV as u8;
+
+/// The continuation kinds of the non-local dining events: the fired
+/// arc is rewritten at the guarded cell of the neighbouring position
+/// (take, release) or of the closing seam (seam-take, seam-release).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum ContinuationKind {
+    /// The take event: the neighbour must think or be hungry-free.
+    Take,
+    /// The release event: the fired philosopher stops eating.
+    Release,
+    /// The closing take of the last philosopher onto the first.
+    SeamTake,
+    /// The closing release of the last philosopher.
+    SeamRelease,
+}
+
+/// The dining step (M2-8, issue #20): the golden-thread events as one
+/// attributed step transduction over the ring axis. The inherited,
+/// synthesized and memory channels are trivial - the five-cell
+/// encoding keeps every guard local or one position forward - and the
+/// non-local segments compile as continuation rewrites materialized
+/// in the pool (specification 7, the poly(w) reading: one local fire
+/// at the event level plus one memoized rewrite per touched level),
+/// the inherited channel staying read-only. The write-mode inherited
+/// channel the specification sketches would make the in-place kernel
+/// re-fire the pending nodes of its post-order walk into half-event
+/// images; the compiled rewrite keeps the kernel sound.
+#[derive(Clone)]
+pub struct DiningStep {
+    size: usize,
+    axis: MapAxis<u8>,
+    controller: RingReading,
+    forward_memo: HashMap<(ContinuationKind, NodeId, usize), NodeId>,
+    seam_memo: HashMap<(ContinuationKind, NodeId), NodeId>,
+}
+
+impl DiningStep {
+    /// The dining step over the ring of `size` philosophers.
+    pub fn new(size: usize) -> Self {
+        DiningStep {
+            size,
+            axis: ring_axis(size),
+            controller: RingReading { keys: RingKeys },
+            forward_memo: HashMap::new(),
+            seam_memo: HashMap::new(),
+        }
+    }
+
+    /// The dead continuation: the terminal of the default payload,
+    /// found by interning - the arena already holds it, and the
+    /// interning is idempotent.
+    fn dead<P: Pool<Key = u8, Payload = bool>>(&self, pool: &mut P) -> NodeId {
+        pool.intern(ANCHOR, Form::Terminal(self.controller.default_payload()))
+    }
+
+    /// The raw arcs of an input node, empty on a terminal: the events
+    /// read the original spelling of the corpus, not the image the
+    /// pass built below.
+    fn raw_arcs<P: Pool<Key = u8, Payload = bool>>(
+        &self,
+        pool: &P,
+        node: NodeId,
+    ) -> BTreeMap<u8, NodeId> {
+        match pool.resolve(node).expect("the pool resolves interned nodes") {
+            Form::Node { arcs, .. } => arcs,
+            Form::Terminal(_) => BTreeMap::new(),
+        }
+    }
+
+    /// Chains one image arc into the outputs, merging on collision.
+    fn merge_in<P: Pool<Key = u8, Payload = bool>>(
+        &mut self,
+        pool: &mut P,
+        outputs: &mut BTreeMap<u8, NodeId>,
+        key: u8,
+        node: NodeId,
+    ) {
+        match outputs.get(&key).copied() {
+            Some(previous) => {
+                let joined = merge(pool, &self.controller, &self.axis, previous, node);
+                outputs.insert(key, joined);
+            }
+            None => {
+                outputs.insert(key, node);
+            }
+        }
+    }
+
+    /// The continuation of a fired arc, rewritten at the value level
+    /// of the target position: the guarded cells renamed, the deeper
+    /// continuation kept as it stands.
+    fn forward<P: Pool<Key = u8, Payload = bool>>(
+        &mut self,
+        pool: &mut P,
+        node: NodeId,
+        target: usize,
+        kind: ContinuationKind,
+    ) -> NodeId {
+        let memo_key = (kind, node, target);
+        if let Some(result) = self.forward_memo.get(&memo_key) {
+            return *result;
+        }
+        let result = self.forward_uncached(pool, node, target, kind);
+        self.forward_memo.insert(memo_key, result);
+        result
+    }
+
+    /// The uncached forward rewrite over the expected shapes: a
+    /// presence node of the target position descends through the
+    /// present edge (the corpus is total, the absent words die), a
+    /// value node renames its guarded cells, a free tail expands to
+    /// the guarded cells (T-EXPAND), a dead continuation stays dead.
+    fn forward_uncached<P: Pool<Key = u8, Payload = bool>>(
+        &mut self,
+        pool: &mut P,
+        node: NodeId,
+        target: usize,
+        kind: ContinuationKind,
+    ) -> NodeId {
+        let entry = self.axis.entry(target);
+        let form = pool.resolve(node).expect("the pool resolves interned nodes");
+        match form {
+            Form::Terminal(payload) => {
+                if !payload {
+                    return self.dead(pool);
+                }
+                self.expand_presence(pool, node, entry, kind)
+            }
+            Form::Node { level, arcs } if level == entry.presence => {
+                let Some(&child) = arcs.get(&entry.present) else {
+                    return self.dead(pool);
+                };
+                let processed =
+                    match pool.resolve(child).expect("the pool resolves interned nodes") {
+                        Form::Node { level, .. } if level == entry.value => {
+                            self.forward_value_node(pool, child, entry.value, kind)
+                        }
+                        _ => self.expand_value(pool, child, entry.value, kind),
+                    };
+                let rewritten = [(entry.present, processed)].into_iter().collect();
+                pool.intern(ANCHOR, Form::Node { level: entry.presence, arcs: rewritten })
+            }
+            Form::Node { level, .. } if level == entry.value => {
+                self.forward_value_node(pool, node, entry.value, kind)
+            }
+            Form::Node { level, .. } if level > entry.value => {
+                self.expand_presence(pool, node, entry, kind)
+            }
+            Form::Node { level, .. } => {
+                panic!("the corpus is total: levels increase along the paths, {level:?}")
+            }
+        }
+    }
+
+    /// The rename of a value node: the guarded cells of the event's
+    /// guard keep their continuations under the post-event spellings,
+    /// everything else drops (the guard failed there).
+    fn forward_value_node<P: Pool<Key = u8, Payload = bool>>(
+        &mut self,
+        pool: &mut P,
+        node: NodeId,
+        level: Level,
+        kind: ContinuationKind,
+    ) -> NodeId {
+        let Form::Node { arcs, .. } =
+            pool.resolve(node).expect("the pool resolves interned nodes")
+        else {
+            panic!("the caller resolved the node to a value node");
+        };
+        let mut keep = BTreeMap::new();
+        match kind {
+            ContinuationKind::Take => {
+                if let Some(&child) = arcs.get(&THINK_FREE) {
+                    keep.insert(THINK_PREV, child);
+                }
+                if let Some(&child) = arcs.get(&HUNGRY_FREE) {
+                    keep.insert(HUNGRY_PREV, child);
+                }
+            }
+            _ => {
+                if let Some(&child) = arcs.get(&THINK_PREV) {
+                    keep.insert(THINK_FREE, child);
+                }
+                if let Some(&child) = arcs.get(&HUNGRY_PREV) {
+                    keep.insert(HUNGRY_FREE, child);
+                }
+            }
+        }
+        if keep.is_empty() {
+            return self.dead(pool);
+        }
+        pool.intern(ANCHOR, Form::Node { level, arcs: keep })
+    }
+
+    /// The free-tail expansion (T-EXPAND): the continuation that
+    /// crossed the target position free reads every guarded cell.
+    fn expand_value<P: Pool<Key = u8, Payload = bool>>(
+        &mut self,
+        pool: &mut P,
+        tail: NodeId,
+        level: Level,
+        kind: ContinuationKind,
+    ) -> NodeId {
+        let cells: [u8; 2] = match kind {
+            ContinuationKind::Take => [THINK_PREV, HUNGRY_PREV],
+            _ => [THINK_FREE, HUNGRY_FREE],
+        };
+        let arcs = [(cells[0], tail), (cells[1], tail)].into_iter().collect();
+        pool.intern(ANCHOR, Form::Node { level, arcs })
+    }
+
+    /// The expansion of a free tail over a whole position: the
+    /// present edge under the expanded value node, the absent words
+    /// of the corpus die with the guard.
+    fn expand_presence<P: Pool<Key = u8, Payload = bool>>(
+        &mut self,
+        pool: &mut P,
+        tail: NodeId,
+        entry: &MapKeyAxis<u8>,
+        kind: ContinuationKind,
+    ) -> NodeId {
+        let processed = self.expand_value(pool, tail, entry.value, kind);
+        let arcs = [(entry.present, processed)].into_iter().collect();
+        pool.intern(ANCHOR, Form::Node { level: entry.presence, arcs })
+    }
+
+    /// The continuation below position zero: the identity through the
+    /// middle positions, the closing rewrite at the value level of the
+    /// last position - the ring seam, one memoized walk per fired
+    /// node.
+    fn seam<P: Pool<Key = u8, Payload = bool>>(
+        &mut self,
+        pool: &mut P,
+        node: NodeId,
+        kind: ContinuationKind,
+    ) -> NodeId {
+        let memo_key = (kind, node);
+        if let Some(result) = self.seam_memo.get(&memo_key) {
+            return *result;
+        }
+        let result = self.seam_uncached(pool, node, kind);
+        self.seam_memo.insert(memo_key, result);
+        result
+    }
+
+    /// The uncached seam walk over the expected shapes.
+    fn seam_uncached<P: Pool<Key = u8, Payload = bool>>(
+        &mut self,
+        pool: &mut P,
+        node: NodeId,
+        kind: ContinuationKind,
+    ) -> NodeId {
+        let last = Level(2 * (self.size as u32 - 1) + 1);
+        let form = pool.resolve(node).expect("the pool resolves interned nodes");
+        match form {
+            Form::Terminal(payload) => {
+                if !payload {
+                    // The dead continuation stays dead: the node is
+                    // the terminal of the default payload already.
+                    node
+                } else {
+                    panic!("the corpus is total: the seam continuation is never free")
+                }
+            }
+            Form::Node { level, arcs } if level == last => {
+                let mut keep = BTreeMap::new();
+                match kind {
+                    ContinuationKind::SeamTake => {
+                        if let Some(&child) = arcs.get(&HUNGRY_FREE) {
+                            keep.insert(EAT_ME, child);
+                        }
+                    }
+                    _ => {
+                        if let Some(&child) = arcs.get(&EAT_ME) {
+                            keep.insert(THINK_FREE, child);
+                        }
+                    }
+                }
+                pool.intern(ANCHOR, Form::Node { level: last, arcs: keep })
+            }
+            Form::Node { level, arcs } => {
+                let mut rebuilt = BTreeMap::new();
+                for (key, child) in arcs {
+                    let rewritten = self.seam(pool, child, kind);
+                    rebuilt.insert(key, rewritten);
+                }
+                pool.intern(ANCHOR, Form::Node { level, arcs: rebuilt })
+            }
+        }
+    }
+}
+
+impl StepTransduction for DiningStep {
+    type Key = u8;
+    type Payload = bool;
+    type H = ();
+    type S = ();
+    type M = ();
+
+    fn fingerprint(&self) -> u64 {
+        SEL_DINING ^ u64::try_from(self.size).expect("the ring size fits a u64")
+    }
+
+    fn h0(&self) {}
+
+    fn phi_disp(&self, _level: Level, _h: &(), _key: &u8) {}
+
+    fn phi_aggr(&self, _level: Level, _h: &(), _arcs: &BTreeMap<u8, (Option<Level>, ())>) {}
+
+    fn psi<P: Pool<Key = u8, Payload = bool>>(
+        &self,
+        pool: &mut P,
+        payload: &bool,
+        _h: &(),
+    ) -> (NodeId, ()) {
+        (pool.intern(ANCHOR, Form::Terminal(*payload)), ())
+    }
+
+    /// The local firing at a value level of the ring axis: the hungry
+    /// event renames its own cell, the take and release events fire
+    /// one position forward through the continuation rewrite, the
+    /// seam events fire around the ring through the seam rewrite -
+    /// every image arc chains through the declared merge, so the
+    /// saturation accumulates the reachable space round by round.
+    fn phi_out<P: Pool<Key = u8, Payload = bool>>(
+        &mut self,
+        pool: &mut P,
+        ctx: PhiOutContext<'_, Self>,
+    ) -> (NodeId, EffectMemory<()>) {
+        let level = ctx.level;
+        let mut outputs: BTreeMap<u8, NodeId> =
+            ctx.arcs.iter().map(|(key, (node, _))| (*key, *node)).collect();
+        if let Some((index, true)) = self.axis.position(&level) {
+            for (value, child) in self.raw_arcs(pool, ctx.input) {
+                if value == THINK_FREE || value == THINK_PREV {
+                    let hungry = value + 1;
+                    self.merge_in(pool, &mut outputs, hungry, child);
+                }
+                if index < self.size - 1 {
+                    if value == HUNGRY_FREE {
+                        let image = self.forward(pool, child, index + 1, ContinuationKind::Take);
+                        self.merge_in(pool, &mut outputs, EAT_ME, image);
+                    }
+                    if value == EAT_ME {
+                        let image =
+                            self.forward(pool, child, index + 1, ContinuationKind::Release);
+                        self.merge_in(pool, &mut outputs, THINK_FREE, image);
+                    }
+                }
+                if index == 0 {
+                    if value == THINK_FREE || value == HUNGRY_FREE {
+                        let image = self.seam(pool, child, ContinuationKind::SeamTake);
+                        self.merge_in(pool, &mut outputs, value + 3, image);
+                    }
+                    if value == THINK_PREV || value == HUNGRY_PREV {
+                        let image = self.seam(pool, child, ContinuationKind::SeamRelease);
+                        self.merge_in(pool, &mut outputs, value - 3, image);
+                    }
+                }
+            }
+        }
+        let node = pool.intern(ANCHOR, Form::Node { level, arcs: outputs });
+        (node, EffectMemory::new())
     }
 }
