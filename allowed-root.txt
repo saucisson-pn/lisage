@@ -16,6 +16,7 @@ LICENSE
 Makefile
 README.md
 allowed-root.txt
+bench-results
 crates
 deny.toml
 docker
@@ -25,5 +26,6 @@ gates.yaml
 license-allowlist.txt
 mutants-baseline.txt
 pyproject.toml
+scripts
 uv.lock
 web
