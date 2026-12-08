@@ -572,6 +572,7 @@ name = "lisage-bench"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "lisage-algebra",
  "lisage-core",
  "lisage-lang",
  "lisage-plan",

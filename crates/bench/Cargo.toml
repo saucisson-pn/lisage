@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+lisage-algebra = { path = "../algebra" }
 lisage-core = { path = "../core" }
 lisage-lang = { path = "../lang" }
 lisage-plan = { path = "../plan" }
