@@ -4,11 +4,19 @@
 //! automata ([`forms`]) feed the differential triptych ([`triptych`]):
 //! path A is the DD-free reference interpreter of lisage-lang; paths
 //! B and C land with the kernel chain (M2-4, issue #17) and the
-//! planner (M2-6, issue #22).
+//! planner (M2-6, issue #22). The confrontation charges
+//! ([`confrontation`]) carry the witness harness of M2-15 (issue
+//! #27): the truth tables of the LCG, CNF and PNML charges, their
+//! standard stdin serialization for the containerized witnesses
+//! (ADR-0107), and the independent mini-BDD witness
+//! ([`witness_bdd`]) that pins the cross-check constants in CI.
 
+pub mod confrontation;
 pub mod forms;
 pub mod philosophers;
+pub mod pnml;
 pub mod triptych;
+pub mod witness_bdd;
 pub mod window;
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
