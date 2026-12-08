@@ -53,7 +53,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "saucisson-gabarit", specifier = "==0.5.0" }]
+requires-dist = [{ name = "saucisson-gabarit", specifier = "==0.6.0" }]
 
 [package.metadata.requires-dev]
 dev = [
@@ -169,11 +169,11 @@ wheels = [
 
 [[package]]
 name = "saucisson-gabarit"
-version = "0.5.0"
+version = "0.6.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/a0/ba/0b4cecc7ced9110ef35f090a3a5754e2c7accfbc1a16a31620bffcfdfd83/saucisson_gabarit-0.5.0.tar.gz", hash = "sha256:b9432e30d63e19b2d5fe8270d7b3d748fe4c324ac2d54f559300403b04b48dcb", size = 119410, upload-time = "2026-12-07T17:25:26.825Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/24/81/a75925308a598a354ebb22a6f77d6d6aba06e26e96b4adfedd81719365e8/saucisson_gabarit-0.6.0.tar.gz", hash = "sha256:fd475915dbf0cb9b416c7e511847aa4ab3480ac398b075de4a77eca3c55e7a3d", size = 133894, upload-time = "2026-12-08T00:41:03.042Z" }
 wheels = [
-        { url = "https://files.pythonhosted.org/packages/83/56/45173d7ae10cff59f61fdd904eb5c7342cf4fee44c8d3ce2b1ca69684992/saucisson_gabarit-0.5.0-py3-none-any.whl", hash = "sha256:6a6fe67db244f1190573a0ddcae0aafc7937d5cc49b12fa90144894affed8c93", size = 94655, upload-time = "2026-12-07T17:25:25.833Z" },
+    { url = "https://files.pythonhosted.org/packages/42/38/e8e4c91b869b07bdc61571046bb793a89b3fe6e9e904db36122b0622d1c1/saucisson_gabarit-0.6.0-py3-none-any.whl", hash = "sha256:d33e78afa6ab9ff2acfd28055b1ff436b28c97b8c93c36c6689188d6a69cd839", size = 103967, upload-time = "2026-12-08T00:41:01.78Z" },
 ]
 
 [[package]]
