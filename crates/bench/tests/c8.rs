@@ -3,17 +3,25 @@
 //! exponentially. The reference lane (M2-3) executes the property
 //! today: the same seven philosophers forms and the same four window
 //! forms read every size, while the cardinalities and the word counts
-//! grow. The pool-side half of the statement (the O(1) + edge
-//! sharing, the measured left-handed ratio) is committed red: the
-//! workshop measures it (M2-14, issue #26).
+//! grow. The M2-12 instantiation (issue #24) adds the structural
+//! pool-side evidence: the flat window diagram grows 2k under the
+//! real D-abs and D-trans while the same four relative forms read
+//! every (window, base). The measured half of the statement (the
+//! O(1) + edge sharing, the measured left-handed ratio) stays
+//! committed red: the workshop measures it (M2-14, issue #26).
 
 mod common;
 
+use common::RelativeWindow;
 use common::all_rings;
 use common::all_words;
+use common::pool_verdict;
+use common::window_arena;
+use common::window_diagram;
 use lisage_bench::forms;
 use lisage_bench::philosophers;
 use lisage_bench::window;
+use lisage_core::interface::Pool;
 
 /// C8: the same seven forms read every size - the verdict of the
 /// promise automaton and the well-typedness of the reference language
@@ -98,4 +106,38 @@ fn test_c8_sharing_is_constant_plus_edge() {
          plus the boundary term, and the left-handed ratio must stay constant; \
          un-ignored today it fails, which is the committed red of the suite"
     );
+}
+
+/// C8, the structural pool-side half instantiated (M2-12, issue
+/// #24): the flat window diagram over the real pool reads every word
+/// of the language through real D-abs and D-trans while the four
+/// relative forms read every (window, base) without growing - the
+/// forms stay four, the pool grows 2k, the words double per base.
+/// The measured sharing half stays red (M2-14, issue #26).
+#[test]
+fn test_c8_the_flat_window_lane_grows_while_the_forms_stay_four() {
+    let pins = [2usize, 4, 6, 8, 10];
+    for (index, size) in (1..=5usize).enumerate() {
+        let mut pool = window_arena();
+        let root = window_diagram(&mut pool, size);
+        assert_eq!(pool.node_count(), pins[index], "the pool grows 2k, k = {size}");
+        let language = window::language(size);
+        assert_eq!(language.len(), (1 << (size + 1)) - 1, "the words double per base, k = {size}");
+        // The four relative forms read the same window at every base.
+        for base in [0i64, 3, 7] {
+            let reading = RelativeWindow::new(base, size as i64);
+            for cells in &language {
+                assert!(reading.verdict(cells), "k = {size}, base = {base}, cells = {cells:?}");
+            }
+        }
+        // The flat pool agrees with the language on every word.
+        for word in all_words(size, 3) {
+            let cells: Vec<u64> = word.iter().map(|key| *key as u64).collect();
+            assert_eq!(
+                pool_verdict(&pool, root, &cells),
+                language.contains(&cells),
+                "k = {size}, cells = {cells:?}"
+            );
+        }
+    }
 }
