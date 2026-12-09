@@ -1,9 +1,16 @@
 Mutation baseline - lisage core kernel (M1-4, issue #4)
 
-- Date measured: 2026-12-04
+- Date measured: 2026-12-09
 - Command: cargo mutants -p lisage-core --no-times
-- Result: 2 mutants tested: 2 caught (mutation score 100%)
+- Result: 6 mutants tested: 4 caught (mutation score 100% of viable mutants)
 
 The CI quality gate re-runs the same command and fails when the caught
 ratio drops below this baseline (see the mutants-gate target in the
 Makefile).
+
+Re-measured as the kernel grew (issue #14, PR #78): the core boundary
+error (`CoreError`) and the observer port added 4 viable mutants, all
+caught; the 2 remaining mutants are unviable (non-compiling replacements
+of `Error::source` and `From<PoolError>::from`), and 0 mutants survived.
+The gate counts them in the denominator, so the recorded caught count is
+4 of 6. Previous measurement (2026-12-04): 2 of 2 caught.
