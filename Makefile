@@ -47,14 +47,16 @@ bench-smoke: ## criterion smoke bench (M1-3).
 mutants: ## cargo-mutants run on the core kernel (M1-4).
 	cargo mutants -p lisage-core --no-times
 
-mutants-gate: ## Fail when the mutation score drops below mutants-baseline.txt (M1-4).
+mutants-gate: ## Fail when the viable-mutant mutation score drops below mutants-baseline.txt (M1-4).
 	@cargo mutants -p lisage-core --no-times > mutants-run.log 2>&1 || { tail -5 mutants-run.log; exit 1; }
-	@run=$$(grep -oE '[0-9]+ mutants tested: [0-9]+ caught' mutants-run.log | tail -1); \
-	base=$$(grep -oE '[0-9]+ mutants tested: [0-9]+ caught' mutants-baseline.txt | tail -1); \
+	@run=$$(grep -oE '[0-9]+ mutants tested: [0-9]+ caught(, [0-9]+ unviable)?' mutants-run.log | tail -1); \
+	base=$$(grep -oE '[0-9]+ mutants tested: [0-9]+ caught(, [0-9]+ unviable)?' mutants-baseline.txt | tail -1); \
 	awk -v run="$$run" -v base="$$base" 'BEGIN { \
 	  n = split(run, r, /[^0-9]+/); m = split(base, b, /[^0-9]+/); \
-	  tested = r[1]; caught = r[2]; btested = b[1]; bcaught = b[2]; \
-	  if (tested == 0 || caught/tested < bcaught/btested) { \
+	  tested = r[1]; caught = r[2]; unviable = (n > 2 ? r[3] : 0); \
+	  btested = b[1]; bcaught = b[2]; bunviable = (m > 2 ? b[3] : 0); \
+	  viable = tested - unviable; bviable = btested - bunviable; \
+	  if (viable == 0 || caught/viable < bcaught/bviable) { \
 	    printf "mutants-gate: %s is below the baseline %s\n", run, base > "/dev/stderr"; exit 1; \
 	  } \
 	  printf "mutants-gate: %s meets the baseline %s\n", run, base; }'
