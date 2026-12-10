@@ -11,7 +11,7 @@ dependencies = [
     # ADR-0018: the template drivers, consumed as the published package
     # through the single `gabarit` CLI surface. Pinned exactly; Dependabot
     # owns the bumps (ADR-0013).
-    "saucisson-gabarit==0.7.0",
+    "saucisson-gabarit==0.9.0",
 ]
 
 [dependency-groups]
