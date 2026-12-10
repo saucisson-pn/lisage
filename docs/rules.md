@@ -8,23 +8,23 @@ ADRs referenced throughout.
 
 The agent-era engineering rules - the token economics, the typing and
 abstraction doctrine, the test doctrine, durable data, review
-allocation and the night loop - are `docs/engineering-rules.md`
+allocation and the unattended loop - are `docs/engineering-rules.md`
 (ADR-0008). Where the two documents overlap, that document governs.
 
 The rules are **language- and tool-agnostic**: they bind any instance
 of the template, in whatever language it builds its product. The
-concrete tools enforcing them in this repository (Ruff, mypy, structlog,
-pytest, import-linter - all for the Python tools shipped here) are the
-worked example; an instance in another language applies the same rules
-with its community's equivalent tools.
+concrete tools enforcing them in this repository (Ruff, mypy, pytest,
+import-linter - all for the Python tools shipped here) are the worked
+example; an instance in another language applies the same rules with
+its community's equivalent tools.
 
 ## Repository layout
 
 Every directory has exactly one job:
 
 ```text
-tools/notify/ the agent-to-owner notification tool (a utility, not the product)
-tools/gabarit/ the drivers package: day-cycle and review orchestration (ADR-0018)
+tools/gabarit/ the drivers package: the loop and the review orchestration (ADR-0018)
+tools/gates/  per-environment gate flavors (ADR-0012)
 docs/         constitutional documents and ADRs
 ```
 
@@ -37,16 +37,16 @@ an ADR-worthy decision, not a convenience.
 
 ## The onion, data-first
 
-Every application in this repository - the `notify` tool today, an
-instance's product code tomorrow - is organized in layers with a
-single dependency direction: inward, toward the data. The layers below
-are those of the notify tool, the reference application.
+Every application an instance builds from this template is organized
+in layers with a single dependency direction: inward, toward the
+data. The template itself ships no application, only drivers; an
+instance's product code is the first application these rules bind.
 
 ```text
 ┌─────────────────────────────────────────────┐
 │ main (composition root)                     │  wires everything, configures logging
 │  ┌───────────────────────────────────────┐  │
-│  │ infrastructure (adapters)             │  │  console, Discord, future I/O
+│  │ infrastructure (adapters)             │  │  console, network, future I/O
 │  │  ┌─────────────────────────────────┐  │  │
 │  │  │ services (pure logic)           │  │  │  orchestration, ports
 │  │  │  ┌───────────────────────────┐  │  │  │
@@ -67,28 +67,27 @@ The rule, enforced mechanically (for the Python tools: import-linter,
 
 ```python
 # Valid: services depending on models and its own ports.
-from notify.models.notification import NotificationRequest
-from notify.services.ports import MessageDispatcher
+from myapp.models.order import OrderRequest
+from myapp.services.ports import OrderDispatcher
 
 # Invalid: models importing a service (outward dependency).
-from notify.services.notifications import dispatch_notification  # never
+from myapp.services.orders import dispatch_order  # never
 ```
 
 | Layer            | Contains                                          | Must never contain             |
 | ---------------- | ------------------------------------------------- | ------------------------------ |
 | `models`         | Validated data records, enums, domain types, errors, settings | I/O, business orchestration  |
 | `services`       | Pure functions, ports, orchestration              | I/O, adapter construction, config |
-| `infrastructure` | Adapters implementing ports (console, Discord)    | Business decisions, domain rules |
+| `infrastructure` | Adapters implementing ports (console, network)     | Business decisions, domain rules |
 | `main`           | Composition root, CLI, logging configuration      | Business logic, adapters' logic |
 
 ### Adding a new adapter
 
 1. Add the payload/domain records to `models` if the channel has a
    contract.
-2. Extend `DeliveryChannel` and any outcome records if needed.
-3. Implement the `MessageDispatcher` port in
-   `infrastructure/notifications/`.
-4. Wire the selection in `main.select_dispatcher` only.
+2. Extend the port and any outcome records if needed.
+3. Implement the port in the `infrastructure` package.
+4. Wire the selection in the composition root only.
 
 No service changes: the port absorbs the difference. That is the point
 of the onion.
@@ -118,8 +117,8 @@ of the onion.
 - One **reference type checker**, strict profile, in pre-commit and CI;
   its verdict is the truth. Any dynamic/unchecked escape requires an
   inline comment justifying it.
-- Domain primitives are distinct types: `IssueIdentifier`, `MessageText`,
-  `WebhookUrl`. A bare string at a boundary is a review finding.
+- Domain primitives are distinct types: `IssueIdentifier`, `MessageText`.
+  A bare string at a boundary is a review finding.
 - Closed sets are enumerated types (with behavior) or literal unions
   (bare data); pattern matching with an exhaustiveness guard guarantees
   every case is handled at check time.
@@ -177,7 +176,11 @@ verdict of respected-in-code on the ADR's code anchors.
 
 Used by the reviewer agent for every pull request, and available to the
 developer agent as a self-check before reporting work. **Every item is
-binary**: yes or no, with `file:line` evidence for every "no".
+binary**: yes or no, with `file:line` evidence for every "no" - and
+every "no" is an error that blocks the merge. There is one finding
+level: a rule worth keeping is an error, and a rule that would only
+ever merit advice is not a rule - it leaves this checklist in a
+pruning pass, it is never graded down (ADR-0026).
 
 ### 1. Architecture and imports
 
@@ -185,8 +188,8 @@ binary**: yes or no, with `file:line` evidence for every "no".
       `services` → `models`, `infrastructure` → inner layers, `main` → all).
 - [ ] `models` contains no I/O, no orchestration.
 - [ ] I/O happens only in `infrastructure` adapters, behind a port
-      (`services/ports.py`).
-- [ ] No adapter is constructed outside the composition root (`main.py`).
+      (the services layer's ports module).
+- [ ] No adapter is constructed outside the composition root.
 - [ ] The layering check (`make imports`) passes - no layer was added.
 
 ### 2. Style
@@ -227,7 +230,9 @@ binary**: yes or no, with `file:line` evidence for every "no".
 ### 5. Tests
 
 - [ ] Every new behavior is covered by an assertion that **fails if the
-      behavior regresses** (not just "executes without crashing").
+      behavior regresses** (not just "executes without crashing"). Under
+      R8 the review bundle excludes tests, so this item is judged on the
+      bundle-visible files only - code and documents, never tests.
 - [ ] Narration contract asserted: the service's key log events are pinned
       by tests.
 - [ ] Domain logic has property tests (the suite's `property` tier).
@@ -264,16 +269,24 @@ binary**: yes or no, with `file:line` evidence for every "no".
       only body-update path).
 - [ ] Every commit under ~500 changed lines, or its message declares
       a `Size-Exception: <reason>` trailer the evidence supports.
+      Test files (`tests/` trees) do not count toward the budget:
+      the review covers code and documents only, never tests.
 - [ ] Errors: typed domain errors, causes preserved, nothing swallowed.
 - [ ] Conventional Commit message matching the actual change.
+- [ ] Review-Fix commits (single `Review-Fix:` trailer, last commit of
+      the walk) are exempt from one-idea-per-commit and are judged on
+      traceability instead: every hunk must trace to a cited composition
+      finding (report and finding index), and no hunk may exist outside
+      them. Message-diff coherence still applies, against the trailer's
+      claim.
 
 ### Verdict
 
-Every finding is reported as **BLOCKING** (violates a rule above; no
-merge), **TO-FIX** (should be fixed; merge can proceed if trivial and
-tracked) or **SUGGESTION** (advisory, never blocks). The reviewer never
-fixes code, and never merges - the report ends with a recommendation
-only.
+Every finding is an error: a violation of a rule above, of an ADR, or
+of the acceptance criteria - and every error blocks the merge
+(ADR-0026). There is no severity ladder and no advisory tier: nothing
+is graded down on the way to the merge. The reviewer never fixes code,
+and never merges - the report ends with a recommendation only.
 
 ## The reviewer agent
 
@@ -320,22 +333,17 @@ A finding you cannot attach to `file:line` evidence is not a finding.
 
 ### Report format
 
-Structured, binary, by severity:
-
-- **BLOCKING**: violates a checklist rule, an ADR, or the acceptance
-  criteria. No merge until fixed.
-- **TO-FIX**: real problem, merge can proceed only if trivial and
-  tracked as an issue.
-- **SUGGESTION**: advisory; explicitly never blocks.
-
-Each finding: `file:line`, the rule violated, and the counterexample or
-evidence. The report ends with the counts per severity and a one-line
-recommendation. A checklist item unclear? Ask via `needs-human`, do not
-guess. One comment is posted per review run; the latest is authoritative.
-Pull request labels never enter the review: report exactly what you
-find, at the severity you judge. A BLOCKING finding has no override in
-the protocol - if the human overrules one, the human merges, on the
-record, outside the agent loop.
+Structured, binary, one level. Each finding: `file:line`, the rule
+violated, and the counterexample or evidence. A finding without a rule
+to cite is not a finding: if the problem is real, the driver raises it
+as an issue - the bug channel - and it never gates the merge
+(ADR-0026). The report ends with the finding count and a one-line
+recommendation. A checklist item too vague to evidence is a defect of
+this document, not of the diff: the pruning pass owns it. One comment
+is posted per review run; the latest is authoritative. Pull request
+labels never enter the review: report exactly what you find. A finding
+has no override in the protocol - if the human overrules one, the human
+merges, on the record, outside the agent loop.
 
 ### Launch mechanics
 
@@ -353,13 +361,12 @@ the reviewer answers from the bundle alone.
 Each per-commit bundle (this document, the ADRs, the pull request
 goal, the commit's message, its diff) is built deterministically by
 the review driver. The reviewer answers with a **JSON report**
-(`findings` with `severity`, `file`, `line`, `rule`, `evidence`). The
+(`findings` with `file`, `line`, `rule`, `evidence`). The
 driver script recomputes all counts locally and fails closed: an
-unknown severity is recorded as BLOCKING, an invalid answer is a
-protocol failure. Exit codes drive the merge:
+invalid answer is a protocol failure. Exit codes drive the merge:
 
-- `0` - zero BLOCKING findings (the merge driver may proceed),
-- `1` - at least one BLOCKING finding (the developer iterates),
+- `0` - zero findings (the merge driver may proceed),
+- `1` - at least one finding (the developer iterates),
 - `2` - protocol failure: session could not start or failed, invalid
   answer (fail-closed, never fail-open - never mergeable),
 - `3` - preconditions unmet: the review never started (the head was
@@ -379,10 +386,11 @@ finding stands), recomputes the standing counts locally, and gates on
 them; the posted comment carries one block per commit plus the
 composition pass.
 
-The reviewer re-reviews after fixes on the same budget terms: the
-issue's 3-attempt budget applies across the whole cycle, not per review
-round. In the incremental mode (ADR-0021) the fix is judged where the
-finding lives: the faulted commit is amended and its descendants
+The reviewer re-reviews after fixes until the walk is clean: the work
+budgets are gone (owner directive of 2026-12-09, chat, issue #183) -
+no attempt count, no cycle cap, convergence. In the
+incremental mode (ADR-0021) the fix is judged where the finding
+lives: the faulted commit is amended and its descendants
 rebased - an additive fix commit leaves the slot faulted, and the walk
 stops at the same commit again. `REVIEWER_MODEL` selects the reviewing
 session's model - point it at a **different model family** than the
