@@ -1,6 +1,7 @@
 //! lisage-bench: differential harness, PBT, corpus benches, BDD witnesses.
 
 pub mod philosophers;
+pub mod window;
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
 pub fn crate_name() -> &'static str {
