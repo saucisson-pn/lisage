@@ -54,9 +54,8 @@ fn member_names(metadata: &Value) -> HashSet<String> {
 
 fn crate_source(crate_dir: &str, file: &str) -> String {
     let path = format!("/{}/../{crate_dir}/src/{file}", env!("CARGO_MANIFEST_DIR"));
-    std::fs::read_to_string(&path).unwrap_or_else(|failure| {
-        panic!("the {crate_dir} source must be readable: {failure}")
-    })
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|failure| panic!("the {crate_dir} source must be readable: {failure}"))
 }
 
 /// The allowed workspace graph: every crate, its allowed dependencies
@@ -68,7 +67,10 @@ fn allowed_graph() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("lisage-lang", &[] as &[&str]),
         ("lisage-algebra", &["lisage-lang"]),
         ("lisage-plan", &["lisage-lang"]),
-        ("lisage-core", &["lisage-lang", "lisage-algebra", "lisage-plan"]),
+        (
+            "lisage-core",
+            &["lisage-lang", "lisage-algebra", "lisage-plan"],
+        ),
         ("lisage-reader", &["lisage-core"]),
         ("lisage-backend", &["lisage-core"]),
         ("lisage-bench", &["lisage-core"]),
@@ -91,15 +93,15 @@ fn the_workspace_graph_matches_the_allowed_boundaries() {
     for (crate_name, allowed_deps) in &allowed {
         let package = package_by_name(&metadata, crate_name);
         let mut real: BTreeSet<&str> = BTreeSet::new();
-        for dependency in package["dependencies"]
-            .as_array()
-            .expect("dependencies is an array")
-        {
+        let dependencies = package["dependencies"].as_array();
+        for dependency in dependencies.expect("dependencies is an array") {
             let kind = dependency["kind"].as_str().unwrap_or("normal");
             if kind != "normal" {
                 continue;
             }
-            let name = dependency["name"].as_str().expect("dependency name is a string");
+            let name = dependency["name"]
+                .as_str()
+                .expect("dependency name is a string");
             if members.contains(name) {
                 real.insert(name);
             }
@@ -137,7 +139,10 @@ fn the_contract_signatures_are_frozen() {
     );
 
     let error = crate_source("core", "error.rs");
-    assert!(error.contains("pub enum CoreError"), "the boundary error must stay typed");
+    assert!(
+        error.contains("pub enum CoreError"),
+        "the boundary error must stay typed"
+    );
 }
 
 #[test]

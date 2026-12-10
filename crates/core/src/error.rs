@@ -18,9 +18,7 @@ pub enum CoreError {
 impl std::fmt::Display for CoreError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            CoreError::Pool(cause) => {
-                write!(formatter, "core pool error: {cause}")
-            }
+            CoreError::Pool(cause) => write!(formatter, "core pool error: {cause}"),
         }
     }
 }
@@ -42,13 +40,17 @@ impl From<PoolError> for CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::interface::{Anchor, ControllerId, Handle, NodeId};
     use std::error::Error as _;
 
     #[test]
     fn pool_errors_wrap_with_their_cause() {
         let error = CoreError::from(PoolError::UnknownNode(NodeId(9)));
-        assert_eq!(error.to_string(), "core pool error: unknown node: NodeId(9)");
+        assert_eq!(
+            error.to_string(),
+            "core pool error: unknown node: NodeId(9)"
+        );
         let source = error.source().expect("the cause is preserved");
         assert_eq!(source.to_string(), "unknown node: NodeId(9)");
     }
