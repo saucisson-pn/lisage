@@ -11,7 +11,7 @@ DAY_TAG := daily-$(shell date +%F)
 
 .DEFAULT_GOAL := help
 .PHONY: help install fmt clippy nextest cov deny bench-smoke mutants-gate web-lint web-test web-build web-i18n \
-        english-only adr-sequence audit-cards labels check day-start \
+        english-only adr-sequence audit-cards labels check check-fast day-start \
         review merge-pr sync-main verify-protection probe-merge night day clean
 
 help: ## List available targets with their description.
@@ -87,7 +87,9 @@ audit-cards: ## List the card-less changes on daily since the morning restore po
 labels: ## Create the protocol labels on GitHub when missing (gh).
 	$(GABARIT) labels
 
-check: english-only adr-sequence fmt clippy nextest cov deny bench-smoke mutants-gate web-lint web-test web-build web-i18n ## Full quality gate: run before reporting work (M1-3 chain).
+check: check-fast mutants-gate ## Full quality gate: run before reporting work (M1-3 chain).
+
+check-fast: english-only adr-sequence fmt clippy nextest cov deny bench-smoke web-lint web-test web-build web-i18n ## Fast gate for the pre-push hook: everything except the mutation run, which CI owns.
 
 day-start: ## Tag the morning restore point on `daily` (docs/protocol.md).
 	git tag "$(DAY_TAG)"

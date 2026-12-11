@@ -38,8 +38,8 @@ repos:
         always_run: true
 
       - id: push-gate
-        name: the full quality gate runs before every push (ADR-0004)
-        entry: make check
+        name: the fast quality gate runs before every push (ADR-0004); CI runs the full gate, mutation run included
+        entry: make check-fast
         language: system
         pass_filenames: false
         always_run: true
