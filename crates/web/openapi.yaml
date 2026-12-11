@@ -1,0 +1,238 @@
+# The OpenAPI document of the lisage HTTP surface (M4-2, issue #36).
+# Kept with the code and served at /api/openapi.yaml. It describes the
+# read-only surface exactly as it is: the write routes are born with
+# the M5 write API (issue #40).
+openapi: 3.0.3
+info:
+  title: Lisage
+  description: >
+    The read-only HTTP surface: the public gallery over the committed
+    corpus cases, the owner-scoped run record reads behind the M3
+    credentials middleware, the workshop request schema, the health
+    probes, and this document. Every error is an RFC 9457
+    application/problem+json document with a stable machine-readable
+    reason.
+  version: 1.0.0
+paths:
+  /healthz:
+    get:
+      summary: Liveness probe.
+      responses:
+        "200":
+          description: The server is alive.
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: ok
+  /api/cases:
+    get:
+      summary: The gallery manifest.
+      description: Every corpus case with its measured figures and its source.
+      responses:
+        "200":
+          description: The manifest.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CasesManifest"
+  /api/cases/{case_id}:
+    get:
+      summary: One case page's data.
+      parameters:
+        - $ref: "#/components/parameters/CaseId"
+      responses:
+        "200":
+          description: The case entry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaseEntry"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /api/cases/{case_id}/svg:
+    get:
+      summary: The case's committed SVG diagram artifact.
+      description: >
+        A case whose SVG is not published yet answers 404 with the
+        reason not_published: an honest absence, never placeholder
+        bytes.
+      parameters:
+        - $ref: "#/components/parameters/CaseId"
+      responses:
+        "200":
+          description: The SVG artifact.
+          content:
+            image/svg+xml:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/Problem"
+  /api/runs/{run_id}:
+    get:
+      summary: One of the caller's run records.
+      description: >
+        Owner-scoped: a record owned by another caller answers exactly
+        like an absent one (404, no existence leak). Requires the
+        lisage-session cookie or a bearer token (the M3-2 credential
+        order).
+      security:
+        - sessionCookie: []
+        - bearer: []
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "200":
+          description: The run record.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunRecord"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+  /api/workshop/schema:
+    get:
+      summary: The workshop run request schema.
+      description: >
+        The typed, served contract of the future POST
+        /api/workshop-runs (born with the M5 write API, issue #40).
+        The request is the permalink: replay is deterministic.
+      responses:
+        "200":
+          description: The schema document.
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/openapi.yaml:
+    get:
+      summary: This document.
+      responses:
+        "200":
+          description: The OpenAPI document, kept with the code.
+          content:
+            text/yaml:
+              schema:
+                type: string
+components:
+  parameters:
+    CaseId:
+      name: case_id
+      in: path
+      required: true
+      schema:
+        type: string
+      example: philosophers-n5
+    RunId:
+      name: run_id
+      in: path
+      required: true
+      schema:
+        type: string
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: lisage-session
+    bearer:
+      type: http
+      scheme: bearer
+      description: An RS256 JWT validated locally, or a PAT introspected at the IdP.
+  responses:
+    Problem:
+      description: >
+        The typed error: an RFC 9457 application/problem+json document
+        (the reason is stable and machine-readable: not_found,
+        not_published, bad_request, session_required, ...).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+  schemas:
+    ProblemDetails:
+      type: object
+      required:
+        - title
+        - status
+        - reason
+        - detail
+      properties:
+        title:
+          type: string
+        status:
+          type: integer
+        reason:
+          type: string
+        detail:
+          type: string
+    CaseFigure:
+      type: object
+      required:
+        - label
+        - value
+      properties:
+        label:
+          type: string
+          example: reachable states
+        value:
+          type: string
+          example: "152"
+    CaseEntry:
+      type: object
+      required:
+        - id
+        - title
+        - summary
+        - figures
+        - svg
+        - source
+      properties:
+        id:
+          type: string
+          example: philosophers-n5
+        title:
+          type: string
+        summary:
+          type: string
+        figures:
+          type: array
+          items:
+            $ref: "#/components/schemas/CaseFigure"
+        svg:
+          type: string
+          nullable: true
+          description: The committed SVG artifact name, or null until published.
+        source:
+          type: string
+          description: The corpus document the figures were measured in.
+    CasesManifest:
+      type: object
+      required:
+        - schema_version
+        - cases
+      properties:
+        schema_version:
+          type: integer
+          example: 1
+        cases:
+          type: array
+          items:
+            $ref: "#/components/schemas/CaseEntry"
+    RunRecord:
+      type: object
+      required:
+        - id
+        - request
+        - created_at_unix
+      properties:
+        id:
+          type: string
+        request:
+          type: string
+          description: The stored request bytes: the permalink.
+        created_at_unix:
+          type: integer
+          format: int64
+          description: Unix seconds.
