@@ -157,7 +157,9 @@ impl Store for InMemoryStore {
             let _ = owner;
             Ok(Vec::new())
         }
-    }    fn put_run_record(
+    }
+
+   fn put_run_record(
         &self,
         record: RunRecord,
     ) -> impl Future<Output = Result<(), StoreError>> + Send {
