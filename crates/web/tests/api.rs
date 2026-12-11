@@ -114,8 +114,7 @@ async fn an_unknown_case_is_a_typed_404() {
     );
     let problem: serde_json::Value = serde_json::from_str(&body).expect("json");
     assert_eq!(problem["reason"], "not_found");
-    assert_eq!(problem["status"], 404);
-}
+    assert_eq!(problem["status"], 404);}
 
 #[tokio::test]
 async fn the_case_svg_serves_the_corpus_diagram() {
@@ -173,8 +172,7 @@ async fn run_reads_require_credentials() {
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
         .unwrap();
-    let problem: serde_json::Value =
-        serde_json::from_slice(&bytes).expect("json");
+    let problem: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
     assert_eq!(problem["reason"], "session_required");
 }
 

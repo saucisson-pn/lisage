@@ -104,9 +104,7 @@ impl WorkshopRunRequest {
         let found = value
             .get("schema_version")
             .and_then(serde_json::Value::as_u64)
-            .ok_or_else(|| {
-                WorkshopSchemaError::Malformed("schema_version is missing".to_string())
-            })?;
+            .ok_or_else(|| WorkshopSchemaError::Malformed("schema_version is missing".into()))?;
         if found != u64::from(WORKSHOP_SCHEMA_VERSION) {
             return Err(WorkshopSchemaError::ForeignVersion {
                 found,

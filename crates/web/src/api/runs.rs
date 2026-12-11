@@ -52,6 +52,12 @@ pub struct InMemoryRunRecordSource {
     records: Mutex<HashMap<String, RunRecordView>>,
 }
 
+/// The lock-poisoned reason: both store operations cross the same lock,
+/// the reason is the same honest one.
+fn lock_poisoned() -> ApiError {
+    ApiError::Unavailable("lock poisoned".to_string())
+}
+
 impl InMemoryRunRecordSource {
     /// An empty store.
     pub fn new() -> Self {
@@ -69,18 +75,12 @@ impl Default for InMemoryRunRecordSource {
 
 impl RunRecordSource for InMemoryRunRecordSource {
     fn get(&self, run_id: &str) -> Result<Option<RunRecordView>, ApiError> {
-        let records = self
-            .records
-            .lock()
-            .map_err(|error| ApiError::Unavailable(error.to_string()))?;
+        let records = self.records.lock().map_err(|_| lock_poisoned())?;
         Ok(records.get(run_id).cloned())
     }
 
     fn put(&self, record: RunRecordView) -> Result<(), ApiError> {
-        let mut records = self
-            .records
-            .lock()
-            .map_err(|error| ApiError::Unavailable(error.to_string()))?;
+        let mut records = self.records.lock().map_err(|_| lock_poisoned())?;
         records.insert(record.id.clone(), record);
         Ok(())
     }
