@@ -5,6 +5,8 @@
 //! loopback service). The schema is created idempotently at connect time;
 //! on the VPS the database is the dedicated `lisage` database on the shared
 //! `repo-postgres-1` container (M1-8 doc), credentials via `DATABASE_URL`.
+//! Since M5-1 the run_records table carries a btree index on its owner
+//! column (ADR-0109).
 
 use std::future::Future;
 
@@ -73,7 +75,9 @@ impl PostgresStore {
                     owner TEXT NOT NULL REFERENCES accounts(id),
                     request TEXT NOT NULL,
                     created_at TIMESTAMPTZ NOT NULL
-                );",
+                );
+                CREATE INDEX IF NOT EXISTS run_records_owner_idx
+                    ON run_records (owner);",
             )
             .await
             .map_err(backend)
@@ -251,7 +255,23 @@ impl Store for PostgresStore {
         }
     }
 
-    fn put_run_record(
+    fn ensure_account(
+        &self,
+        account: Account,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        async move {
+            unimplemented!("probe stub")
+        }
+    }
+
+    fn list_run_records_by_owner(
+        &self,
+        owner: &AccountId,
+    ) -> impl Future<Output = Result<Vec<RunRecord>, StoreError>> + Send {
+        async move {
+            unimplemented!("probe stub")
+        }
+    }    fn put_run_record(
         &self,
         record: RunRecord,
     ) -> impl Future<Output = Result<(), StoreError>> + Send {

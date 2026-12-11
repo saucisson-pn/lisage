@@ -139,7 +139,23 @@ impl Store for InMemoryStore {
         }
     }
 
-    fn put_run_record(
+    fn ensure_account(
+        &self,
+        account: Account,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        async move {
+            unimplemented!("probe stub")
+        }
+    }
+
+    fn list_run_records_by_owner(
+        &self,
+        owner: &AccountId,
+    ) -> impl Future<Output = Result<Vec<RunRecord>, StoreError>> + Send {
+        async move {
+            unimplemented!("probe stub")
+        }
+    }    fn put_run_record(
         &self,
         record: RunRecord,
     ) -> impl Future<Output = Result<(), StoreError>> + Send {
