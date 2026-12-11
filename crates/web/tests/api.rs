@@ -185,10 +185,7 @@ async fn run_reads_require_credentials() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(
-        response
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .expect("ct"),
+        response.headers().get(header::CONTENT_TYPE).expect("ct"),
         "application/problem+json"
     );
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)

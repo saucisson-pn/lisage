@@ -94,10 +94,7 @@ mod tests {
         assert_eq!(content_type("styles.css"), "text/css; charset=utf-8");
         assert_eq!(content_type("diagram.svg"), "image/svg+xml");
         assert_eq!(content_type("favicon.ico"), "image/x-icon");
-        assert_eq!(
-            content_type("data.json"),
-            "application/json; charset=utf-8"
-        );
+        assert_eq!(content_type("data.json"), "application/json; charset=utf-8");
         assert_eq!(content_type("openapi.yaml"), "text/yaml; charset=utf-8");
         assert_eq!(content_type("robots.txt"), "text/plain; charset=utf-8");
         assert_eq!(content_type("font.woff2"), "font/woff2");

@@ -61,10 +61,7 @@ async fn the_api_zone_is_rate_limited_with_a_typed_refusal() {
         "application/problem+json"
     );
     // 1_000 is 40s into the 60s window: 20 seconds remain.
-    assert_eq!(
-        headers.get(header::RETRY_AFTER).expect("retry-after"),
-        "20"
-    );
+    assert_eq!(headers.get(header::RETRY_AFTER).expect("retry-after"), "20");
     let problem: serde_json::Value = serde_json::from_str(&body).expect("json");
     assert_eq!(problem["reason"], "rate_limited");
     assert_eq!(problem["status"], 429);

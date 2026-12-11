@@ -81,7 +81,9 @@ async fn the_public_surface_over_real_tcp() {
     let body = shell.text().await.expect("the shell body");
     assert!(body.contains("Lisage"), "the shell is branded: {body}");
     assert_eq!(
-        headers.get(reqwest::header::X_CONTENT_TYPE_OPTIONS).expect("xcto"),
+        headers
+            .get(reqwest::header::X_CONTENT_TYPE_OPTIONS)
+            .expect("xcto"),
         "nosniff"
     );
     let csp = headers
@@ -108,7 +110,10 @@ async fn the_public_surface_over_real_tcp() {
     let svg = get(&client, &base, "/api/cases/philosophers-n3/svg").await;
     assert_eq!(svg.status(), reqwest::StatusCode::OK);
     assert_eq!(
-        svg.headers().get(reqwest::header::CONTENT_TYPE).expect("ct"),
+        svg
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .expect("ct"),
         "image/svg+xml"
     );
     let svg_body = svg.text().await.expect("the svg body");
@@ -130,7 +135,10 @@ async fn the_public_surface_over_real_tcp() {
 
     let openapi = get(&client, &base, "/api/openapi.yaml").await;
     assert_eq!(
-        openapi.headers().get(reqwest::header::CONTENT_TYPE).expect("ct"),
+        openapi
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .expect("ct"),
         "text/yaml; charset=utf-8"
     );
     let openapi_body = openapi.text().await.expect("the document");
@@ -166,7 +174,10 @@ async fn head_and_the_spa_fallback_over_real_tcp() {
     let spa = get(&client, &base, "/workshop/philosophers-n5").await;
     assert_eq!(spa.status(), reqwest::StatusCode::OK);
     assert_eq!(
-        spa.headers().get(reqwest::header::CONTENT_TYPE).expect("ct"),
+        spa
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .expect("ct"),
         "text/html; charset=utf-8"
     );
     let missing = get(&client, &base, "/assets/does-not-exist.js").await;
@@ -253,11 +264,7 @@ async fn the_rate_limit_over_real_tcp() {
     assert_eq!(problem["reason"], "rate_limited");
 
     let probe = get(&client, &base, "/healthz").await;
-    assert_eq!(
-        probe.status(),
-        reqwest::StatusCode::OK,
-        "the probe is exempt"
-    );
+    assert_eq!(probe.status(), reqwest::StatusCode::OK, "the probe is exempt");
 
     server.abort();
 }
