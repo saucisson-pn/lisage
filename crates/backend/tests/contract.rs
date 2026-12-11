@@ -91,6 +91,12 @@ async fn contract<S: Store>(store: &S) {
         store.get_run_record(&record_id).await.unwrap(),
         Some(record)
     );
+
+    assert_ne!(
+        stored.display_name,
+        "renamed-later",
+        "ensure never rewrites an existing account"
+    );
 }
 
 #[tokio::test]
