@@ -91,6 +91,12 @@ async fn contract<S: Store>(store: &S) {
         store.get_run_record(&record_id).await.unwrap(),
         Some(record)
     );
+
+    let stored = store
+        .get_account(&account_id)
+        .await
+        .unwrap()
+        .expect("ensure keeps the account present");
 }
 
 #[tokio::test]
