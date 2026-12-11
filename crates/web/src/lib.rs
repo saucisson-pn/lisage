@@ -109,9 +109,11 @@ async fn healthz() -> &'static str {
 /// principal). The `/auth/*` routes mount only when the ADR-0108 flag
 /// is on (`AUTH_ISSUER` set, `AUTH_DISABLED` not `1`): default off
 /// (N1). A misconfiguration (e.g. `AUTH_DISABLED=1` outside dev/test)
-/// aborts startup loudly instead of silently disabling auth. The M4-2
-/// hardening middleware wraps the whole result last: the security and
-/// cache headers are defined exactly once and cover everything.
+/// aborts startup loudly instead of silently disabling auth. The M4-3
+/// rate limit covers the `/api/*` and `/auth/*` zones (the probes and
+/// the static shell are exempt), and the M4-2 hardening middleware
+/// wraps the whole result last: the security and cache headers are
+/// defined exactly once and cover everything, 429s included.
 pub fn app() -> Router {
     let router = Router::new()
         .route("/", get(index))
@@ -132,7 +134,12 @@ pub fn app() -> Router {
         Ok(None) => router,
         Err(error) => panic!("auth configuration: {error}"),
     };
-    router.layer(axum::middleware::from_fn(http::harden))
+    router
+        .layer(axum::middleware::from_fn_with_state(
+            api::budgets::RateLimitState::from_env(),
+            api::budgets::rate_limit_middleware,
+        ))
+        .layer(axum::middleware::from_fn(http::harden))
 }
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.

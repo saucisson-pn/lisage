@@ -13,12 +13,19 @@
 //! The durable ADR-0101 store wiring happens at the composition root
 //! (recorded follow-up, ADR-0108): reads cross the [`runs::RunRecordSource`]
 //! port, the in-process implementation ships here, as it did for the
-//! sessions and the verdicts at M3.
+//! sessions and the verdicts at M3. Since M4-3 the budgets (the
+//! request rate middleware and the per-scenario caps) live in
+//! [`budgets`], crossing the same store contract.
 
+pub mod budgets;
 pub mod gallery;
 pub mod runs;
 pub mod workshop;
 
+pub use budgets::{
+    InMemoryRateLimitStore, RateDecision, RateLimitState, RateLimitStore, RequestRateBudget,
+    ScenarioBudget, check_scenario_budget, rate_limit_middleware, scenario_budget,
+};
 pub use gallery::{CaseId, gallery_router};
 pub use runs::{InMemoryRunRecordSource, RunId, RunRecordSource, RunRecordView};
 pub use workshop::{WORKSHOP_SCHEMA_VERSION, WorkshopRunRequest, workshop_router};
@@ -33,7 +40,7 @@ use crate::auth::config::ProblemDetails;
 /// as one RFC 9457 `application/problem+json` payload - the same shape
 /// as the `/auth/*` surface (ADR-0108), one typed error contract per
 /// surface.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum ApiError {
     /// The addressed resource does not exist (or is not the caller's).
     NotFound(String),
@@ -44,6 +51,9 @@ pub enum ApiError {
     Invalid(String),
     /// A backing store refused or failed.
     Unavailable(String),
+    /// The caller exceeded its request budget (M4-3): the surface
+    /// refuses before doing the work.
+    TooManyRequests(String),
 }
 
 impl std::fmt::Display for ApiError {
@@ -53,6 +63,7 @@ impl std::fmt::Display for ApiError {
             ApiError::NotPublished(reason) => write!(f, "not published: {reason}"),
             ApiError::Invalid(reason) => write!(f, "invalid request: {reason}"),
             ApiError::Unavailable(reason) => write!(f, "store unavailable: {reason}"),
+            ApiError::TooManyRequests(reason) => write!(f, "too many requests: {reason}"),
         }
     }
 }
@@ -67,6 +78,7 @@ impl ApiError {
             ApiError::NotPublished(_) => "not_published",
             ApiError::Invalid(_) => "bad_request",
             ApiError::Unavailable(_) => "store_unavailable",
+            ApiError::TooManyRequests(_) => "rate_limited",
         }
     }
 
@@ -75,6 +87,7 @@ impl ApiError {
             ApiError::NotFound(_) | ApiError::NotPublished(_) => StatusCode::NOT_FOUND,
             ApiError::Invalid(_) => StatusCode::BAD_REQUEST,
             ApiError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
+            ApiError::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
         }
     }
 }
@@ -124,6 +137,11 @@ mod tests {
                 ApiError::Unavailable("lock".into()),
                 StatusCode::SERVICE_UNAVAILABLE,
                 "store_unavailable",
+            ),
+            (
+                ApiError::TooManyRequests("budget".into()),
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
             ),
         ];
         for (error, status, reason) in cases {

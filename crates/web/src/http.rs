@@ -13,9 +13,7 @@ use axum::middleware::Next;
 use axum::response::Response;
 
 /// The MIME table: the one place a file extension maps to a content
-/// type (the served assets and the API artifacts share it). A table,
-/// not a match: the arm count is data, not control flow, so the table
-/// can grow without moving the complexity budget.
+/// type (the served assets and the API artifacts share it).
 const MIME_TABLE: &[(&str, &str)] = &[
     ("html", "text/html; charset=utf-8"),
     ("js", "text/javascript; charset=utf-8"),

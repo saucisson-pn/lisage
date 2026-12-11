@@ -38,7 +38,7 @@ paths:
                 example: ok
   /robots.txt:
     get:
-      summary: Crawler policy: the gallery is public.
+      summary: "Crawler policy: the gallery is public."
       responses:
         "200":
           description: The robots policy.
@@ -51,6 +51,8 @@ paths:
       summary: The gallery manifest.
       description: Every corpus case with its measured figures and its source.
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "200":
           description: The manifest.
           content:
@@ -63,6 +65,8 @@ paths:
       parameters:
         - $ref: "#/components/parameters/CaseId"
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "200":
           description: The case entry.
           content:
@@ -81,6 +85,8 @@ paths:
       parameters:
         - $ref: "#/components/parameters/CaseId"
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "200":
           description: The SVG artifact.
           content:
@@ -103,6 +109,8 @@ paths:
       parameters:
         - $ref: "#/components/parameters/RunId"
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "200":
           description: The run record.
           content:
@@ -121,6 +129,8 @@ paths:
         /api/workshop-runs (born with the M5 write API, issue #40).
         The request is the permalink: replay is deterministic.
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "200":
           description: The schema document.
           content:
@@ -162,6 +172,20 @@ components:
       scheme: bearer
       description: An RS256 JWT validated locally, or a PAT introspected at the IdP.
   responses:
+    RateLimited:
+      description: >
+        The caller exceeded its request budget (the fixed-window rate
+        limit over the /api and /auth zones): the problem+json reason is
+        rate_limited, and the Retry-After header carries the seconds until
+        the window resets.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
     Problem:
       description: >
         The typed error: an RFC 9457 application/problem+json document
@@ -252,7 +276,7 @@ components:
           type: string
         request:
           type: string
-          description: The stored request bytes: the permalink.
+          description: "The stored request bytes: the permalink."
         created_at_unix:
           type: integer
           format: int64
