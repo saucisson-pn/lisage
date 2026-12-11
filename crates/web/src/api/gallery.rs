@@ -121,38 +121,3 @@ async fn case_page(
     tracing::debug!(case = %case.id, "api gallery: case page served");
     Ok(Json(case.clone()))
 }
-
-/// `GET /api/cases/{case_id}/svg` - the committed diagram artifact.
-async fn case_svg(
-    State(state): State<GalleryState>,
-    Path(case_id): Path<String>,
-) -> Result<Response, ApiError> {
-    let case = state
-        .case(&case_id)
-        .ok_or_else(|| ApiError::NotFound(format!("case {case_id} is not in the manifest")))?;
-    let svg = case
-        .svg
-        .as_ref()
-        .ok_or_else(|| ApiError::NotPublished(format!("case {case_id} has no published svg yet")))?;
-    let file = CaseAssets::get(svg).ok_or_else(|| {
-        ApiError::Unavailable(format!(
-            "case {case_id} names the svg {svg} but it is not embedded"
-        ))
-    })?;
-    tracing::debug!(case = %case.id, "api gallery: svg served");
-    Ok((
-        [(header::CONTENT_TYPE, content_type(svg))],
-        file.data.into_owned(),
-    )
-        .into_response())
-}
-
-/// The gallery router: the public zone, mounted unconditionally (the
-/// landing and the gallery emit no authenticated request).
-pub fn gallery_router() -> Router {
-    Router::new()
-        .route("/api/cases", get(list_cases))
-        .route("/api/cases/{case_id}", get(case_page))
-        .route("/api/cases/{case_id}/svg", get(case_svg))
-        .with_state(GalleryState::load())
-}
