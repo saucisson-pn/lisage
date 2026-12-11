@@ -12,12 +12,12 @@ use lisage_web::api::runs::protected_api_router;
 use lisage_web::api::{
     InMemoryRunRecordSource, RunRecordSource, RunRecordView, WORKSHOP_SCHEMA_VERSION,
 };
+use lisage_web::app;
 use lisage_web::auth::oidc::OidcClient;
 use lisage_web::auth::routes::AuthState;
 use lisage_web::auth::session::InMemorySessionStore;
 use lisage_web::auth::verdicts::InMemoryVerdictStore;
 use lisage_web::auth::{AuthConfig, DEV_BYPASS_SUBJECT, SESSION_TTL};
-use lisage_web::app;
 use tower::ServiceExt;
 
 async fn get(uri: &str) -> (StatusCode, axum::http::HeaderMap, String) {
