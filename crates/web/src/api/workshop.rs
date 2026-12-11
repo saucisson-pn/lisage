@@ -14,6 +14,8 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
+use super::budgets::scenario_budget;
+
 /// The workshop request schema version (F5).
 pub const WORKSHOP_SCHEMA_VERSION: u32 = 1;
 
@@ -122,6 +124,8 @@ impl WorkshopRunRequest {
 /// (M4-2); it leaks nothing and the permalink needs it before login.
 async fn workshop_schema() -> Json<serde_json::Value> {
     tracing::debug!(version = WORKSHOP_SCHEMA_VERSION, "api workshop: schema served");
+    let philosophers = scenario_budget(ScenarioName::Philosophers);
+    let sliding_window = scenario_budget(ScenarioName::SlidingWindow);
     Json(serde_json::json!({
         "schema_version": WORKSHOP_SCHEMA_VERSION,
         "method": "POST",
@@ -131,7 +135,7 @@ async fn workshop_schema() -> Json<serde_json::Value> {
         "request": {
             "schema_version": "u32, must equal 1; foreign versions are hard-rejected (F5)",
             "scenario": "philosophers | sliding_window",
-            "n": "u32, bounded by the per-scenario budget (issue #37)",
+            "n": "u32, bounded by the per-scenario budget (see budgets)",
             "order": "positional",
             "encoding": "absolute | relative",
             "switches": {
@@ -144,6 +148,19 @@ async fn workshop_schema() -> Json<serde_json::Value> {
             "report": "the measured report (the shared/paths/unfolded triptych)",
             "trace": "the JSONL event trace (its format is versioned by M6-1, issue #43)",
             "svg": "the diagram rendered by the reader"
+        },
+        "budgets": {
+            "mechanism": "one budget family through the store contract (issue #37)",
+            "philosophers": {
+                "max_n": philosophers.max_n,
+                "max_time_seconds": philosophers.max_time_seconds,
+                "max_memory_bytes": philosophers.max_memory_bytes
+            },
+            "sliding_window": {
+                "max_n": sliding_window.max_n,
+                "max_time_seconds": sliding_window.max_time_seconds,
+                "max_memory_bytes": sliding_window.max_memory_bytes
+            }
         }
     }))
 }
