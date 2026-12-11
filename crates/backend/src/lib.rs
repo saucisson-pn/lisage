@@ -100,6 +100,22 @@ pub trait Store: Send + Sync {
         id: &AccountId,
     ) -> impl Future<Output = Result<Option<Account>, StoreError>> + Send;
 
+    /// Ensure the account exists: create it when absent, keep the
+    /// existing row when present - idempotent, never `Conflict`, never a
+    /// rewrite (first-write-wins). The account id is the IdP subject; the
+    /// M5-2 write route calls this at the door (ADR-0109).
+    fn ensure_account(
+        &self,
+        account: Account,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    /// List the owner's run records, oldest first (ties by id): the
+    /// per-user scoping of M5-1 (ADR-0109). The durable store owns the
+    /// owner index; no caller ever sees another owner's records.
+    fn list_run_records_by_owner(
+        &self,
+        owner: &AccountId,
+    ) -> impl Future<Output = Result<Vec<RunRecord>, StoreError>> + Send;
+
     /// Persist a run record, replacing any existing one with the same id.
     fn put_run_record(
         &self,
