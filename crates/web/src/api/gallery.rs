@@ -62,3 +62,96 @@ pub struct CasesManifest {
     pub schema_version: u32,
     pub cases: Vec<CaseEntry>,
 }
+
+/// Gallery state: the parsed manifest, loaded once at the composition
+/// root. A malformed manifest is a startup failure - the pinned tests
+/// keep the committed file valid, and a broken build fails loudly
+/// instead of serving errors per request.
+#[derive(Clone)]
+pub struct GalleryState {
+    manifest: CasesManifest,
+}
+
+impl GalleryState {
+    /// Parse and check the embedded manifest.
+    pub fn load() -> Self {
+        let bytes = CaseAssets::get("cases.json").expect("cases.json is embedded");
+        let manifest: CasesManifest = serde_json::from_slice(&bytes.data)
+            .unwrap_or_else(|error| panic!("cases.json is malformed: {error}"));
+        assert!(
+            manifest.schema_version == CASES_SCHEMA_VERSION,
+            "cases.json schema version {} is not {CASES_SCHEMA_VERSION}",
+            manifest.schema_version
+        );
+        for case in &manifest.cases {
+            if let Some(svg) = &case.svg {
+                assert!(
+                    CaseAssets::get(svg).is_some(),
+                    "case {} names the svg {svg} but it is not embedded",
+                    case.id
+                );
+            }
+        }
+        Self { manifest }
+    }
+
+    fn case(&self, case_id: &str) -> Option<&CaseEntry> {
+        self.manifest.cases.iter().find(|case| case.id == case_id)
+    }
+}
+
+/// `GET /api/cases` - the manifest: every case with its figures and
+/// its corpus source.
+async fn list_cases(State(state): State<GalleryState>) -> Json<CasesManifest> {
+    tracing::debug!(
+        count = state.manifest.cases.len(),
+        "api gallery: manifest served"
+    );
+    Json(state.manifest.clone())
+}
+
+/// `GET /api/cases/{case_id}` - one case page's data.
+async fn case_page(
+    State(state): State<GalleryState>,
+    Path(case_id): Path<String>,
+) -> Result<Json<CaseEntry>, ApiError> {
+    let case = state
+        .case(&case_id)
+        .ok_or_else(|| ApiError::NotFound(format!("case {case_id} is not in the manifest")))?;
+    tracing::debug!(case = %case.id, "api gallery: case page served");
+    Ok(Json(case.clone()))
+}
+
+/// `GET /api/cases/{case_id}/svg` - the committed diagram artifact.
+async fn case_svg(
+    State(state): State<GalleryState>,
+    Path(case_id): Path<String>,
+) -> Result<Response, ApiError> {
+    let case = state
+        .case(&case_id)
+        .ok_or_else(|| ApiError::NotFound(format!("case {case_id} is not in the manifest")))?;
+    let svg = case
+        .svg
+        .as_ref()
+        .ok_or_else(|| ApiError::NotPublished(format!("case {case_id} has no published svg yet")))?;
+    let file = CaseAssets::get(svg).ok_or_else(|| {
+        ApiError::Unavailable(format!(
+            "case {case_id} names the svg {svg} but it is not embedded"
+        ))
+    })?;
+    tracing::debug!(case = %case.id, "api gallery: svg served");
+    Ok((
+        [(header::CONTENT_TYPE, content_type(svg))],
+        file.data.into_owned(),
+    )
+        .into_response())
+}
+
+/// The gallery router: the public zone, mounted unconditionally (the
+/// landing and the gallery emit no authenticated request).
+pub fn gallery_router() -> Router {
+    Router::new()
+        .route("/api/cases", get(list_cases))
+        .route("/api/cases/{case_id}", get(case_page))
+        .route("/api/cases/{case_id}/svg", get(case_svg))
+        .with_state(GalleryState::load())
