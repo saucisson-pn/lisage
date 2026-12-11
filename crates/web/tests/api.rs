@@ -312,8 +312,9 @@ async fn the_run_list_is_owner_scoped_and_ordered() {
 #[tokio::test]
 async fn the_run_list_paginates() {
     let runs = Arc::new(InMemoryRunRecordSource::new());
-    RunRecordSource::put(&*runs, seed_at("run-a", DEV_BYPASS_SUBJECT, SystemTime::UNIX_EPOCH)).expect("seed");
-    RunRecordSource::put(&*runs, seed_at("run-b", DEV_BYPASS_SUBJECT, SystemTime::UNIX_EPOCH)).expect("seed");
+    let epoch = SystemTime::UNIX_EPOCH;
+    RunRecordSource::put(&*runs, seed_at("run-a", DEV_BYPASS_SUBJECT, epoch)).expect("seed");
+    RunRecordSource::put(&*runs, seed_at("run-b", DEV_BYPASS_SUBJECT, epoch)).expect("seed");
     let router = protected_api_router(state(true, runs));
 
     let response = router
