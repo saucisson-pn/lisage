@@ -121,3 +121,83 @@ async fn case_page(
     tracing::debug!(case = %case.id, "api gallery: case page served");
     Ok(Json(case.clone()))
 }
+
+/// `GET /api/cases/{case_id}/svg` - the committed diagram artifact.
+async fn case_svg(
+    State(state): State<GalleryState>,
+    Path(case_id): Path<String>,
+) -> Result<Response, ApiError> {
+    let case = state
+        .case(&case_id)
+        .ok_or_else(|| ApiError::NotFound(format!("case {case_id} is not in the manifest")))?;
+    let svg = case
+        .svg
+        .as_ref()
+        .ok_or_else(|| ApiError::NotPublished(format!("case {case_id} has no published svg yet")))?;
+    let file = CaseAssets::get(svg).ok_or_else(|| {
+        ApiError::Unavailable(format!("case {case_id} names the svg {svg} but it is not embedded"))
+    })?;
+    tracing::debug!(case = %case.id, "api gallery: svg served");
+    Ok((
+        [(header::CONTENT_TYPE, content_type(svg))],
+        file.data.into_owned(),
+    )
+        .into_response())
+}
+
+/// The gallery router: the public zone, mounted unconditionally (the
+/// landing and the gallery emit no authenticated request).
+pub fn gallery_router() -> Router {
+    Router::new()
+        .route("/api/cases", get(list_cases))
+        .route("/api/cases/{case_id}", get(case_page))
+        .route("/api/cases/{case_id}/svg", get(case_svg))
+        .with_state(GalleryState::load())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_committed_manifest_parses_and_holds_the_corpus_cases() {
+        let state = GalleryState::load();
+        let ids: Vec<&str> = state
+            .manifest
+            .cases
+            .iter()
+            .map(|case| case.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            ["philosophers-n3", "philosophers-n4", "philosophers-n5", "sliding-window"],
+            "the corpus cases, in manifest order"
+        );
+        for case in &state.manifest.cases {
+            assert!(!case.figures.is_empty(), "case {} carries figures", case.id);
+            assert!(
+                case.source.starts_with("docs/"),
+                "case {} cites its corpus source",
+                case.id
+            );
+        }
+    }
+
+    #[test]
+    fn every_published_svg_is_actually_embedded() {
+        let state = GalleryState::load();
+        let philosophers_svg = "philosophers-7-forms.svg";
+        for case in &state.manifest.cases {
+            if let Some(svg) = &case.svg {
+                assert_eq!(svg, philosophers_svg, "case {} svg", case.id);
+                assert!(CaseAssets::get(svg).is_some());
+            }
+        }
+        assert!(
+            CaseAssets::get(philosophers_svg)
+                .expect("the corpus svg is embedded")
+                .data
+                .starts_with(b"<svg")
+        );
+    }
+}
