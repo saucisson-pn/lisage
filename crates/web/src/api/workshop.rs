@@ -95,3 +95,30 @@ impl std::fmt::Display for WorkshopSchemaError {
 }
 
 impl std::error::Error for WorkshopSchemaError {}
+
+impl WorkshopRunRequest {
+    /// Parse a request payload; the version gate runs before anything
+    /// else: a foreign version is hard-rejected, superseded or unknown
+    /// alike (F5).
+    pub fn parse(payload: &str) -> Result<Self, WorkshopSchemaError> {
+        let value: serde_json::Value = serde_json::from_str(payload)
+            .map_err(|error| WorkshopSchemaError::Malformed(error.to_string()))?;
+        let found = value
+            .get("schema_version")
+            .and_then(serde_json::Value::as_u64)
+            .ok_or_else(|| WorkshopSchemaError::Malformed("schema_version is missing".into()))?;
+        if found != u64::from(WORKSHOP_SCHEMA_VERSION) {
+            return Err(WorkshopSchemaError::ForeignVersion {
+                found,
+                expected: WORKSHOP_SCHEMA_VERSION,
+            });
+        }
+        serde_json::from_value(value)
+            .map_err(|error| WorkshopSchemaError::Malformed(error.to_string()))
+    }
+}
+
+/// The workshop schema router (a public contract document).
+pub fn workshop_router() -> Router {
+    Router::new().route("/api/workshop/schema", get(workshop_schema))
+}
