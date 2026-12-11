@@ -74,11 +74,10 @@ pub struct GalleryState {
 
 impl GalleryState {
     /// Parse and check the embedded manifest.
-    pub fn load() -> Self {
         todo!()
     }
 
 
     fn case(&self, case_id: &str) -> Option<&CaseEntry> {
         self.manifest.cases.iter().find(|case| case.id == case_id)
-    }
+}
