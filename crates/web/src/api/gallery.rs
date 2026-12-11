@@ -75,10 +75,27 @@ pub struct GalleryState {
 impl GalleryState {
     /// Parse and check the embedded manifest.
     pub fn load() -> Self {
-        todo!()
+        let bytes = CaseAssets::get("cases.json").expect("cases.json is embedded");
+        let manifest: CasesManifest = serde_json::from_slice(&bytes.data)
+            .unwrap_or_else(|error| panic!("cases.json is malformed: {error}"));
+        assert!(
+            manifest.schema_version == CASES_SCHEMA_VERSION,
+            "cases.json schema version {} is not {CASES_SCHEMA_VERSION}",
+            manifest.schema_version
+        );
+        for case in &manifest.cases {
+            if let Some(svg) = &case.svg {
+                assert!(
+                    CaseAssets::get(svg).is_some(),
+                    "case {} names the svg {svg} but it is not embedded",
+                    case.id
+                );
+            }
+        }
+        Self { manifest }
     }
-
 
     fn case(&self, case_id: &str) -> Option<&CaseEntry> {
         self.manifest.cases.iter().find(|case| case.id == case_id)
+    }
 }
