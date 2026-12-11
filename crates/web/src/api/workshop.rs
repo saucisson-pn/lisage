@@ -14,7 +14,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
-use super::budgets::scenario_budget;
+use super::budgets::{ScenarioBudget, scenario_budget};
 
 /// The workshop request schema version (F5).
 pub const WORKSHOP_SCHEMA_VERSION: u32 = 1;
@@ -118,51 +118,111 @@ impl WorkshopRunRequest {
     }
 }
 
+/// The served document (M4-1): the typed form of the schema served at
+/// `GET /api/workshop/schema`. Every served JSON crossing this surface
+/// is the serialization of a named type - the same typed-contract
+/// pattern as the problem+json payload (ADR-0108) - never an ad-hoc
+/// literal: the document is checked by the compiler, not by string
+/// editing.
+#[derive(Serialize)]
+struct WorkshopSchemaSwitches {
+    collapse_absent: &'static str,
+    generalized_default: &'static str,
+}
+
+#[derive(Serialize)]
+struct WorkshopSchemaRequest {
+    schema_version: &'static str,
+    scenario: &'static str,
+    n: &'static str,
+    order: &'static str,
+    encoding: &'static str,
+    switches: WorkshopSchemaSwitches,
+    composite_anchor: &'static str,
+}
+
+#[derive(Serialize)]
+struct WorkshopSchemaResponse {
+    report: &'static str,
+    trace: &'static str,
+    svg: &'static str,
+}
+
+#[derive(Serialize)]
+struct WorkshopSchemaBudget {
+    max_n: u32,
+    max_time_seconds: u64,
+    max_memory_bytes: u64,
+}
+
+/// One scenario budget as the document serves it: the same values the
+/// store contract enforces ([`super::budgets::scenario_budget`]).
+fn budget_view(budget: ScenarioBudget) -> WorkshopSchemaBudget {
+    WorkshopSchemaBudget {
+        max_n: budget.max_n,
+        max_time_seconds: budget.max_time_seconds,
+        max_memory_bytes: budget.max_memory_bytes,
+    }
+}
+
+#[derive(Serialize)]
+struct WorkshopSchemaBudgets {
+    mechanism: &'static str,
+    philosophers: WorkshopSchemaBudget,
+    sliding_window: WorkshopSchemaBudget,
+}
+
+#[derive(Serialize)]
+struct WorkshopSchemaDocument {
+    schema_version: u32,
+    method: &'static str,
+    path: &'static str,
+    availability: &'static str,
+    permalink: &'static str,
+    request: WorkshopSchemaRequest,
+    response: WorkshopSchemaResponse,
+    budgets: WorkshopSchemaBudgets,
+}
+
 /// `GET /api/workshop/schema` - the served contract document: the
 /// request this schema accepts and the response envelope the run route
 /// will emit. Public: a contract document, like the OpenAPI surface
 /// (M4-2); it leaks nothing and the permalink needs it before login.
-async fn workshop_schema() -> Json<serde_json::Value> {
-    tracing::debug!(version = WORKSHOP_SCHEMA_VERSION, "api workshop: schema served");
-    let philosophers = scenario_budget(ScenarioName::Philosophers);
-    let sliding_window = scenario_budget(ScenarioName::SlidingWindow);
-    Json(serde_json::json!({
-        "schema_version": WORKSHOP_SCHEMA_VERSION,
-        "method": "POST",
-        "path": "/api/workshop-runs",
-        "availability": "declared; the route is born with the M5 write API (issue #40)",
-        "permalink": "the request is the permalink: replay is deterministic",
-        "request": {
-            "schema_version": "u32, must equal 1; foreign versions are hard-rejected (F5)",
-            "scenario": "philosophers | sliding_window",
-            "n": "u32, bounded by the per-scenario budget (see budgets)",
-            "order": "positional",
-            "encoding": "absolute | relative",
-            "switches": {
-                "collapse_absent": "bool (R-collapse: the absent collapses)",
-                "generalized_default": "bool (D-abs: the generalized default)",
+async fn workshop_schema() -> Json<WorkshopSchemaDocument> {
+    tracing::debug!(
+        version = WORKSHOP_SCHEMA_VERSION,
+        "api workshop: schema served"
+    );
+    let document = WorkshopSchemaDocument {
+        schema_version: WORKSHOP_SCHEMA_VERSION,
+        method: "POST",
+        path: "/api/workshop-runs",
+        availability: "declared; the route is born with the M5 write API (issue #40)",
+        permalink: "the request is the permalink: replay is deterministic",
+        request: WorkshopSchemaRequest {
+            schema_version: "u32, must equal 1; foreign versions are hard-rejected (F5)",
+            scenario: "philosophers | sliding_window",
+            n: "u32, bounded by the per-scenario budget (see budgets)",
+            order: "positional",
+            encoding: "absolute | relative",
+            switches: WorkshopSchemaSwitches {
+                collapse_absent: "bool (R-collapse: the absent collapses)",
+                generalized_default: "bool (D-abs: the generalized default)",
             },
-            "composite_anchor": "string | null (offsets named per fragment; the sliding window's)",
+            composite_anchor: "string | null (offsets named per fragment; the sliding window's)",
         },
-        "response": {
-            "report": "the measured report (the shared/paths/unfolded triptych)",
-            "trace": "the JSONL event trace (its format is versioned by M6-1, issue #43)",
-            "svg": "the diagram rendered by the reader",
+        response: WorkshopSchemaResponse {
+            report: "the measured report (the shared/paths/unfolded triptych)",
+            trace: "the JSONL event trace (its format is versioned by M6-1, issue #43)",
+            svg: "the diagram rendered by the reader",
         },
-        "budgets": {
-            "mechanism": "one budget family through the store contract (issue #37)",
-            "philosophers": {
-                "max_n": philosophers.max_n,
-                "max_time_seconds": philosophers.max_time_seconds,
-                "max_memory_bytes": philosophers.max_memory_bytes,
-            },
-            "sliding_window": {
-                "max_n": sliding_window.max_n,
-                "max_time_seconds": sliding_window.max_time_seconds,
-                "max_memory_bytes": sliding_window.max_memory_bytes,
-            },
+        budgets: WorkshopSchemaBudgets {
+            mechanism: "one budget family through the store contract (issue #37)",
+            philosophers: budget_view(scenario_budget(ScenarioName::Philosophers)),
+            sliding_window: budget_view(scenario_budget(ScenarioName::SlidingWindow)),
         },
-    }))
+    };
+    Json(document)
 }
 
 /// The workshop schema router (a public contract document).
