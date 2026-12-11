@@ -1,0 +1,459 @@
+//! The saturation kernel by rounds (M2-8, issue #20, specification
+//! 7): the additive schema closure of a step transduction over a
+//! corpus held in the pool.
+//!
+//! One round runs the step over the current corpus, images every
+//! node, and chains the image into the corpus with the declared merge
+//! of M2-7 (issue #19) - the additive API: `next = current + image`.
+//! A sterile round (the merge returns the current node itself) is the
+//! fixpoint, and the saturation returns it with the number of rounds
+//! executed, the sterile one included.
+//!
+//! The policy selects the levels the step may fire on. Static takes
+//! the declared schedule; AutoDetected starts from every level and,
+//! after each round, keeps only the levels the image actually moved -
+//! the schedule narrows to the fertile levels by observation, and an
+//! empty schedule ends the kernel on the current merge (the levels
+//! went sterile together, the corpus is closed).
+//!
+//! The level restriction is a wrapper ([`RestrictedToLevels`]) around
+//! the step, not a branch in the kernel: the wrapper forwards the
+//! fire to its inner step when the level is scheduled, and rebuilds
+//! the identity image of the node otherwise - the same diagram, the
+//! arcs pointing at the transduced children. The wrapper marks every
+//! level whose image differs from its input, which is exactly what
+//! AutoDetected reads, and its fingerprint differs from the inner
+//! one, so the two never share a computed table.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use crate::error::CoreError;
+use crate::interface::{Controller, Form, Level, NodeId, Pool};
+use crate::observer::Observer;
+use crate::step::{EffectMemory, MemoryPolicy, PhiOutContext, StepTransduction, Transducer};
+use crate::transduction::{ANCHOR, MapAxis, merge};
+
+/// The safety bound of the round kernel: statement T2 bounds the
+/// closure of a bounded schema, so the kernel terminates; the bound
+/// only catches a regression (a step that keeps minting sterile
+/// rounds would spin forever).
+pub const BOUND_ITERATIONS: u32 = 1_000;
+
+/// The fingerprint salt of the restriction wrapper.
+const SEL_WRAPPER: u64 = 0x5A7A_0000_0000_0000;
+
+/// The level schedule of the saturation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PolicySaturation {
+    /// The declared schedule: the step fires on these levels only.
+    Static(Vec<Level>),
+    /// The observed schedule: start from every level, keep the
+    /// levels whose image moved after each round.
+    AutoDetected,
+}
+
+/// The parameters of the saturation kernels: the step, the policy,
+/// the pool to read and write through, the controller and axis the
+/// declared merge needs, the initial corpus, and the number of levels
+/// the AutoDetected policy starts from.
+pub struct SaturationParameters<'a, T, P, C>
+where
+    T: StepTransduction,
+    P: Pool<Key = T::Key, Payload = T::Payload>,
+    C: Controller<Key = T::Key, Payload = T::Payload>,
+{
+    /// The step transduction fired at every scheduled level.
+    pub step: &'a T,
+    /// The level schedule.
+    pub policy: &'a PolicySaturation,
+    /// The pool holding the corpus.
+    pub pool: &'a mut P,
+    /// The controller of the declared merge.
+    pub controller: &'a C,
+    /// The map axis of the corpus encoding.
+    pub axis: &'a MapAxis<T::Key>,
+    /// The initial corpus.
+    pub initial: NodeId,
+    /// The number of levels AutoDetected starts from.
+    pub number_levels: u32,
+    /// The trace observer of the kernels, `None` to keep the trace
+    /// off (feature behind a flag, default off).
+    pub observer: Option<Arc<dyn Observer>>,
+}
+
+/// The result of a saturation: the fixpoint node and the iteration
+/// count of the kernel - the rounds executed for the round kernel,
+/// the local firings for the in-place one (issue #20).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResultSaturation {
+    /// The saturated corpus.
+    pub node: NodeId,
+    /// The kernel iterations: rounds for [`saturate`], local firings
+    /// for [`crate::inplace::saturate_in_place`].
+    pub iterations: u32,
+}
+
+/// The level-restriction wrapper: forwards the fire to the inner step
+/// on a scheduled level, rebuilds the identity image otherwise, and
+/// records every level whose image moved. The wrapper clones with its
+/// inner step, so the kernels mint a fresh one per round.
+pub struct RestrictedToLevels<T: StepTransduction> {
+    inner: T,
+    active: Vec<Level>,
+    modified: BTreeSet<Level>,
+}
+
+impl<T: StepTransduction> RestrictedToLevels<T> {
+    /// Wraps the step over the schedule.
+    pub fn new(inner: T, active: Vec<Level>) -> Self {
+        RestrictedToLevels {
+            inner,
+            active,
+            modified: BTreeSet::new(),
+        }
+    }
+
+    /// The levels whose image differed from their input so far.
+    pub fn modified_levels(&self) -> BTreeSet<Level> {
+        self.modified.clone()
+    }
+}
+
+impl<T: StepTransduction> StepTransduction for RestrictedToLevels<T> {
+    type Key = T::Key;
+    type Payload = T::Payload;
+    type H = T::H;
+    type S = T::S;
+    type M = T::M;
+
+    fn fingerprint(&self) -> u64 {
+        self.inner.fingerprint() ^ SEL_WRAPPER
+    }
+
+    fn h0(&self) -> T::H {
+        self.inner.h0()
+    }
+
+    fn phi_disp(&self, level: Level, h: &T::H, key: &T::Key) -> T::H {
+        self.inner.phi_disp(level, h, key)
+    }
+
+    fn phi_aggr(
+        &self,
+        level: Level,
+        h: &T::H,
+        arcs: &BTreeMap<T::Key, (Option<Level>, T::S)>,
+    ) -> T::S {
+        self.inner.phi_aggr(level, h, arcs)
+    }
+
+    fn psi<P: Pool<Key = T::Key, Payload = T::Payload>>(
+        &self,
+        pool: &mut P,
+        payload: &T::Payload,
+        h: &T::H,
+    ) -> (NodeId, T::S) {
+        self.inner.psi(pool, payload, h)
+    }
+
+    fn phi_out<P: Pool<Key = T::Key, Payload = T::Payload>>(
+        &mut self,
+        pool: &mut P,
+        ctx: PhiOutContext<'_, Self>,
+    ) -> (NodeId, EffectMemory<T::M>) {
+        if self.active.contains(&ctx.level) {
+            let input = ctx.input;
+            let level = ctx.level;
+            let inner = PhiOutContext {
+                level: ctx.level,
+                h: ctx.h,
+                arcs: ctx.arcs,
+                memory: ctx.memory.reborrow(),
+                input: ctx.input,
+            };
+            let (node, effect) = self.inner.phi_out(pool, inner);
+            if node != input {
+                self.modified.insert(level);
+            }
+            (node, effect)
+        } else {
+            let arcs = ctx
+                .arcs
+                .into_iter()
+                .map(|(key, (node, _))| (key, node))
+                .collect();
+            let node = pool.intern(
+                ANCHOR,
+                Form::Node {
+                    level: ctx.level,
+                    arcs,
+                },
+            );
+            (node, EffectMemory::new())
+        }
+    }
+}
+
+/// The round kernel (M2-8, issue #20): saturates the corpus by
+/// image-then-merge rounds until a sterile round returns the current
+/// node, or an empty AutoDetected schedule ends on the current merge.
+pub fn saturate<T, P, C>(
+    params: &mut SaturationParameters<'_, T, P, C>,
+) -> Result<ResultSaturation, CoreError>
+where
+    T: StepTransduction + Clone,
+    P: Pool<Key = T::Key, Payload = T::Payload>,
+    C: Controller<Key = T::Key, Payload = T::Payload>,
+{
+    let mut active: Vec<Level> = match params.policy {
+        PolicySaturation::Static(levels) => levels.clone(),
+        PolicySaturation::AutoDetected => (0..params.number_levels).map(Level).collect(),
+    };
+    let mut current = params.initial;
+    let mut iterations = 0u32;
+    loop {
+        iterations += 1;
+        if iterations > BOUND_ITERATIONS {
+            return Err(CoreError::NonTermination {
+                bound: BOUND_ITERATIONS,
+            });
+        }
+        let wrapper = RestrictedToLevels::new(params.step.clone(), active.clone());
+        let mut runner = match &params.observer {
+            Some(observer) => {
+                Transducer::with_observer(wrapper, MemoryPolicy::PerLevel, Arc::clone(observer))
+            }
+            None => Transducer::with_policy(wrapper, MemoryPolicy::PerLevel),
+        };
+        let (image, _) = runner.run_same_pool(&mut *params.pool, current);
+        let next = merge(
+            &mut *params.pool,
+            params.controller,
+            params.axis,
+            current,
+            image,
+        );
+        if next == current {
+            return Ok(ResultSaturation {
+                node: current,
+                iterations,
+            });
+        }
+        if matches!(params.policy, PolicySaturation::AutoDetected) {
+            let modified = runner.step().modified_levels();
+            active.retain(|level| modified.contains(level));
+            if active.is_empty() {
+                return Ok(ResultSaturation {
+                    node: next,
+                    iterations,
+                });
+            }
+        }
+        current = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use crate::observer::CoreEvent;
+    use crate::step::test_universe::{IncStep, inc_axis, inc_initial, inc_pool};
+    use crate::trace::TraceEvent;
+    use crate::transduction::count;
+
+    use super::*;
+
+    #[test]
+    fn the_static_policy_reaches_the_increment_closure() {
+        let axis = inc_axis();
+        let mut pool = inc_pool();
+        let initial = inc_initial(&mut pool);
+        let step = IncStep::new();
+        let controller = crate::step::test_universe::IncReading {
+            keys: crate::step::test_universe::IncKeys,
+        };
+        let policy = PolicySaturation::Static(vec![Level(1)]);
+        let mut params = SaturationParameters {
+            observer: None,
+            step: &step,
+            policy: &policy,
+            pool: &mut pool,
+            controller: &controller,
+            axis: &axis,
+            initial,
+            number_levels: 2,
+        };
+        let result = saturate(&mut params).expect("the increment closure saturates");
+        assert_eq!(
+            count(&pool, &controller, &axis, result.node),
+            2,
+            "the closure of {{0}} under the increment is {{0, 1}}"
+        );
+        let form = pool
+            .resolve(result.node)
+            .expect("the pool resolves interned nodes");
+        let Form::Node { level, arcs } = form else {
+            panic!("the presence guard keeps the root a node");
+        };
+        assert_eq!(level, Level(0), "the root stays at the presence level");
+        assert!(
+            arcs.contains_key(&1),
+            "the present edge survived the closure"
+        );
+        let child = pool
+            .resolve(arcs[&1])
+            .expect("the pool resolves interned nodes");
+        assert!(
+            matches!(child, Form::Terminal(true)),
+            "the value node covered-unanimous collapsed to the terminal"
+        );
+    }
+
+    #[test]
+    fn the_auto_detected_policy_matches_static() {
+        let axis = inc_axis();
+        let mut pool = inc_pool();
+        let initial = inc_initial(&mut pool);
+        let step = IncStep::new();
+        let controller = crate::step::test_universe::IncReading {
+            keys: crate::step::test_universe::IncKeys,
+        };
+        let static_policy = PolicySaturation::Static(vec![Level(1)]);
+        let mut params = SaturationParameters {
+            observer: None,
+            step: &step,
+            policy: &static_policy,
+            pool: &mut pool,
+            controller: &controller,
+            axis: &axis,
+            initial,
+            number_levels: 2,
+        };
+        let node_static = saturate(&mut params)
+            .expect("the static schedule saturates")
+            .node;
+        let auto_policy = PolicySaturation::AutoDetected;
+        let mut params = SaturationParameters {
+            observer: None,
+            step: &step,
+            policy: &auto_policy,
+            pool: &mut pool,
+            controller: &controller,
+            axis: &axis,
+            initial,
+            number_levels: 2,
+        };
+        let result_auto = saturate(&mut params).expect("the detected schedule saturates");
+        assert_eq!(
+            result_auto.node, node_static,
+            "the observed schedule narrows to the same fixpoint"
+        );
+        assert!(
+            result_auto.iterations >= 1,
+            "the kernel ran at least one round"
+        );
+    }
+
+    #[test]
+    fn a_terminal_initial_is_its_own_fixpoint() {
+        let axis = inc_axis();
+        let mut pool = inc_pool();
+        let top = pool.intern(ANCHOR, Form::Terminal(true));
+        let bottom = pool.intern(ANCHOR, Form::Terminal(false));
+        let step = IncStep::new();
+        let controller = crate::step::test_universe::IncReading {
+            keys: crate::step::test_universe::IncKeys,
+        };
+        for initial in [top, bottom] {
+            let policy = PolicySaturation::Static(vec![Level(1)]);
+            let mut params = SaturationParameters {
+                observer: None,
+                step: &step,
+                policy: &policy,
+                pool: &mut pool,
+                controller: &controller,
+                axis: &axis,
+                initial,
+                number_levels: 2,
+            };
+            let result = saturate(&mut params).expect("a terminal saturates");
+            assert_eq!(result.node, initial, "a terminal reads through unchanged");
+            assert_eq!(result.iterations, 1, "the first round is sterile");
+        }
+    }
+
+    struct ChannelCounter {
+        counts: Mutex<(u32, u32, u32)>,
+    }
+
+    impl Observer for ChannelCounter {
+        fn on_event(&self, _event: &CoreEvent) {}
+
+        fn on_trace(&self, event: &TraceEvent) {
+            let mut counts = self.counts.lock().expect("counter lock poisoned");
+            match event {
+                TraceEvent::Synthesized { .. } => counts.0 += 1,
+                TraceEvent::VisitExit { .. } => counts.1 += 1,
+                TraceEvent::MemoryState { .. } => counts.2 += 1,
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn the_observed_rounds_keep_the_s_channel_and_the_result() {
+        let axis = inc_axis();
+        let mut pool = inc_pool();
+        let initial = inc_initial(&mut pool);
+        let step = IncStep::new();
+        let controller = crate::step::test_universe::IncReading {
+            keys: crate::step::test_universe::IncKeys,
+        };
+        let policy = PolicySaturation::Static(vec![Level(1)]);
+        let mut plain = SaturationParameters {
+            observer: None,
+            step: &step,
+            policy: &policy,
+            pool: &mut pool,
+            controller: &controller,
+            axis: &axis,
+            initial,
+            number_levels: 2,
+        };
+        let node_plain = saturate(&mut plain)
+            .expect("the unobserved saturation terminates")
+            .node;
+        let counter = Arc::new(ChannelCounter {
+            counts: Mutex::new((0, 0, 0)),
+        });
+        let observer: Arc<dyn Observer> = Arc::clone(&counter) as Arc<dyn Observer>;
+        let mut params = SaturationParameters {
+            observer: Some(observer),
+            step: &step,
+            policy: &policy,
+            pool: &mut pool,
+            controller: &controller,
+            axis: &axis,
+            initial,
+            number_levels: 2,
+        };
+        let result = saturate(&mut params).expect("the observed saturation terminates");
+        assert_eq!(
+            result.node, node_plain,
+            "the observer never changes the fixpoint"
+        );
+        let (synthesized, visit_exits, memory_states) =
+            *counter.counts.lock().expect("counter lock poisoned");
+        assert_eq!(
+            synthesized, visit_exits,
+            "the S channel matches the completed visits"
+        );
+        assert!(synthesized > 0, "the rounds synthesized on the way");
+        assert_eq!(
+            memory_states, result.iterations,
+            "one memory state per round"
+        );
+    }
+}

@@ -2,15 +2,23 @@
 //! arena (M2-5, issue #17). This crate implements the core contract
 //! carried by `lisage-algebra` (re-exported as [`interface`]), the
 //! SOCLE reduction chain its arena dispatches at every handle
-//! creation (re-exported as [`reduction`], ADR-0102, draft), and the
+//! creation (re-exported as [`reduction`], ADR-0102, draft), the
 //! attributed transductions that read and write through that port
-//! (re-exported as [`transduction`], M2-7, issue #19), narrates
-//! through [`observer::Observer`], and crosses its errors typed
-//! through [`error::CoreError`] (ADR-0103, draft).
+//! (re-exported as [`transduction`], M2-7, issue #19), and the
+//! saturation kernels that chain a step transduction into its
+//! growing fixpoint over the pool - the rounds kernel of
+//! [`saturate`] and the in-place kernel of [`inplace`], driven by
+//! the level memory of [`step`] (M2-8, issue #20, specification 7) -
+//! narrates through [`observer::Observer`], and crosses its errors
+//! typed through [`error::CoreError`] (ADR-0103, draft).
 
 pub mod arena;
 pub mod error;
+pub mod inplace;
 pub mod observer;
+pub mod saturate;
+pub mod step;
+pub mod trace;
 
 pub use lisage_algebra::interface;
 pub use lisage_algebra::reduction;

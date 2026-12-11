@@ -20,7 +20,7 @@ use lisage_core::interface::Form;
 use lisage_core::interface::KeyAlgebra;
 use lisage_core::interface::Level;
 use lisage_core::interface::Pool;
-use lisage_core::observer::NoOperationObserver;
+use lisage_core::observer::NoOpObserver;
 use lisage_core::transduction::ANCHOR;
 use lisage_core::transduction::MapAxis;
 use lisage_core::transduction::MapKeyAxis;
@@ -106,11 +106,7 @@ fn ring_reading() -> RingReading {
 
 /// A fresh corpus arena over the ring reading.
 fn corpus_arena() -> Arena<RingReading> {
-    Arena::new(
-        ControllerId(0),
-        ring_reading(),
-        Box::new(NoOperationObserver),
-    )
+    Arena::new(ControllerId(0), ring_reading(), Box::new(NoOpObserver))
 }
 
 /// C7: the fold is exact through the query semiring - the exact
@@ -126,7 +122,7 @@ fn test_c7_fold_is_exact_through_the_semiring() {
     let mut arena = Arena::new(
         ControllerId(0),
         SpecReading { keys: SpecKeys },
-        Box::new(NoOperationObserver),
+        Box::new(NoOpObserver),
     );
     let first = map_diagram(&mut arena, &axis, &[1, 0]);
     let second = map_diagram(&mut arena, &axis, &[0, 0]);
@@ -146,21 +142,25 @@ fn test_c7_fold_is_exact_through_the_semiring() {
     // lead to the same continuation): the merged root reads at the
     // presence level of the first key, its present edge lands on the
     // presence level of the second key.
-    let Form::Node { level, arcs } = arena
+    let child = match arena
         .resolve(merged)
         .expect("the pool resolves interned nodes")
-    else {
-        panic!("the merged root sits at the presence level of the first key")
+    {
+        Form::Node {
+            level: Level(0),
+            arcs,
+        } => arcs.get(&PRESENT).copied().expect("the present edge"),
+        _ => panic!("the merged root sits at the presence level of the first key"),
     };
-    assert_eq!(level, Level(0), "the merged root's level");
-    let child = arcs.get(&PRESENT).copied().expect("the present edge");
-    let Form::Node { level, .. } = arena
+    match arena
         .resolve(child)
         .expect("the pool resolves interned nodes")
-    else {
-        panic!("the value level of the first key collapsed away")
-    };
-    assert_eq!(level, Level(2), "the collapsed value level");
+    {
+        Form::Node {
+            level: Level(2), ..
+        } => {}
+        _ => panic!("the value level of the first key collapsed away"),
+    }
     // The collapsed continuation, read as a root, folds the free
     // first key too: three maps, not one (the root factor).
     assert_eq!(
@@ -202,23 +202,20 @@ fn test_c7_fold_is_exact_through_the_semiring() {
         &ring_reading(),
         &axis,
         1,
-        &[philosophers::Cell::EatMe.as_u64() as u8],
+        &[philosophers::EAT_ME as u8],
         false,
         corpus,
     );
     let mut eater_count = 0u64;
     for state in philosophers::language(3) {
-        let cells: Vec<u64> = philosophers::decode(&state)
-            .iter()
-            .map(|cell| cell.as_u64())
-            .collect();
+        let cells = philosophers::decode(&state);
         let assignment: Vec<(usize, Option<u8>)> = cells
             .iter()
             .enumerate()
             .map(|(index, cell)| (index, Some(*cell as u8)))
             .collect();
         let read = walk_reading(&arena, &axis, &assignment, eaters);
-        let expected = cells[1] == philosophers::Cell::EatMe.as_u64();
+        let expected = cells[1] == philosophers::EAT_ME;
         assert_eq!(
             read == Some(true),
             expected,
@@ -238,7 +235,7 @@ fn test_c7_fold_is_exact_through_the_semiring() {
         &ring_reading(),
         &axis,
         1,
-        &[philosophers::Cell::EatMe.as_u64() as u8],
+        &[philosophers::EAT_ME as u8],
         false,
         top,
     );

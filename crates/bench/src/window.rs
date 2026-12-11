@@ -26,20 +26,12 @@ pub const ACKNOWLEDGED: u64 = 1;
 /// Cell free: never sent.
 pub const FREE: u64 = 2;
 
-/// Key of the base field in the state map encoding.
-const BASE_FIELD_KEY: u64 = 0;
-/// Offset of the cell keys: position i maps to key CELL_KEY_OFFSET + i.
-const CELL_KEY_OFFSET: u64 = 1;
-
 /// A window state: the base and its k cells.
 pub fn state(base: u64, cells: &[u64]) -> Value {
     let mut fields = BTreeMap::new();
-    fields.insert(atom_value(BASE_FIELD_KEY), atom_value(base));
+    fields.insert(atom_value(0), atom_value(base));
     for (position, cell) in cells.iter().enumerate() {
-        fields.insert(
-            atom_value(CELL_KEY_OFFSET + position as u64),
-            atom_value(*cell),
-        );
+        fields.insert(atom_value(position as u64 + 1), atom_value(*cell));
     }
     Value::Map(fields)
 }
@@ -54,13 +46,13 @@ pub fn decode(member: &Value) -> (u64, Vec<u64>) {
     let Value::Map(fields) = member else {
         unreachable!("a window state is an explicit map of atoms");
     };
-    let base = match fields.get(&atom_value(BASE_FIELD_KEY)) {
+    let base = match fields.get(&atom_value(0)) {
         Some(Value::Atom(Atom(base))) => *base,
         _ => unreachable!("the base of a window state is an atom"),
     };
     let cells = fields
         .values()
-        .skip(CELL_KEY_OFFSET as usize)
+        .skip(1)
         .map(|value| match value {
             Value::Atom(Atom(cell)) => *cell,
             _ => unreachable!("a window cell is an atom"),

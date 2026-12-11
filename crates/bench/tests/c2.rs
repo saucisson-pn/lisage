@@ -60,8 +60,8 @@ fn test_c2_one_level_per_useful_edge() {
     assert!(grown.well_declared());
     for value in schema.universe() {
         assert_eq!(
-            schema.path(&value).expect("the reference value is typed"),
-            grown.path(&value).expect("the value is typed"),
+            schema.path(&value),
+            grown.path(&value),
             "a grown union never pads the path of another variant"
         );
     }

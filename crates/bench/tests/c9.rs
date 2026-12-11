@@ -34,7 +34,7 @@ use lisage_core::interface::Form;
 use lisage_core::interface::Level;
 use lisage_core::interface::NodeId;
 use lisage_core::interface::Pool;
-use lisage_core::observer::NoOperationObserver;
+use lisage_core::observer::NoOpObserver;
 
 fn assert_group_contract<Group>(group: &Group, arguments: &[Group::Argument])
 where
@@ -165,7 +165,7 @@ fn test_c9_the_chain_is_a_function() {
     let mut arena = Arena::new(
         ControllerId(0),
         ShiftReading::conventional(),
-        Box::new(NoOperationObserver),
+        Box::new(NoOpObserver),
     );
     let eating = arena.intern(Anchor(0), Form::Terminal(true));
     let mut forms = Vec::new();
@@ -216,7 +216,7 @@ fn test_c9_the_chain_is_a_function_over_the_complement_group() {
     let mut arena = Arena::new(
         ControllerId(0),
         ComplementReading::conventional(),
-        Box::new(NoOperationObserver),
+        Box::new(NoOpObserver),
     );
     let eating = arena.intern(Anchor(0), Form::Terminal(true));
     let forms = [

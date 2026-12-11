@@ -9,7 +9,7 @@ The reference interpreter only sees the semantics, never the form. "Identical re
 ## What ships without FFI (degraded mode, this PR)
 
 - Controller configuration in **classic BDD** (`lisage-core::bdd`): explicit 0/1 edges, no R-default, R-collapse + R-share only.
-- **Independent witness mini-BDD** in pure Rust (a dedicated `lisage-bench` module), written specifically for the differential: PBT C6 (identical node count + identical semantics over 2^n assignments, random functions).
+- **Independent witness mini-BDD** in pure Rust (`lisage-bench::temoin_bdd`), written specifically for the differential: PBT C6 (identical node count + identical semantics over 2^n assignments, random functions).
 - **Bench baseline**: classic BDD n=12 (deterministic LCG table), node count anchored by criterion in CI.
 
 ## The real question: the CI build

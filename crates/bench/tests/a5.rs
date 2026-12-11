@@ -15,7 +15,7 @@ use lisage_core::arena::Arena;
 use lisage_core::interface::ControllerId;
 use lisage_core::interface::Form;
 use lisage_core::interface::Pool;
-use lisage_core::observer::NoOperationObserver;
+use lisage_core::observer::NoOpObserver;
 use lisage_core::transduction::ANCHOR;
 use lisage_core::transduction::count;
 use lisage_core::transduction::exists;
@@ -29,11 +29,7 @@ fn ring_reading() -> RingReading {
 
 /// A fresh corpus arena over the ring reading.
 fn corpus_arena() -> Arena<RingReading> {
-    Arena::new(
-        ControllerId(0),
-        ring_reading(),
-        Box::new(NoOperationObserver),
-    )
+    Arena::new(ControllerId(0), ring_reading(), Box::new(NoOpObserver))
 }
 
 /// A5, the two declarations: the construction merge is idempotent as

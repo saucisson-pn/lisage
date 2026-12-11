@@ -16,132 +16,100 @@ use lisage_lang::interpreter::saturate;
 use lisage_lang::value::Atom;
 use lisage_lang::value::Value;
 
-/// The five legal cells of golden thread section 3, as a closed set:
-/// adding a variant makes every match site below fail to compile.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Cell {
-    /// (think, free): the default cell, absorbable D^def.
-    ThinkFree,
-    /// (hungry, free).
-    HungryFree,
-    /// (eat, me): the philosopher eats, both forks held.
-    EatMe,
-    /// (think, previous): the previous philosopher eats.
-    ThinkPrevious,
-    /// (hungry, previous).
-    HungryPrevious,
-}
+/// Cell (think, free): the default cell, absorbable D^def.
+pub const THINK_FREE: u64 = 0;
+/// Cell (hungry, free).
+pub const HUNGRY_FREE: u64 = 1;
+/// Cell (eat, me): the philosopher eats, both forks held.
+pub const EAT_ME: u64 = 2;
+/// Cell (think, prev): the previous philosopher eats.
+pub const THINK_PREV: u64 = 3;
+/// Cell (hungry, prev).
+pub const HUNGRY_PREV: u64 = 4;
 
-impl Cell {
-    /// The five legal cells; the key order of the promise automaton of
-    /// `crate::forms` follows this array.
-    pub const LEGAL_CELLS: [Cell; 5] = [
-        Cell::ThinkFree,
-        Cell::HungryFree,
-        Cell::EatMe,
-        Cell::ThinkPrevious,
-        Cell::HungryPrevious,
-    ];
-
-    /// The atom encoding of the cell in a `Value` map.
-    pub fn as_u64(self) -> u64 {
-        match self {
-            Cell::ThinkFree => 0,
-            Cell::HungryFree => 1,
-            Cell::EatMe => 2,
-            Cell::ThinkPrevious => 3,
-            Cell::HungryPrevious => 4,
-        }
-    }
-
-    /// The cell encoded by an atom, `None` when outside the closed set.
-    fn from_u64(raw: u64) -> Option<Cell> {
-        match raw {
-            0 => Some(Cell::ThinkFree),
-            1 => Some(Cell::HungryFree),
-            2 => Some(Cell::EatMe),
-            3 => Some(Cell::ThinkPrevious),
-            4 => Some(Cell::HungryPrevious),
-            _ => None,
-        }
-    }
-}
+/// The five legal cells of golden thread section 3; the key order of
+/// the promise automaton of `crate::forms` follows this array.
+pub const LEGAL_CELLS: [u64; 5] = [THINK_FREE, HUNGRY_FREE, EAT_ME, THINK_PREV, HUNGRY_PREV];
 
 /// A ring state: position i maps to its cell.
-pub fn state(cells: &[Cell]) -> Value {
+pub fn state(cells: &[u64]) -> Value {
     Value::Map(
         cells
             .iter()
             .enumerate()
-            .map(|(position, cell)| (atom(position as u64), atom(cell.as_u64())))
+            .map(|(position, cell)| (atom(position), atom(*cell as usize)))
             .collect(),
     )
 }
 
 /// The initial state: every philosopher thinks, every fork free.
 pub fn initial(size: usize) -> Value {
-    state(&vec![Cell::ThinkFree; size])
+    state(&vec![THINK_FREE; size])
 }
 
 /// Decodes a ring state back to its cells, in position order.
-pub fn decode(member: &Value) -> Vec<Cell> {
+pub fn decode(member: &Value) -> Vec<u64> {
     let Value::Map(map) = member else {
         unreachable!("a ring state is an explicit map of atoms");
     };
     map.values()
         .map(|value| match value {
-            Value::Atom(Atom(raw)) => Cell::from_u64(*raw).expect("a ring cell is a legal atom"),
+            Value::Atom(Atom(cell)) => *cell,
             _ => unreachable!("a ring cell is an atom"),
         })
         .collect()
 }
 
-fn atom(index: u64) -> Value {
-    Value::Atom(Atom(index))
+fn atom(index: usize) -> Value {
+    Value::Atom(Atom(index as u64))
 }
 
 /// Image of `hungry` at `position` (None when the guard fails): a
 /// thinking philosopher becomes hungry, the forks do not move.
-fn hungry_image(cells: &[Cell], position: usize) -> Option<Vec<Cell>> {
+fn hungry_image(cells: &[u64], position: usize) -> Option<Vec<u64>> {
     let mut image = cells.to_vec();
     match image[position] {
-        Cell::ThinkFree => image[position] = Cell::HungryFree,
-        Cell::ThinkPrevious => image[position] = Cell::HungryPrevious,
-        Cell::HungryFree | Cell::EatMe | Cell::HungryPrevious => return None,
+        THINK_FREE => image[position] = HUNGRY_FREE,
+        THINK_PREV => image[position] = HUNGRY_PREV,
+        _ => return None,
     }
     Some(image)
 }
 
 /// Image of `take` at `position`: a hungry philosopher seizes both
 /// forks - its left fork free and the right fork free; it eats, the
-/// right neighbor reads `previous`.
-fn take_image(cells: &[Cell], position: usize) -> Option<Vec<Cell>> {
+/// right neighbor reads `prev`.
+fn take_image(cells: &[u64], position: usize) -> Option<Vec<u64>> {
     let next = next_position(position, cells.len());
-    if cells[position] != Cell::HungryFree {
+    if cells[position] != HUNGRY_FREE {
+        return None;
+    }
+    if cells[next] != THINK_FREE && cells[next] != HUNGRY_FREE {
         return None;
     }
     let mut image = cells.to_vec();
-    image[position] = Cell::EatMe;
-    image[next] = match cells[next] {
-        Cell::ThinkFree => Cell::ThinkPrevious,
-        Cell::HungryFree => Cell::HungryPrevious,
-        Cell::EatMe | Cell::ThinkPrevious | Cell::HungryPrevious => return None,
+    image[position] = EAT_ME;
+    image[next] = if cells[next] == THINK_FREE {
+        THINK_PREV
+    } else {
+        HUNGRY_PREV
     };
     Some(image)
 }
 
 /// Image of `release` at `position`: an eating philosopher thinks
 /// again and both forks return free.
-fn release_image(cells: &[Cell], position: usize) -> Option<Vec<Cell>> {
+fn release_image(cells: &[u64], position: usize) -> Option<Vec<u64>> {
     let next = next_position(position, cells.len());
-    if cells[position] != Cell::EatMe {
+    if cells[position] != EAT_ME {
         return None;
     }
     let mut image = cells.to_vec();
-    image[position] = Cell::ThinkFree;
-    image[next] = match cells[next] {
-        Cell::ThinkPrevious => Cell::ThinkFree,
-        Cell::ThinkFree | Cell::HungryFree | Cell::EatMe | Cell::HungryPrevious => Cell::HungryFree,
+    image[position] = THINK_FREE;
+    image[next] = if cells[next] == THINK_PREV {
+        THINK_FREE
+    } else {
+        HUNGRY_FREE
     };
     Some(image)
 }
@@ -180,12 +148,12 @@ pub fn reachability(size: usize) -> BTreeSet<Value> {
     saturate(step, start)
 }
 
-/// Ring consistency (golden thread section 3): a cell reads `previous`
+/// Ring consistency (golden thread section 3): a cell reads `prev`
 /// exactly when the previous philosopher eats.
-pub fn is_well_typed(cells: &[Cell]) -> bool {
+pub fn is_well_typed(cells: &[u64]) -> bool {
     (0..cells.len()).all(|position| {
         let previous = (position + cells.len() - 1) % cells.len();
-        reads_previous(cells[position]) == (cells[previous] == Cell::EatMe)
+        reads_prev(cells[position]) == (cells[previous] == EAT_ME)
     })
 }
 
@@ -194,34 +162,27 @@ pub fn is_well_typed(cells: &[Cell]) -> bool {
 /// section 0).
 pub fn language(size: usize) -> BTreeSet<Value> {
     let mut words = BTreeSet::new();
-    let mut cells = vec![Cell::ThinkFree; size];
+    let mut cells = vec![THINK_FREE; size];
     enumerate_legal(&mut cells, 0, &mut words);
     words
 }
 
-fn enumerate_legal(cells: &mut [Cell], position: usize, words: &mut BTreeSet<Value>) {
+fn enumerate_legal(cells: &mut [u64], position: usize, words: &mut BTreeSet<Value>) {
     if position == cells.len() {
         if is_well_typed(cells) {
             words.insert(state(cells));
         }
         return;
     }
-    for cell in Cell::LEGAL_CELLS {
+    for cell in LEGAL_CELLS {
         cells[position] = cell;
         enumerate_legal(cells, position + 1, words);
     }
 }
 
-fn reads_previous(cell: Cell) -> bool {
-    matches!(cell, Cell::ThinkPrevious | Cell::HungryPrevious)
+fn reads_prev(cell: u64) -> bool {
+    cell == THINK_PREV || cell == HUNGRY_PREV
 }
-
-/// Identity of the 2x2 matrix algebra, the seed of the counting fold.
-const IDENTITY_MATRIX: [[u64; 2]; 2] = [[1, 0], [0, 1]];
-
-/// Transfer matrix of the counting fold: one step of the closed-walk
-/// recurrence whose closed form |R_n| is stated on `fold_count`.
-const TRANSFER_MATRIX: [[u64; 2]; 2] = [[2, 1], [2, 0]];
 
 /// The counting fold (golden thread sections 0 and 6.2): the closed
 /// walks of the two inherited configurations (the previous
@@ -229,8 +190,8 @@ const TRANSFER_MATRIX: [[u64; 2]; 2] = [[2, 1], [2, 0]];
 /// times the independence polynomial of the cycle at 1/2, closed as
 /// (1 + sqrt(3))^n + (1 - sqrt(3))^n.
 pub fn fold_count(size: u32) -> u64 {
-    let mut power = IDENTITY_MATRIX;
-    let matrix = TRANSFER_MATRIX;
+    let mut power = [[1u64, 0], [0, 1]];
+    let matrix = [[2u64, 1], [2, 0]];
     for _ in 0..size {
         power = multiply(&power, &matrix);
     }
@@ -252,14 +213,14 @@ fn multiply(left: &[[u64; 2]; 2], right: &[[u64; 2]; 2]) -> [[u64; 2]; 2] {
 /// The control reading of golden thread section 4: exactly `eaters`
 /// eat, every other philosopher thinks, the left forks follow.
 pub fn control_reading(size: usize, eaters: &[usize]) -> Value {
-    let mut cells = vec![Cell::ThinkFree; size];
+    let mut cells = vec![THINK_FREE; size];
     for eater in eaters {
-        cells[*eater] = Cell::EatMe;
+        cells[*eater] = EAT_ME;
     }
     for position in 0..size {
         let previous = (position + size - 1) % size;
-        if cells[previous] == Cell::EatMe && cells[position] == Cell::ThinkFree {
-            cells[position] = Cell::ThinkPrevious;
+        if cells[previous] == EAT_ME && cells[position] == THINK_FREE {
+            cells[position] = THINK_PREV;
         }
     }
     state(&cells)
@@ -267,7 +228,10 @@ pub fn control_reading(size: usize, eaters: &[usize]) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::Cell;
+    use super::EAT_ME;
+    use super::HUNGRY_FREE;
+    use super::THINK_FREE;
+    use super::THINK_PREV;
     use super::hungry_image;
     use super::is_well_typed;
     use super::release_image;
@@ -275,42 +239,35 @@ mod tests {
 
     #[test]
     fn hungry_needs_a_thinking_philosopher() {
-        assert_eq!(hungry_image(&[Cell::EatMe, Cell::ThinkFree], 0), None);
+        assert_eq!(hungry_image(&[EAT_ME, THINK_FREE], 0), None);
         assert_eq!(
-            hungry_image(&[Cell::ThinkFree, Cell::ThinkFree], 0),
-            Some(vec![Cell::HungryFree, Cell::ThinkFree])
+            hungry_image(&[THINK_FREE, THINK_FREE], 0),
+            Some(vec![HUNGRY_FREE, THINK_FREE])
         );
     }
 
     #[test]
     fn take_needs_both_forks_free() {
-        assert_eq!(take_image(&[Cell::ThinkFree, Cell::ThinkFree], 0), None);
+        assert_eq!(take_image(&[THINK_FREE, THINK_FREE], 0), None);
+        assert_eq!(take_image(&[HUNGRY_FREE, THINK_PREV], 0), None);
         assert_eq!(
-            take_image(&[Cell::HungryFree, Cell::ThinkPrevious], 0),
-            None
-        );
-        assert_eq!(
-            take_image(&[Cell::HungryFree, Cell::ThinkFree], 0),
-            Some(vec![Cell::EatMe, Cell::ThinkPrevious])
+            take_image(&[HUNGRY_FREE, THINK_FREE], 0),
+            Some(vec![EAT_ME, THINK_PREV])
         );
     }
 
     #[test]
     fn release_restores_both_forks() {
-        assert_eq!(release_image(&[Cell::ThinkFree, Cell::ThinkFree], 0), None);
+        assert_eq!(release_image(&[THINK_FREE, THINK_FREE], 0), None);
         assert_eq!(
-            release_image(&[Cell::EatMe, Cell::ThinkPrevious], 0),
-            Some(vec![Cell::ThinkFree, Cell::ThinkFree])
+            release_image(&[EAT_ME, THINK_PREV], 0),
+            Some(vec![THINK_FREE, THINK_FREE])
         );
     }
 
     #[test]
     fn well_typedness_rejects_adjacent_eaters() {
-        assert!(is_well_typed(&[
-            Cell::ThinkFree,
-            Cell::EatMe,
-            Cell::ThinkPrevious
-        ]));
-        assert!(!is_well_typed(&[Cell::EatMe, Cell::EatMe, Cell::ThinkFree]));
+        assert!(is_well_typed(&[THINK_FREE, EAT_ME, THINK_PREV]));
+        assert!(!is_well_typed(&[EAT_ME, EAT_ME, THINK_FREE]));
     }
 }

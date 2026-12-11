@@ -94,8 +94,8 @@ the exact input lisage measured.
   lisage itself (`dump-charge`), not a re-implementation.
 - **Same object built**: the BDD of the charge, by Shannon expansion
   (bit ℓ of the index = variable ℓ, variable 0 at the root).
-- **Same cross-check value**: `nodes` (BDD node count, terminals
-  included) and `verified` (satisfying assignments) must be identical
+- **Same cross-check value**: `noeuds` (BDD node count, terminals
+  included) and `verifie` (satisfying assignments) must be identical
   across tools for the same charge. Any divergence invalidates the
   campaign (the orchestrator exits 1 and records the divergence).
 
@@ -112,9 +112,9 @@ variables upfront.)
 ## Time and memory
 
 - **Time**: wall-clock of the measured block, in milliseconds
-  (`time_ms`).
+  (`temps_ms`).
 - **Memory**: peak RSS of the whole process (`VmHWM` of
-  `/proc/self/status`, in kibibytes, `rss_max_kib`). One **fresh process
+  `/proc/self/status`, in kibibytes, `rss_max_ko`). One **fresh process
   per measurement** — the peak RSS does not divide into in-process
   repetitions. For the witnesses, one fresh Docker container per
   measurement.
@@ -124,9 +124,9 @@ variables upfront.)
 The orchestrator `python -m scripts bench-confrontation`
 (`make bench-confrontation ARGS="..."`) runs each charge x tool
 `--repetitions` times (default 5), deposits the raw JSONL lines in
-`bench-results/<run-id>/<charge>-<tool>.jsonl` and the aggregates
-(median, min, max of `time_ms` and `rss_max_kib`, plus the constant
-`nodes`/`verified`) in `bench-results/<run-id>/aggregates.json`.
+`bench-results/<run-id>/<charge>-<outil>.jsonl` and the aggregates
+(median, min, max of `temps_ms` and `rss_max_ko`, plus the constant
+`noeuds`/`verifie`) in `bench-results/<run-id>/aggregats.json`.
 
 ## Reproduction
 

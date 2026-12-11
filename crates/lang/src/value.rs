@@ -1,5 +1,6 @@
-//! Level 1 values: bounded atoms, sets, maps, sequences, tagged unions;
-//! the bounded instance of the reference (specification section 1).
+//! Level 1 values: bounded atoms, sets, maps, sequences, tagged unions
+//! - the bounded instance of the reference (specification section 1).
+//!
 //! The end marker is the terminal of the sequence unfolding: a
 //! required key, never an absorbable default (M2-6, issue #18).
 

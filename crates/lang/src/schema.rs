@@ -18,9 +18,6 @@ use crate::value::{Atom, Label, Value};
 /// is naive by doctrine, the pool scales later. Sweeping past this
 /// grain is a declaration error, asserted, never a silent truncation.
 const SWEEP_LIMIT: usize = 1 << 16;
-/// The set sweep walks a u64 bitmask over the element universe, so the
-/// element universe must stay below 64 members.
-const BITMASK_LIMIT: u64 = 64;
 
 /// Compilation of a sequence schema (specification section 10.5).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -201,14 +198,19 @@ impl Schema {
     pub fn contains(&self, value: &Value) -> bool {
         match (self, value) {
             (Schema::Atom(domain), Value::Atom(atom)) => domain.contains(atom),
-            (Schema::Set(element), Value::Set(members)) => Self::set_contains(element, members),
-            (Schema::Map(keys, values), Value::Map(map)) => Self::map_contains(keys, values, map),
+            (Schema::Set(element), Value::Set(members)) => {
+                members.iter().all(|member| element.contains(member))
+            }
+            (Schema::Map(keys, values), Value::Map(map)) => map
+                .iter()
+                .all(|(key, value)| keys.contains(key) && values.contains(value)),
             (Schema::Seq { bound, element, .. }, Value::Seq(items)) => {
-                Self::seq_contains(*bound, element, items)
+                (items.len() as u32) <= *bound && items.iter().all(|item| element.contains(item))
             }
-            (Schema::Tag(_), Value::Tag(label, payload)) => {
-                Self::tag_contains(self, label, payload)
-            }
+            (Schema::Tag(_), Value::Tag(label, payload)) => match self.variant(label) {
+                Some(schema) => schema.contains(payload),
+                None => false,
+            },
             _ => false,
         }
     }
@@ -221,10 +223,77 @@ impl Schema {
         self.assert_declared();
         match self {
             Schema::Atom(domain) => domain.atoms().map(Value::Atom).collect(),
-            Schema::Set(element) => set_universe(&element.universe()),
-            Schema::Map(keys, values) => map_universe(&keys.universe(), &values.universe()),
-            Schema::Seq { bound, element, .. } => {
-                seq_universe(*bound as usize, &element.universe())
+            Schema::Set(element) => {
+                let members = element.universe();
+                assert!(
+                    members.len() < 64,
+                    "the reference sweep stays on small universes"
+                );
+                let mut sets = Vec::with_capacity(1 << members.len());
+                for mask in 0..(1u64 << members.len()) {
+                    let set: BTreeSet<Value> = members
+                        .iter()
+                        .enumerate()
+                        .filter(|(index, _)| (mask & (1 << index)) != 0)
+                        .map(|(_, member)| member.clone())
+                        .collect();
+                    sets.push(Value::Set(set));
+                }
+                sets
+            }
+            Schema::Map(keys, values) => {
+                let keys = keys.universe();
+                let values = values.universe();
+                let mut maps = vec![Value::Map(BTreeMap::new())];
+                for key in keys {
+                    let mut extended = Vec::new();
+                    for map in &maps {
+                        extended.push(map.clone());
+                        for value in &values {
+                            let mut with_key = match map {
+                                Value::Map(map) => map.clone(),
+                                _ => unreachable!("the sweep only grows maps"),
+                            };
+                            with_key.insert(key.clone(), value.clone());
+                            extended.push(Value::Map(with_key));
+                        }
+                    }
+                    assert!(
+                        extended.len() <= SWEEP_LIMIT,
+                        "the reference sweep stays bounded"
+                    );
+                    maps = extended;
+                }
+                maps
+            }
+            Schema::Seq {
+                bound,
+                element,
+                compilation: _,
+            } => {
+                let elements = element.universe();
+                let mut sequences = vec![Value::Seq(Vec::new())];
+                let mut frontier = vec![Value::Seq(Vec::new())];
+                for _ in 0..*bound {
+                    let mut extended = Vec::new();
+                    for sequence in &frontier {
+                        for element in &elements {
+                            let Value::Seq(items) = sequence else {
+                                unreachable!("the sweep only grows sequences");
+                            };
+                            let mut longer = items.clone();
+                            longer.push(element.clone());
+                            extended.push(Value::Seq(longer));
+                        }
+                    }
+                    sequences.extend(extended.iter().cloned());
+                    assert!(
+                        sequences.len() <= SWEEP_LIMIT,
+                        "the reference sweep stays bounded"
+                    );
+                    frontier = extended;
+                }
+                sequences
             }
             Schema::Tag(variants) => variants
                 .iter()
@@ -238,197 +307,6 @@ impl Schema {
         }
     }
 
-    /// Membership of a set value: every member is in the element schema.
-    fn set_contains(element: &Schema, members: &BTreeSet<Value>) -> bool {
-        members.iter().all(|member| element.contains(member))
-    }
-
-    /// Membership of a map value: every key and value is in its schema.
-    fn map_contains(keys: &Schema, values: &Schema, map: &BTreeMap<Value, Value>) -> bool {
-        map.iter()
-            .all(|(key, value)| keys.contains(key) && values.contains(value))
-    }
-
-    /// Membership of a sequence value: within the bound, every item typed.
-    fn seq_contains(bound: u32, element: &Schema, items: &[Value]) -> bool {
-        (items.len() as u32) <= bound && items.iter().all(|item| element.contains(item))
-    }
-
-    /// Membership of a tagged value: the label is declared and the payload
-    /// is typed against its variant.
-    fn tag_contains(schema: &Schema, label: &Label, payload: &Value) -> bool {
-        match schema.variant(label) {
-            Some(variant) => variant.contains(payload),
-            None => false,
-        }
-    }
-
-    /// The set decomposition: present/absent per element of the universe.
-    fn set_walk(element: &Schema, members: &BTreeSet<Value>) -> Vec<Edge> {
-        element
-            .universe()
-            .into_iter()
-            .map(|member| {
-                if members.contains(&member) {
-                    Edge::Present
-                } else {
-                    Edge::Absent
-                }
-            })
-            .collect()
-    }
-
-    /// The map decomposition: present plus the value path, or absent, per
-    /// key of the key universe.
-    fn map_walk(keys: &Schema, values: &Schema, map: &BTreeMap<Value, Value>) -> Vec<Edge> {
-        let mut path = Vec::new();
-        for key in keys.universe() {
-            match map.get(&key) {
-                Some(value) => {
-                    path.push(Edge::Present);
-                    path.extend(values.walk(value));
-                }
-                None => path.push(Edge::Absent),
-            }
-        }
-        path
-    }
-
-    /// The positional sequence decomposition: one present edge plus the
-    /// item path per item, the end marker, then absent up to the bound.
-    fn seq_positions_walk(bound: u32, element: &Schema, items: &[Value]) -> Vec<Edge> {
-        let mut path = Vec::new();
-        for item in items {
-            path.push(Edge::Present);
-            path.extend(element.walk(item));
-        }
-        path.push(Edge::Present);
-        path.push(Edge::End);
-        for _ in items.len()..bound as usize {
-            path.push(Edge::Absent);
-        }
-        path
-    }
-
-    /// The enumerative sequence decomposition: the item paths, then the
-    /// end marker.
-    fn enumeration_walk(element: &Schema, items: &[Value]) -> Vec<Edge> {
-        let mut path = Vec::new();
-        for item in items {
-            path.extend(element.walk(item));
-        }
-        path.push(Edge::End);
-        path
-    }
-
-    /// The tagged decomposition: the discriminant edge, then the payload
-    /// path through its variant.
-    fn tag_walk(schema: &Schema, label: &Label, payload: &Value) -> Vec<Edge> {
-        let variant = schema
-            .variant(label)
-            .expect("the value is typed against the schema");
-        let mut path = vec![Edge::Discriminant(*label)];
-        path.extend(variant.walk(payload));
-        path
-    }
-}
-
-/// The set sweep: one value per bitmask of the element universe.
-fn set_universe(members: &[Value]) -> Vec<Value> {
-    assert!(
-        u64::try_from(members.len()).expect("the universe is small") < BITMASK_LIMIT,
-        "the reference sweep stays on small universes"
-    );
-    (0..(1u64 << members.len()))
-        .map(|mask| {
-            Value::Set(
-                members
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, _)| (mask & (1 << index)) != 0)
-                    .map(|(_, member)| member.clone())
-                    .collect(),
-            )
-        })
-        .collect()
-}
-
-/// The map sweep: every map grows by one key over the running universe.
-fn map_universe(keys: &[Value], values: &[Value]) -> Vec<Value> {
-    let mut maps = vec![Value::Map(BTreeMap::new())];
-    for key in keys {
-        let extended = extend_maps_by_key(key, &maps, values);
-        assert!(
-            extended.len() <= SWEEP_LIMIT,
-            "the reference sweep stays bounded"
-        );
-        maps = extended;
-    }
-    maps
-}
-
-/// One key grown over the running maps: each map stays as is, and
-/// each map gains the key once per value.
-fn extend_maps_by_key(key: &Value, maps: &[Value], values: &[Value]) -> Vec<Value> {
-    let mut extended = Vec::new();
-    for map in maps {
-        extended.push(map.clone());
-        for value in values {
-            extended.push(map_grown_by_key(map, key, value));
-        }
-    }
-    extended
-}
-
-/// The map grown by one key-value pair.
-fn map_grown_by_key(map: &Value, key: &Value, value: &Value) -> Value {
-    let Value::Map(entries) = map else {
-        unreachable!("the sweep only grows maps")
-    };
-    let mut with_key = entries.clone();
-    with_key.insert(key.clone(), value.clone());
-    Value::Map(with_key)
-}
-
-/// The sequence sweep: every sequence grows by one element up to the
-/// bound, the end marker included as the empty tail.
-fn seq_universe(bound: usize, elements: &[Value]) -> Vec<Value> {
-    let mut sequences = vec![Value::Seq(Vec::new())];
-    let mut frontier = vec![Value::Seq(Vec::new())];
-    for _ in 0..bound {
-        let mut extended = Vec::new();
-        for element in elements {
-            extended.extend(extend_sequences_by_element(element, &frontier));
-        }
-        sequences.extend(extended.iter().cloned());
-        assert!(
-            sequences.len() <= SWEEP_LIMIT,
-            "the reference sweep stays bounded"
-        );
-        frontier = extended;
-    }
-    sequences
-}
-
-/// One element grown over the frontier: each sequence grows by it.
-fn extend_sequences_by_element(element: &Value, frontier: &[Value]) -> Vec<Value> {
-    frontier
-        .iter()
-        .map(|sequence| sequence_grown_by_element(sequence, element))
-        .collect()
-}
-
-/// The sequence grown by one element.
-fn sequence_grown_by_element(sequence: &Value, element: &Value) -> Value {
-    let Value::Seq(items) = sequence else {
-        unreachable!("the sweep only grows sequences")
-    };
-    let mut longer = items.clone();
-    longer.push(element.clone());
-    Value::Seq(longer)
-}
-
-impl Schema {
     /// The decomposition of the value through the schema: one edge
     /// per useful edge, in the canonical level order. Ill-typed
     /// values carry no decomposition and fail typed at the boundary.
@@ -443,8 +321,30 @@ impl Schema {
     fn walk(&self, value: &Value) -> Vec<Edge> {
         match (self, value) {
             (Schema::Atom(_), Value::Atom(atom)) => vec![Edge::Atom(*atom)],
-            (Schema::Set(element), Value::Set(members)) => Self::set_walk(element, members),
-            (Schema::Map(keys, values), Value::Map(map)) => Self::map_walk(keys, values, map),
+            (Schema::Set(element), Value::Set(members)) => element
+                .universe()
+                .into_iter()
+                .map(|member| {
+                    if members.contains(&member) {
+                        Edge::Present
+                    } else {
+                        Edge::Absent
+                    }
+                })
+                .collect(),
+            (Schema::Map(keys, values), Value::Map(map)) => {
+                let mut path = Vec::new();
+                for key in keys.universe() {
+                    match map.get(&key) {
+                        Some(value) => {
+                            path.push(Edge::Present);
+                            path.extend(values.walk(value));
+                        }
+                        None => path.push(Edge::Absent),
+                    }
+                }
+                path
+            }
             (
                 Schema::Seq {
                     bound,
@@ -452,7 +352,19 @@ impl Schema {
                     compilation: Compilation::Positions,
                 },
                 Value::Seq(items),
-            ) => Self::seq_positions_walk(*bound, element, items),
+            ) => {
+                let mut path = Vec::new();
+                for item in items {
+                    path.push(Edge::Present);
+                    path.extend(element.walk(item));
+                }
+                path.push(Edge::Present);
+                path.push(Edge::End);
+                for _ in items.len()..*bound as usize {
+                    path.push(Edge::Absent);
+                }
+                path
+            }
             (
                 Schema::Seq {
                     element,
@@ -460,8 +372,22 @@ impl Schema {
                     ..
                 },
                 Value::Seq(items),
-            ) => Self::enumeration_walk(element, items),
-            (Schema::Tag(_), Value::Tag(label, payload)) => Self::tag_walk(self, label, payload),
+            ) => {
+                let mut path = Vec::new();
+                for item in items {
+                    path.extend(element.walk(item));
+                }
+                path.push(Edge::End);
+                path
+            }
+            (Schema::Tag(_), Value::Tag(label, payload)) => {
+                let variant = self
+                    .variant(label)
+                    .expect("the value is typed against the schema");
+                let mut path = vec![Edge::Discriminant(*label)];
+                path.extend(variant.walk(payload));
+                path
+            }
             _ => unreachable!("the value is typed against the schema"),
         }
     }

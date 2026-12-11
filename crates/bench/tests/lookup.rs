@@ -21,7 +21,7 @@ use lisage_core::arena::Arena;
 use lisage_core::interface::ControllerId;
 use lisage_core::interface::Form;
 use lisage_core::interface::Pool;
-use lisage_core::observer::NoOperationObserver;
+use lisage_core::observer::NoOpObserver;
 use lisage_core::transduction::ANCHOR;
 use lisage_core::transduction::lookup;
 use lisage_lang::interpreter;
@@ -34,11 +34,7 @@ fn ring_reading() -> RingReading {
 
 /// A fresh corpus arena over the ring reading.
 fn corpus_arena() -> Arena<RingReading> {
-    Arena::new(
-        ControllerId(0),
-        ring_reading(),
-        Box::new(NoOperationObserver),
-    )
+    Arena::new(ControllerId(0), ring_reading(), Box::new(NoOpObserver))
 }
 
 /// A fresh option arena over the option reading.
@@ -46,13 +42,13 @@ fn option_arena() -> Arena<OptionReading> {
     Arena::new(
         ControllerId(1),
         OptionReading { keys: RingKeys },
-        Box::new(NoOperationObserver),
+        Box::new(NoOpObserver),
     )
 }
 
 /// The ring universe of the readings, the five legal cells.
 fn every_cell() -> BTreeSet<u8> {
-    philosophers::Cell::LEGAL_CELLS
+    philosophers::LEGAL_CELLS
         .iter()
         .map(|cell| *cell as u8)
         .collect()
@@ -82,10 +78,7 @@ fn test_lookup_matches_the_interpreter_on_the_corpus() {
     // The inherited channel: every map reads its own second cell.
     let explicit = interpreter::lookup(&philosophers::language(3), &Value::Atom(Atom(1)));
     for state in philosophers::language(3) {
-        let cells: Vec<u64> = philosophers::decode(&state)
-            .iter()
-            .map(|cell| cell.as_u64())
-            .collect();
+        let cells = philosophers::decode(&state);
         let assignment: Vec<(usize, Option<u8>)> = cells
             .iter()
             .enumerate()
@@ -113,12 +106,7 @@ fn test_lookup_matches_the_interpreter_on_the_corpus() {
 fn test_lookup_annotates_none_on_the_missing_key() {
     let axis = ring_axis(3);
     let mut corpus_arena = corpus_arena();
-    let partial = partial_map_diagram(
-        &mut corpus_arena,
-        &axis,
-        &[(0, philosophers::Cell::EatMe.as_u64())],
-        1,
-    );
+    let partial = partial_map_diagram(&mut corpus_arena, &axis, &[(0, philosophers::EAT_ME)], 1);
     let mut option_arena = option_arena();
     let (result, fragment) = lookup(
         &corpus_arena,
@@ -138,11 +126,7 @@ fn test_lookup_annotates_none_on_the_missing_key() {
     assert_eq!(result, none_terminal);
     // The input map - first cell eating, second key absent, third
     // free - reads None through the collapsed result.
-    let assignment = [
-        (0, Some(philosophers::Cell::EatMe.as_u64() as u8)),
-        (1, None),
-        (2, None),
-    ];
+    let assignment = [(0, Some(philosophers::EAT_ME as u8)), (1, None), (2, None)];
     let read = walk_reading(&option_arena, &axis, &assignment, result);
     assert_eq!(read, Some(None));
 }
@@ -171,14 +155,14 @@ fn test_lookup_expands_the_crossed_root_over_every_reading() {
     assert_eq!(fragment.values, every_cell());
     // Sampled readings through the crossed result: the value cases
     // read their own value, whatever the free positions spell.
-    for value in philosophers::Cell::LEGAL_CELLS {
+    for value in philosophers::LEGAL_CELLS {
         let assignment = [
-            (0, Some(philosophers::Cell::ThinkFree.as_u64() as u8)),
-            (1, Some(value.as_u64() as u8)),
-            (2, Some(philosophers::Cell::ThinkPrevious.as_u64() as u8)),
+            (0, Some(philosophers::THINK_FREE as u8)),
+            (1, Some(value as u8)),
+            (2, Some(philosophers::THINK_PREV as u8)),
         ];
         let read = walk_reading(&option_arena, &axis, &assignment, result);
-        assert_eq!(read, Some(Some(value.as_u64() as u8)));
+        assert_eq!(read, Some(Some(value as u8)));
     }
     // The absent case: the absent edge was absorbed onto the default
     // terminal of the output pool, so the path breaks - and the

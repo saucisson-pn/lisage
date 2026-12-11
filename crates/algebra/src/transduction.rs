@@ -54,6 +54,7 @@ pub const ANCHOR: Anchor = Anchor(0);
 /// One key of the map axis: its presence level (`k?`), the spellings
 /// of the present and absent edges, its value level (`val`) and the
 /// declared value universe, in canonical order.
+#[derive(Clone)]
 pub struct MapKeyAxis<Key> {
     /// Presence level of the key.
     pub presence: Level,
@@ -70,6 +71,7 @@ pub struct MapKeyAxis<Key> {
 /// The map axis of the corpus encoding: the keys in swept order, each
 /// with its presence and value level. A level of the axis that a path
 /// does not mention reads free.
+#[derive(Clone)]
 pub struct MapAxis<Key> {
     entries: Vec<MapKeyAxis<Key>>,
     positions: BTreeMap<Level, (usize, bool)>,
@@ -212,9 +214,9 @@ pub fn fold<P, C, S>(
 ) -> S::Weight
 where
     P: Pool,
+    P::Key: Ord + Clone,
     C: Controller<Key = P::Key, Payload = P::Payload>,
     S: Semiring<Payload = P::Payload>,
-    P::Key: Ord + Clone,
 {
     let mut context = FoldContext {
         pool,
@@ -248,8 +250,8 @@ where
 pub fn count<P, C>(pool: &P, controller: &C, axis: &MapAxis<P::Key>, root: NodeId) -> u64
 where
     P: Pool<Payload = bool>,
-    C: Controller<Key = P::Key, Payload = bool>,
     P::Key: Ord + Clone,
+    C: Controller<Key = P::Key, Payload = P::Payload>,
 {
     fold(pool, controller, &Counting, axis, root)
 }
@@ -259,8 +261,8 @@ where
 pub fn exists<P, C>(pool: &P, controller: &C, axis: &MapAxis<P::Key>, root: NodeId) -> bool
 where
     P: Pool<Payload = bool>,
-    C: Controller<Key = P::Key, Payload = bool>,
     P::Key: Ord + Clone,
+    C: Controller<Key = P::Key, Payload = P::Payload>,
 {
     fold(pool, controller, &Existence, axis, root)
 }
@@ -392,7 +394,7 @@ where
     P: Pool,
     C: Controller<Key = P::Key, Payload = P::Payload>,
     P::Key: Ord + Clone,
-    P::Payload: PartialEq + Debug,
+    P::Payload: PartialEq,
 {
     let mut context = MergeContext {
         pool,
@@ -415,7 +417,7 @@ struct MergeContext<'a, P: Pool, C: Controller> {
 impl<P: Pool, C: Controller<Key = P::Key, Payload = P::Payload>> MergeContext<'_, P, C>
 where
     P::Key: Ord + Clone,
-    P::Payload: PartialEq + Debug,
+    P::Payload: PartialEq,
 {
     /// The union of two nodes, memoized on the unordered pair.
     fn merge_pair(&mut self, left: NodeId, right: NodeId) -> NodeId {
@@ -452,8 +454,8 @@ where
                 } else if other == default {
                     left
                 } else {
-                    assert_eq!(
-                        payload, other,
+                    assert!(
+                        payload == other,
                         "the Bool merge is the declared choice; the payload-carried merge lands \
                          with the weighted instance (M5-4)"
                     );
@@ -943,7 +945,8 @@ where
     (rebuilt, fragment)
 }
 
-/// One walked node: the rebuilt node and its synthesized fragment.
+/// One walk-memo cell: the output node and its fragment, when the walk
+/// reached a terminal.
 type WalkMemoEntry<Key> = Option<(NodeId, Fragment<Key>)>;
 
 /// The lookup state: the walk memo, the per-payload annotation memos
@@ -1088,10 +1091,12 @@ where
         }
         if let Some(child) = arcs.get(&entry.absent)
             && !self.is_dead(*child)
-            && let Some(absent_side) = self.annotate(&None, *child)
         {
-            rebuilt.insert(entry.absent.clone(), absent_side);
-            fragment.absent = true;
+            let none = None;
+            if let Some(absent_side) = self.annotate(&none, *child) {
+                rebuilt.insert(entry.absent.clone(), absent_side);
+                fragment.absent = true;
+            }
         }
         if rebuilt.is_empty() {
             None
@@ -1281,7 +1286,7 @@ pub fn relabel<P>(
 ) -> NodeId
 where
     P: Pool,
-    P::Key: Ord + Clone + Default,
+    P::Key: Ord + Clone,
 {
     let entry = axis
         .entries()
@@ -1320,7 +1325,7 @@ struct RelabelContext<'a, P: Pool> {
 
 impl<P: Pool> RelabelContext<'_, P>
 where
-    P::Key: Ord + Clone + Default,
+    P::Key: Ord + Clone,
 {
     /// The image of one node: renamed at the target level, rebuilt
     /// with walked children elsewhere, terminals unchanged.
@@ -1373,6 +1378,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Debug;
+
     use super::ANCHOR;
     use super::Fragment;
     use super::MapAxis;
@@ -1383,7 +1390,6 @@ mod tests {
     use crate::interface::Pool;
     use crate::interface::{Anchor, Form, Handle, Level, NodeId, PoolError};
     use std::collections::{BTreeMap, HashMap};
-    use std::fmt::Debug;
 
     /// A blind pool for the property tests: no reduction chain, the
     /// forms stored as submitted, so the properties pin the semantics
@@ -1624,8 +1630,10 @@ mod tests {
                             None => target,
                         }
                     } else if level == entry.value {
-                        let value = (*choice)?;
-                        *arcs.get(&value)?
+                        {
+                            let value = (*choice)?;
+                            *arcs.get(&value)?
+                        }
                     } else {
                         // The key was crossed free: every reading accepted.
                         node
@@ -2023,8 +2031,10 @@ mod tests {
                             None => target,
                         }
                     } else if level == entry.value {
-                        let value = (*choice)?;
-                        *arcs.get(&value)?
+                        {
+                            let value = (*choice)?;
+                            *arcs.get(&value)?
+                        }
                     } else {
                         // The key was crossed free: every reading accepted.
                         node

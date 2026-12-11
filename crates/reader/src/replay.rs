@@ -1,0 +1,282 @@
+//! The replay kernel of the trace (M2-9, issue #21): it replays a
+//! recorded trace under the invariants, so a front can trust what it
+//! reads. The span discipline closes every opened span in order; the
+//! S channel invariant (count(Synthesized) == count(VisitExit),
+//! ADR-0104, draft) holds on the whole stream; a violation names the
+//! error. The rebuilt records feed the deterministic SVG of the svg
+//! module.
+
+use lisage_core::interface::NodeId;
+use lisage_core::trace::{SpanId, SpanKind, TraceEvent};
+
+/// One rebuilt span, in opening order.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SpanRecord {
+    /// The span identifier.
+    pub span: SpanId,
+    /// The kind of the span.
+    pub kind: SpanKind,
+    /// The index of the opening event in the stream.
+    pub opened_at: usize,
+    /// The index of the closing event in the stream.
+    pub closed_at: usize,
+}
+
+/// One rebuilt local fire.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct FireRecord {
+    /// The fire number, one-based.
+    pub number: u32,
+    /// The level of the fire.
+    pub level: u32,
+    /// The node before the fire.
+    pub before: NodeId,
+    /// The local image of the fire.
+    pub image: NodeId,
+    /// The merged node after the fire.
+    pub merged: NodeId,
+    /// Whether the fire closed the local fixpoint.
+    pub sterile: bool,
+}
+
+/// A replay error: the error names what broke.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum ReplayError {
+    /// A close without a matching open on top of the stack.
+    UnmatchedClose(SpanId),
+    /// A span left open at the end of the stream.
+    UnclosedSpan(SpanId),
+    /// The S channel invariant broke.
+    BrokenInvariant {
+        /// The count of Synthesized events.
+        synthesized: usize,
+        /// The count of VisitExit events.
+        visit_exits: usize,
+    },
+}
+
+/// The rebuilt trace.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Replay {
+    /// The replayed events, in order.
+    pub events: Vec<TraceEvent>,
+    /// The rebuilt spans, in opening order.
+    pub spans: Vec<SpanRecord>,
+    /// The rebuilt fires, in firing order.
+    pub fires: Vec<FireRecord>,
+    /// The memory states, in emission order.
+    pub memory_states: Vec<(u64, usize)>,
+    /// The count of Synthesized events.
+    pub synthesized: usize,
+    /// The count of VisitExit events.
+    pub visit_exits: usize,
+}
+
+/// Replays a trace under the invariants.
+pub fn replay(events: &[TraceEvent]) -> Result<Replay, ReplayError> {
+    let mut spans: Vec<SpanRecord> = Vec::new();
+    let mut stack: Vec<(SpanId, usize)> = Vec::new();
+    let mut fires: Vec<FireRecord> = Vec::new();
+    let mut memory_states: Vec<(u64, usize)> = Vec::new();
+    let mut synthesized = 0usize;
+    let mut visit_exits = 0usize;
+    for (index, event) in events.iter().enumerate() {
+        match event {
+            TraceEvent::SpanOpen { span, kind, .. } => {
+                spans.push(SpanRecord {
+                    span: *span,
+                    kind: *kind,
+                    opened_at: index,
+                    closed_at: index,
+                });
+                stack.push((*span, spans.len() - 1));
+            }
+            TraceEvent::SpanClose { span } => {
+                let at = match stack.last() {
+                    Some((open, at)) if open == span => *at,
+                    _ => return Err(ReplayError::UnmatchedClose(*span)),
+                };
+                stack.pop();
+                spans[at].closed_at = index;
+            }
+            TraceEvent::Synthesized { .. } => synthesized += 1,
+            TraceEvent::VisitExit { .. } => visit_exits += 1,
+            TraceEvent::MemoryState {
+                version, entries, ..
+            } => {
+                memory_states.push((*version, *entries));
+            }
+            TraceEvent::LocalFire {
+                number,
+                level,
+                before,
+                image,
+                merged,
+                ..
+            } => {
+                fires.push(FireRecord {
+                    number: *number,
+                    level: *level,
+                    before: *before,
+                    image: *image,
+                    merged: *merged,
+                    sterile: merged == before,
+                });
+            }
+            _ => {}
+        }
+    }
+    if let Some((span, _)) = stack.last() {
+        return Err(ReplayError::UnclosedSpan(*span));
+    }
+    if synthesized != visit_exits {
+        return Err(ReplayError::BrokenInvariant {
+            synthesized,
+            visit_exits,
+        });
+    }
+    Ok(Replay {
+        events: events.to_vec(),
+        spans,
+        fires,
+        memory_states,
+        synthesized,
+        visit_exits,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lisage_core::trace::TraceVal;
+
+    fn sample() -> Vec<TraceEvent> {
+        let span = Some(SpanId(1));
+        vec![
+            TraceEvent::SpanOpen {
+                span: SpanId(1),
+                kind: SpanKind::Op,
+                lane: 0,
+            },
+            TraceEvent::OpStart {
+                fingerprint: 7,
+                span,
+            },
+            TraceEvent::VisitEntry {
+                node: NodeId(1),
+                span,
+            },
+            TraceEvent::VisitExit {
+                node: NodeId(1),
+                result: NodeId(1),
+                span,
+            },
+            TraceEvent::Synthesized {
+                node: NodeId(1),
+                value: TraceVal::integer(3),
+                span,
+            },
+            TraceEvent::MemoryState {
+                version: 1,
+                entries: 1,
+                span,
+            },
+            TraceEvent::OpEnd { span },
+            TraceEvent::SpanClose { span: SpanId(1) },
+        ]
+    }
+
+    #[test]
+    fn the_replay_rebuilds_the_spans_and_the_counters() {
+        let events = sample();
+        let replayed = replay(&events).expect("the sample replays");
+        assert_eq!(replayed.spans.len(), 1, "the op span is rebuilt");
+        assert_eq!(replayed.spans[0].opened_at, 0, "the span opens at zero");
+        assert_eq!(
+            replayed.spans[0].closed_at, 7,
+            "the span closes at its close event"
+        );
+        assert_eq!(replayed.synthesized, 1, "the S channel counts one");
+        assert_eq!(replayed.visit_exits, 1, "the visits complete one");
+        assert_eq!(
+            replayed.memory_states,
+            vec![(1, 1)],
+            "the memory state is kept"
+        );
+        assert!(replayed.fires.is_empty(), "the sample fires nothing");
+    }
+
+    #[test]
+    fn the_replay_records_the_fires() {
+        let events = vec![
+            TraceEvent::SpanOpen {
+                span: SpanId(1),
+                kind: SpanKind::Fire,
+                lane: 0,
+            },
+            TraceEvent::LocalFire {
+                number: 1,
+                level: 2,
+                before: NodeId(1),
+                image: NodeId(2),
+                merged: NodeId(1),
+                span: None,
+            },
+            TraceEvent::SpanClose { span: SpanId(1) },
+        ];
+        let replayed = replay(&events).expect("the fire trace replays");
+        assert_eq!(replayed.fires.len(), 1, "the fire is recorded");
+        assert!(
+            replayed.fires[0].sterile,
+            "a sterile fire merges its before"
+        );
+    }
+
+    #[test]
+    fn the_replay_rejects_a_broken_s_channel() {
+        let events = vec![TraceEvent::VisitExit {
+            node: NodeId(1),
+            result: NodeId(1),
+            span: None,
+        }];
+        assert_eq!(
+            replay(&events),
+            Err(ReplayError::BrokenInvariant {
+                synthesized: 0,
+                visit_exits: 1
+            }),
+            "the invariant breaks the replay by name"
+        );
+    }
+
+    #[test]
+    fn the_replay_rejects_an_unclosed_span() {
+        let events = vec![TraceEvent::SpanOpen {
+            span: SpanId(9),
+            kind: SpanKind::Op,
+            lane: 0,
+        }];
+        assert_eq!(
+            replay(&events),
+            Err(ReplayError::UnclosedSpan(SpanId(9))),
+            "an unclosed span breaks the replay"
+        );
+    }
+
+    #[test]
+    fn the_replay_rejects_an_unmatched_close() {
+        let events = vec![
+            TraceEvent::SpanOpen {
+                span: SpanId(1),
+                kind: SpanKind::Op,
+                lane: 0,
+            },
+            TraceEvent::SpanClose { span: SpanId(2) },
+        ];
+        assert_eq!(
+            replay(&events),
+            Err(ReplayError::UnmatchedClose(SpanId(2))),
+            "an unmatched close breaks the replay"
+        );
+    }
+}

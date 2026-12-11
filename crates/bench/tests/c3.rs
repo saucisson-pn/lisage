@@ -1,11 +1,11 @@
-// Statement C3 (M2-4, issue #16): the typed order - alignment is
-// typing (two operands compose only under a common order), and
-// converting reorders without changing the semantics. The orders
-// land with the planner (M2-10, issue #22); the property is
-// committed red and turns green with them.
+//! Statement C3 (M2-4, issue #16): the typed order - alignment is
+//! typing (two operands compose only under a common order), and
+//! converting reorders without changing the semantics. The orders
+//! land with the planner (M2-10, issue #22); the property is
+//! committed red and turns green with them.
 
 /// C3, red: converting preserves the semantics - folding a diagram
-// through any conversion of the same controller reads the same
+/// through any conversion of the same controller reads the same
 /// value, and two operands without a common order must not compose.
 /// The orders land at M2-10 (issue #22).
 #[test]

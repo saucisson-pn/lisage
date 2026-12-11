@@ -15,7 +15,7 @@ use lisage_core::interface::ControllerId;
 use lisage_core::interface::Form;
 use lisage_core::interface::NodeId;
 use lisage_core::interface::Pool;
-use lisage_core::observer::NoOperationObserver;
+use lisage_core::observer::NoOpObserver;
 use lisage_core::transduction::ANCHOR;
 use lisage_core::transduction::count;
 use lisage_core::transduction::exists;
@@ -29,11 +29,7 @@ fn ring_reading() -> RingReading {
 
 /// A fresh corpus arena over the ring reading.
 fn corpus_arena() -> Arena<RingReading> {
-    Arena::new(
-        ControllerId(0),
-        ring_reading(),
-        Box::new(NoOperationObserver),
-    )
+    Arena::new(ControllerId(0), ring_reading(), Box::new(NoOpObserver))
 }
 
 /// L3, transient memo: the interleaved operations agree with the
@@ -53,7 +49,7 @@ fn test_l3_the_transient_memos_are_sound_per_operation() {
         &ring_reading(),
         &axis,
         1,
-        &[philosophers::Cell::EatMe.as_u64() as u8],
+        &[philosophers::EAT_ME as u8],
         false,
         corpus,
     );
@@ -80,10 +76,7 @@ fn test_l3_the_merge_is_order_independent() {
     let forward = ring_diagram(&mut arena, &ring_reading(), &axis, 3);
     let mut backward: Option<NodeId> = None;
     for state in philosophers::language(3).into_iter().rev() {
-        let cells: Vec<u64> = philosophers::decode(&state)
-            .iter()
-            .map(|cell| cell.as_u64())
-            .collect();
+        let cells = philosophers::decode(&state);
         let diagram = map_diagram(&mut arena, &axis, &cells);
         backward = Some(match backward {
             None => diagram,

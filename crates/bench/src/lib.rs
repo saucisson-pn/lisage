@@ -1,5 +1,4 @@
 //! lisage-bench: differential harness, PBT, corpus benches, BDD witnesses.
-
 //!
 //! The corpus charges ([`philosophers`], [`window`]) and the form
 //! automata ([`forms`]) feed the differential triptych ([`triptych`]):

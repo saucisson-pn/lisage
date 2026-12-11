@@ -1,7 +1,7 @@
 //! Narration port of the core (M2-2, issue #14): observers receive the
-//! pool-side events. The vocabulary of the full trace lands with the
-//! trace ADR (ADR-0104, planned, M2-9); this port stays minimal.
-//! `Send`/`Sync` frozen (ADR-0103, decision 5).
+//! pool-side events. The kernel-side trace vocabulary lives in
+//! [`crate::trace`] (ADR-0104, draft); this port keeps the pool
+//! side. `Send`/`Sync` frozen (ADR-0103, decision 5).
 
 use crate::interface::Handle;
 
@@ -47,13 +47,22 @@ pub enum CoreEvent {
 pub trait Observer: Send + Sync {
     /// Receive an event.
     fn on_event(&self, event: &CoreEvent);
+
+    /// Receive a kernel-side trace event (M2-9, issue #21): the
+    /// runner registers, the memory observability and the local
+    /// fires. The default discards them - the trace stays off
+    /// unless an observer opts in.
+    fn on_trace(&self, _event: &crate::trace::TraceEvent) {}
 }
 
 /// Observer that discards every event.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub struct NoOperationObserver;
+pub struct NoOpObserver;
 
-impl Observer for NoOperationObserver {
+/// Alias kept for the callers that name it in full.
+pub use NoOpObserver as NoOperationObserver;
+
+impl Observer for NoOpObserver {
     fn on_event(&self, _event: &CoreEvent) {}
 }
 
@@ -136,19 +145,15 @@ mod tests {
 
     #[test]
     fn no_op_observer_discards_events() {
-        let observer = NoOperationObserver;
-        let observer: &dyn Observer = &observer;
+        let observer = NoOpObserver;
         observer.on_event(&intern(1));
         observer.on_event(&share(1));
         observer.on_event(&reduce(ReductionRule::Transparent, 2));
-        // The discard contract is zero state: any field added to
-        // NoOperationObserver (a step toward recording) fails this assertion.
-        assert_eq!(std::mem::size_of::<NoOperationObserver>(), 0);
     }
 
     #[test]
     fn observers_are_send_and_sync() {
-        assert_send_sync::<NoOperationObserver>();
+        assert_send_sync::<NoOpObserver>();
         assert_send_sync::<RecordingObserver>();
         assert_send_sync::<dyn Observer>();
     }

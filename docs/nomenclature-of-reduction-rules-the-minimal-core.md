@@ -31,13 +31,13 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-  subgraph before["Before: two interns, two handles"]
+  subgraph avant["Before: two interns, two handles"]
     EA1["entry A"] -->|"root edge"| RA["root A"]
     RA --> VA["ν₁ = {p ↦ n, q ↦ m}"]
     EB1["entry B"] -->|"root edge"| RB["root B"]
     RB --> VB["ν₂ = {p ↦ n, q ↦ m}"]
   end
-  subgraph after["After: one intern, one handle"]
+  subgraph apres["After: one intern, one handle"]
     EA2["entry A"] -->|"root edge"| RA2["root A"]
     RA2 --> V["ν = {p ↦ n, q ↦ m}"]
     EB2["entry B"] -->|"root edge"| RB2["root B"]
@@ -53,7 +53,7 @@ Families: all, without exception. CUDD, Sylvan, MEDDLY, OxiDD, libddd, lisage: t
 
 ```mermaid
 flowchart LR
-  subgraph before["Before: two cases"]
+  subgraph avant["Before: two cases"]
     E1["entry"] -->|"root edge"| R1["root"]
     R1 --> VA["ν = {a ↦ D, b ↦ D}"]
     VA -->|"a"| DA["D"]
@@ -61,7 +61,7 @@ flowchart LR
     E2["entry"] -->|"root edge"| R2["root"]
     R2 --> VE["ν = { }, empty form"]
   end
-  subgraph after["After: crossed without stopping"]
+  subgraph apres["After: crossed without stopping"]
     E3["entry"] -->|"root edge"| R3["root"]
     R3 -->|"unanimous reading"| D2["D"]
     E4["entry"] -->|"root edge"| R4["root"]
@@ -79,13 +79,13 @@ Families: ROBDD (Bryant, 1986, read here as unanimity), MTBDD and ADD (identical
 
 ```mermaid
 flowchart LR
-  subgraph before["Before: the same ν, complete form"]
+  subgraph avant["Before: the same ν, complete form"]
     E1["entry"] -->|"root edge"| V1["ν"]
     V1 -->|"δ"| F1["⊥"]
     V1 -->|"a"| N1["N"]
     V1 -->|"b"| F2["⊥"]
   end
-  subgraph after["After: every edge to D^def disappears"]
+  subgraph apres["After: every edge to D^def disappears"]
     E2["entry"] -->|"root edge"| V2["ν = {a ↦ N}"]
     V2 -->|"a"| N2["N"]
     V2 -.->|"δ and b: missing, everything missing goes to D^def"| F3["⊥, D^def"]
@@ -106,7 +106,7 @@ Families: the ZDD of Minato (1993), the sparse canonical form of the Ciardo-scho
 
 ```mermaid
 flowchart LR
-  subgraph before["Before: two distinct interns, same targets"]
+  subgraph avant["Before: two distinct interns, same targets"]
     EA1["entry A"] -->|"root edge"| RA["root A"]
     RA --> VA["ν_A"]
     VA -->|"1"| N1A["n₁"]
@@ -116,7 +116,7 @@ flowchart LR
     VB -->|"2"| N1B["n₁"]
     VB -->|"3"| N2B["n₂"]
   end
-  subgraph after["After: one form per orbit, the argument rises onto the edge"]
+  subgraph apres["After: one form per orbit, the argument rises onto the edge"]
     EA2["entry A"] -->|"root edge"| RA2["root A"]
     RA2 -->|"argument +1: absolute keys 1 and 2"| VS["ν = {+0 ↦ n₁, +1 ↦ n₂}"]
     EB2["entry B"] -->|"root edge"| RB2["root B"]
@@ -163,12 +163,12 @@ Ascending channel: the bit is consumed at the terminals. The terminal convention
 
 ```mermaid
 flowchart LR
-  subgraph before["Before: ordinary reading"]
+  subgraph avant["Before: ordinary reading"]
     E1["entry"] -->|"root edge: no attribute"| V1["ν"]
     V1 -->|"0"| A1["A"]
     V1 -->|"1"| B1["B"]
   end
-  subgraph after["After: children swapped, the attribute rises onto the edge"]
+  subgraph apres["After: children swapped, the attribute rises onto the edge"]
     E2["entry"] -->|"argument: the permutation"| V2["ν"]
     V2 -->|"0"| B2["B"]
     V2 -->|"1"| A2["A"]

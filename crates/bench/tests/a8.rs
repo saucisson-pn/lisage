@@ -31,7 +31,7 @@ use lisage_core::interface::KeyAlgebra;
 use lisage_core::interface::Level;
 use lisage_core::interface::NodeId;
 use lisage_core::interface::Pool;
-use lisage_core::observer::NoOperationObserver;
+use lisage_core::observer::NoOpObserver;
 
 /// A8, value side: the designated default is in normal form - the
 /// restoration by value reads a canonical key (a default outside the
@@ -144,12 +144,12 @@ fn test_a8_restorations_agree() {
     let mut by_value = Arena::new(
         ControllerId(0),
         ShiftReading::value_side(),
-        Box::new(NoOperationObserver),
+        Box::new(NoOpObserver),
     );
     let mut by_target = Arena::new(
         ControllerId(0),
         ShiftReading::conventional(),
-        Box::new(NoOperationObserver),
+        Box::new(NoOpObserver),
     );
     // The terminals are interned first: NodeId(0) is the default
     // terminal by construction, NodeId(1) the true terminal.

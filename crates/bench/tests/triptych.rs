@@ -176,7 +176,7 @@ fn window_slide_trace_is_reachable() {
 fn philosophers_automaton_accepts_exactly_the_well_typed_rings() {
     let automaton = forms::philosophers();
     for ring in every_ring(4) {
-        let word: Vec<usize> = ring.iter().map(|cell| cell.as_u64() as usize).collect();
+        let word: Vec<usize> = ring.iter().map(|cell| *cell as usize).collect();
         assert_eq!(
             forms::verdict(&automaton, 0, &word) == forms::Verdict::Accept,
             philosophers::is_well_typed(&ring),
@@ -336,23 +336,19 @@ fn cardinality_agrees_between_lane_a_and_lane_c() {
 }
 
 /// Enumerates every ring of `size` legal cells.
-fn every_ring(size: usize) -> Vec<Vec<philosophers::Cell>> {
+fn every_ring(size: usize) -> Vec<Vec<u64>> {
     let mut rings = Vec::new();
-    let mut cells = vec![philosophers::Cell::ThinkFree; size];
+    let mut cells = vec![philosophers::THINK_FREE; size];
     enumerate_rings(&mut cells, 0, &mut rings);
     rings
 }
 
-fn enumerate_rings(
-    cells: &mut [philosophers::Cell],
-    position: usize,
-    rings: &mut Vec<Vec<philosophers::Cell>>,
-) {
+fn enumerate_rings(cells: &mut [u64], position: usize, rings: &mut Vec<Vec<u64>>) {
     if position == cells.len() {
         rings.push(cells.to_vec());
         return;
     }
-    for cell in philosophers::Cell::LEGAL_CELLS {
+    for cell in philosophers::LEGAL_CELLS {
         cells[position] = cell;
         enumerate_rings(cells, position + 1, rings);
     }

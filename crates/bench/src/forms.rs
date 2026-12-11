@@ -65,9 +65,9 @@ pub fn refine(automaton: &Automaton) -> Vec<usize> {
         let mut next = Vec::with_capacity(classes.len());
         for state in 0..classes.len() {
             let mut signature = vec![classes[state]];
-            for edge in &automaton.table[state] {
-                signature.push(match edge {
-                    Some(target) => classes[*target] + 1,
+            for key in 0..automaton.table[state].len() {
+                signature.push(match automaton.table[state][key] {
+                    Some(target) => classes[target] + 1,
                     None => 0,
                 });
             }
@@ -91,8 +91,8 @@ pub fn refine(automaton: &Automaton) -> Vec<usize> {
 /// The philosophers promise automaton: the transition table of golden
 /// thread section 4 (the ASCII source of truth). States in order:
 /// S, A0, A1, B0, B1; keys in order: (think, free), (hungry, free),
-/// (eat, me), (think, previous), (hungry, previous) - the order of
-/// [`crate::philosophers::Cell::LEGAL_CELLS`]; the anchor verdicts check
+/// (eat, me), (think, prev), (hungry, prev) - the order of
+/// [`crate::philosophers::LEGAL_CELLS`]; the anchor verdicts check
 /// the promise read by the root.
 pub fn philosophers() -> Automaton {
     Automaton {

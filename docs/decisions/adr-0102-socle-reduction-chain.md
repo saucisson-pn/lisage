@@ -13,8 +13,7 @@
 ## Context
 
 M2-5 (issue #17) lands the arena: hash-consed canonical storage keyed on
-(anchor, reduced form) - the controller is constant per pool instance
-and stays out of the key. A creation must reduce a submitted form
+(controller, anchor, reduced form). A creation must reduce a submitted form
 to its canonical representative before the unique table keys on it. The
 nomenclature gives five rules - R-fix, R-section, R-absorb, R-transparent,
 R-share - and proves confluence through adjacency lemmas over an arbitrary
@@ -62,9 +61,8 @@ one canonical result per form and channel history.
    (generalized) or by value (the designated key only, the R-default
    spelling), the empty or covered-unanimous form collapsing onto its
    target; the guards are the nomenclature's sections 2 and 3.
-5. **R-share is the unique table**, keyed on (anchor, reduced form) - the
-   controller is constant per pool instance and out of the storage key:
-   the pool stays blind, no channel history enters storage, and the
+5. **R-share is the unique table**, keyed on (controller, anchor, reduced
+   form): the pool stays blind, no channel history enters storage, and the
    base argument rises onto the incoming edge - returned by the creation,
    so the reading `section_arcs` restitutes the submitted keys. A chain
    landing through a collapse returns the target's own base (the collapsed

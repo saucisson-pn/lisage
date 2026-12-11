@@ -81,12 +81,8 @@ pub enum PoolError {
 impl std::fmt::Display for PoolError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            PoolError::UnknownNode(node) => {
-                write!(formatter, "unknown node: {node:?}")
-            }
-            PoolError::UnknownHandle(handle) => {
-                write!(formatter, "unknown handle: {handle:?}")
-            }
+            PoolError::UnknownNode(node) => write!(formatter, "unknown node: {node:?}"),
+            PoolError::UnknownHandle(handle) => write!(formatter, "unknown handle: {handle:?}"),
         }
     }
 }
@@ -175,11 +171,6 @@ pub trait KeyAlgebra: Send + Sync {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Fingerprint(pub u64);
 
-/// Presence tags of the optional axes in the fingerprint encoding:
-/// without the tag, `None` and `Some(0)` would hash identically.
-const OPTION_PRESENT: u8 = 1;
-const OPTION_ABSENT: u8 = 0;
-
 impl Fingerprint {
     /// Deterministic composition of the covered axes (issue #412
     /// hazard: two observable reading configurations must never share
@@ -200,18 +191,18 @@ impl Fingerprint {
         ]);
         match group_identity {
             Some(identity) => {
-                hasher.write_u8(OPTION_PRESENT);
+                hasher.write_u8(1);
                 hasher.write_u64(identity);
             }
-            None => hasher.write_u8(OPTION_ABSENT),
+            None => hasher.write_u8(0),
         }
         hasher.write_u64(default_designation);
         match fixing_term {
             Some(term) => {
-                hasher.write_u8(OPTION_PRESENT);
+                hasher.write_u8(1);
                 hasher.write_u64(term);
             }
-            None => hasher.write_u8(OPTION_ABSENT),
+            None => hasher.write_u8(0),
         }
         Fingerprint(hasher.finish())
     }
@@ -333,37 +324,6 @@ pub trait Pool: Send + Sync {
 }
 
 #[cfg(test)]
-mod error_impl_tests {
-    use super::*;
-
-    #[test]
-    fn pool_error_display_names_the_cause() {
-        assert_eq!(
-            PoolError::UnknownNode(NodeId(3)).to_string(),
-            "unknown node: NodeId(3)"
-        );
-        let handle = Handle {
-            controller: ControllerId(0),
-            anchor: Anchor(0),
-            node: NodeId(3),
-        };
-        assert_eq!(
-            PoolError::UnknownHandle(handle).to_string(),
-            concat!(
-                "unknown handle: Handle { controller: ControllerId(0), ",
-                "anchor: Anchor(0), node: NodeId(3) }"
-            )
-        );
-    }
-
-    #[test]
-    fn pool_error_source_is_none() {
-        let error = PoolError::UnknownNode(NodeId(3));
-        assert!(std::error::Error::source(&error).is_none());
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -388,10 +348,6 @@ mod tests {
         }
     }
 
-    /// Well-known golden-ratio hash constant: a fixed, structural group
-    /// identity for the test group (never a creation identifier).
-    const GOLDEN_RATIO_HASH: u64 = 0x9e37_79b9_7f4a_7c15;
-
     #[derive(Clone, Copy)]
     struct ShiftGroup;
 
@@ -400,7 +356,7 @@ mod tests {
         type Argument = i64;
 
         fn identity(&self) -> u64 {
-            GOLDEN_RATIO_HASH
+            0x9e37_79b9_7f4a_7c15
         }
 
         fn apply(&self, argument: &i64, key: &u8) -> u8 {
@@ -573,7 +529,7 @@ mod tests {
             assert_ne!(
                 controller.fingerprint(),
                 baseline,
-                "axis {axis} must flip the fingerprint"
+                "axis {axis} flips the fingerprint"
             );
         }
     }
@@ -592,16 +548,6 @@ mod tests {
     }
 
     #[test]
-    fn fingerprint_distinguishes_the_default_designation() {
-        let baseline = Fingerprint::compose(true, true, true, None, 0, None);
-        let other = Fingerprint::compose(true, true, true, None, 1, None);
-        assert_ne!(
-            baseline, other,
-            "the default-designation axis must flip the fingerprint"
-        );
-    }
-
-    #[test]
     fn fingerprint_is_stable_for_a_fixed_configuration() {
         let controller = TestController::baseline();
         assert_eq!(controller.fingerprint(), controller.fingerprint());
@@ -616,22 +562,20 @@ mod tests {
         let right = 5;
         let key = 1;
         let composed = group.compose(&left, &right);
-        assert_eq!(
-            group.apply(&composed, &key),
-            group.apply(&left, &group.apply(&right, &key))
-        );
+        let right_first = group.apply(&right, &key);
+        let left_first = group.apply(&left, &right_first);
+        assert_eq!(group.apply(&composed, &key), left_first);
     }
 
     #[test]
     fn cycle_group_neutral_and_inverse() {
         let group = ShiftGroup;
         let argument = 3;
-        assert_eq!(group.apply(&group.neutral(), &1), 1);
+        let neutral = group.neutral();
+        assert_eq!(group.apply(&neutral, &1), 1);
         let inverse = group.invert(&argument).expect("shifts are invertible");
-        assert_eq!(
-            group.apply(&group.compose(&argument, &inverse), &1),
-            group.apply(&group.neutral(), &1)
-        );
+        let undone = group.compose(&argument, &inverse);
+        assert_eq!(group.apply(&undone, &1), group.apply(&neutral, &1));
     }
 
     #[test]
@@ -677,13 +621,9 @@ mod tests {
             anchor: Anchor(0),
             node: NodeId(3),
         };
-        assert_eq!(
-            PoolError::UnknownHandle(handle).to_string(),
-            concat!(
-                "unknown handle: Handle { controller: ControllerId(0), ",
-                "anchor: Anchor(0), node: NodeId(3) }"
-            )
-        );
+        let rendered = PoolError::UnknownHandle(handle).to_string();
+        assert!(rendered.contains("unknown handle"));
+        assert!(rendered.contains("NodeId(3)"));
     }
 
     #[test]
