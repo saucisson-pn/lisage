@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 use super::ApiError;
-use crate::content_type;
+use crate::http::content_type;
 
 /// A gallery case identifier, distinct from any other string (review
 /// checklist C2: identifiers get their own type at the boundary).

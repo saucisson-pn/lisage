@@ -6,26 +6,43 @@
 //! lisage-core and lisage-reader, never on lisage-backend (see
 //! tests/boundary.rs). Since M4-1 the read-only API (gallery, run record
 //! reads, workshop schema) mounts here; writes are born with the M5 write
-//! API.
+//! API. Since M4-2 the hardening (MIME table, cache policy, security
+//! headers) lives in [`http`] and wraps the whole surface.
 
 use axum::extract::OriginalUri;
 use axum::http::{StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use axum::{Router, routing::get};
 use rust_embed::RustEmbed;
 
 pub mod api;
 pub mod auth;
+pub(crate) mod http;
 
 /// The embedded front assets (web/dist, embedded by build.rs).
 #[derive(RustEmbed)]
 #[folder = "../../web/dist"]
 struct Assets;
 
+/// The OpenAPI document, kept with the code (M4-2): served at
+/// `/api/openapi.yaml`, the one machine-readable description of the
+/// surface. It describes the read-only surface exactly as it is: the
+/// write routes are born with M5.
+const OPENAPI_YAML: &str = include_str!("../openapi.yaml");
+
 /// The branded shell page, served at `/`.
 async fn index() -> Response {
+    shell_response()
+}
+
+/// The shell response: the embedded index.html.
+fn shell_response() -> Response {
     match Assets::get("index.html") {
-        Some(file) => Html(String::from_utf8_lossy(&file.data).into_owned()).into_response(),
+        Some(file) => (
+            [(header::CONTENT_TYPE, http::content_type("index.html"))],
+            String::from_utf8_lossy(&file.data).into_owned(),
+        )
+            .into_response(),
         None => (
             StatusCode::INTERNAL_SERVER_ERROR,
             "embedded index.html missing",
@@ -34,33 +51,48 @@ async fn index() -> Response {
     }
 }
 
-/// The MIME table: the one place a file extension maps to a content
-/// type (the served assets and the API artifacts share it, M4-2 keeps
-/// it defined exactly once).
-pub(crate) fn content_type(path: &str) -> &'static str {
-    match path.rsplit('.').next() {
-        Some("html") => "text/html; charset=utf-8",
-        Some("js") => "text/javascript; charset=utf-8",
-        Some("css") => "text/css; charset=utf-8",
-        Some("svg") => "image/svg+xml",
-        Some("png") => "image/png",
-        Some("ico") => "image/x-icon",
-        Some("json") => "application/json; charset=utf-8",
-        Some("woff2") => "font/woff2",
-        _ => "application/octet-stream",
-    }
-}
-
-/// Static assets from the embedded front build.
+/// Static assets from the embedded front build, with the SPA fallback:
+/// an extension-less path that is not under `assets/`, `api/` or
+/// `auth/` is a client-side route and serves the shell.
 async fn asset(original_uri: OriginalUri) -> Response {
     let path = original_uri.path().trim_start_matches('/').to_string();
     match Assets::get(&path) {
-        Some(file) => {
-            let mime = content_type(&path);
-            ([(header::CONTENT_TYPE, mime)], file.data.into_owned()).into_response()
-        }
-        None => (StatusCode::NOT_FOUND, "not found").into_response(),
+        Some(file) => (
+            [(header::CONTENT_TYPE, http::content_type(&path))],
+            file.data.into_owned(),
+        )
+            .into_response(),
+        None => spa_fallback(&path),
     }
+}
+
+/// The SPA fallback: the front owns the routes behind `/`, so a
+/// client-side route serves the shell (200) and the front router
+/// picks it up; anything else is an honest 404.
+fn spa_fallback(path: &str) -> Response {
+    let client_route = !path.contains('.')
+        && !path.starts_with("assets/")
+        && !path.starts_with("api/")
+        && !path.starts_with("auth/");
+    if client_route {
+        shell_response()
+    } else {
+        (StatusCode::NOT_FOUND, "not found").into_response()
+    }
+}
+
+/// `robots.txt`: the gallery is public, crawlers are welcome.
+async fn robots() -> &'static str {
+    "User-agent: *\nAllow: /\n"
+}
+
+/// `GET /api/openapi.yaml` - the OpenAPI document kept with the code.
+async fn openapi() -> Response {
+    (
+        [(header::CONTENT_TYPE, http::content_type("openapi.yaml"))],
+        OPENAPI_YAML,
+    )
+        .into_response()
 }
 
 /// Liveness probe (M1-10's canary hits `/healthz`).
@@ -77,16 +109,20 @@ async fn healthz() -> &'static str {
 /// principal). The `/auth/*` routes mount only when the ADR-0108 flag
 /// is on (`AUTH_ISSUER` set, `AUTH_DISABLED` not `1`): default off
 /// (N1). A misconfiguration (e.g. `AUTH_DISABLED=1` outside dev/test)
-/// aborts startup loudly instead of silently disabling auth.
+/// aborts startup loudly instead of silently disabling auth. The M4-2
+/// hardening middleware wraps the whole result last: the security and
+/// cache headers are defined exactly once and cover everything.
 pub fn app() -> Router {
     let router = Router::new()
         .route("/", get(index))
         .route("/healthz", get(healthz))
         .route("/health", get(healthz))
+        .route("/robots.txt", get(robots))
+        .route("/api/openapi.yaml", get(openapi))
         .fallback(get(asset))
         .merge(api::gallery_router())
         .merge(api::workshop_router());
-    match auth::AuthState::from_env() {
+    let router = match auth::AuthState::from_env() {
         Ok(Some(state)) => {
             tracing::info!(issuer = %state.config.issuer, "auth routes mounted (ADR-0108)");
             router
@@ -95,7 +131,8 @@ pub fn app() -> Router {
         }
         Ok(None) => router,
         Err(error) => panic!("auth configuration: {error}"),
-    }
+    };
+    router.layer(axum::middleware::from_fn(http::harden))
 }
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
