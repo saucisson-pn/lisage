@@ -98,7 +98,7 @@ jobs:
         run: make mutants-gate
 
       - name: Web harness (tsc + vitest + eslint)
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: 26
       - name: npm ci
