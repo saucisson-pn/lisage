@@ -5,6 +5,8 @@
 //! loopback service). The schema is created idempotently at connect time;
 //! on the VPS the database is the dedicated `lisage` database on the shared
 //! `repo-postgres-1` container (M1-8 doc), credentials via `DATABASE_URL`.
+//! Since M5-1 the run_records table carries a btree index on its owner
+//! column (ADR-0109).
 
 use std::future::Future;
 
@@ -73,7 +75,9 @@ impl PostgresStore {
                     owner TEXT NOT NULL REFERENCES accounts(id),
                     request TEXT NOT NULL,
                     created_at TIMESTAMPTZ NOT NULL
-                );",
+                );
+                CREATE INDEX IF NOT EXISTS run_records_owner_idx
+                    ON run_records (owner);",
             )
             .await
             .map_err(backend)
@@ -248,6 +252,53 @@ impl Store for PostgresStore {
                 display_name: row.get(1),
                 created_at: row.get(2),
             }))
+        }
+    }
+
+    fn ensure_account(
+        &self,
+        account: Account,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        async move {
+            let _ = account;
+            Ok(())
+        }
+    }
+
+    fn list_run_records_by_owner(
+        &self,
+        owner: &AccountId,
+    ) -> impl Future<Output = Result<Vec<RunRecord>, StoreError>> + Send {
+        async move {
+            let _ = owner;
+            Ok(Vec::new())
+        }
+    }
+    fn list_run_records_by_owner(
+        &self,
+        owner: &AccountId,
+    ) -> impl Future<Output = Result<Vec<RunRecord>, StoreError>> + Send {
+        async move {
+            let client = self.client.lock().await;
+            let rows = client
+                .query(
+                    "SELECT id, owner, request, created_at FROM run_records
+                     WHERE owner = $1
+                     ORDER BY created_at, id",
+                    &[&owner.as_str()],
+                )
+                .await
+                .map_err(backend)?;
+            let mut records = Vec::with_capacity(rows.len());
+            for row in rows {
+                records.push(RunRecord {
+                    id: RunRecordId::new(row.get::<_, String>(0)),
+                    owner: AccountId::new(row.get::<_, String>(1)),
+                    request: row.get(2),
+                    created_at: row.get(3),
+                });
+            }
+            Ok(records)
         }
     }
 
