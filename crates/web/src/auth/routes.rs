@@ -25,13 +25,20 @@ use super::session::{
 use super::verdicts::{
     InMemoryVerdictStore, PullRequestNumber, ReviewVerdict, Verdict, VerdictStore,
 };
+use crate::api::{InMemoryRunRecordSource, RunRecordSource};
 
-/// Shared auth state: config + OIDC client + session store + pending logins.
+/// Shared auth state: config + OIDC client + session store + verdict
+/// store + the run record source (M4-1's reads cross it behind the
+/// credentials middleware) + pending logins.
 pub struct AuthState {
     pub config: AuthConfig,
     pub oidc: OidcClient,
     pub sessions: Arc<dyn SessionStore>,
     pub verdicts: Arc<dyn VerdictStore>,
+    /// The run record source (M4-1): the durable ADR-0101 store plugs in
+    /// at the composition root; the in-process implementation is the
+    /// local fallback.
+    pub run_records: Arc<dyn RunRecordSource>,
     pending: Mutex<HashMap<String, PendingAuth>>,
 }
 
@@ -57,7 +64,13 @@ impl AuthState {
     ) -> Arc<Self> {
         let oidc = OidcClient::new(&config.issuer, &config.client_id, &config.client_secret)
             .expect("oidc client builds");
-        Self::with_client(config, sessions, oidc, verdicts)
+        Self::with_stores(
+            config,
+            sessions,
+            oidc,
+            verdicts,
+            Arc::new(InMemoryRunRecordSource::new()),
+        )
     }
 
     /// Build the state with an explicit OIDC client (tests: pre-seeded
@@ -68,11 +81,30 @@ impl AuthState {
         oidc: OidcClient,
         verdicts: Arc<dyn VerdictStore>,
     ) -> Arc<Self> {
+        Self::with_stores(
+            config,
+            sessions,
+            oidc,
+            verdicts,
+            Arc::new(InMemoryRunRecordSource::new()),
+        )
+    }
+
+    /// Build the state with every store explicit (tests and the future
+    /// composition root: the run record source is injectable).
+    pub fn with_stores(
+        config: AuthConfig,
+        sessions: Arc<dyn SessionStore>,
+        oidc: OidcClient,
+        verdicts: Arc<dyn VerdictStore>,
+        run_records: Arc<dyn RunRecordSource>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             config,
             oidc,
             sessions,
             verdicts,
+            run_records,
             pending: Mutex::new(HashMap::new()),
         })
     }
