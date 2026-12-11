@@ -15,3 +15,17 @@ of `Error::source` and `From<PoolError>::from`), and 0 mutants survived.
 The gate excludes unviable mutants from the denominator, so the recorded
 bar stays 4 of 4 viable caught. Previous measurement (2026-12-04): 2 of
 2 caught, 0 unviable.
+
+Re-measured as the kernel grew (issue #20, PR #87): the step
+machinery, the level memory and the two saturation kernels added 41
+viable mutants, 39 caught by the new pinning tests (the absolute memo
+size, the memory read, the wrapper fingerprint salt, the modified-level
+tracking and a bound-exact closure over a thousand-value universe). The
+2 surviving mutants are the off-by-one replacements (`>` -> `==`, `>=`)
+of the in-place kernel's fire bound (`inplace.rs`, BOUND_FIRES =
+1_000_000): the declared merge is a union over a bounded universe, so
+the fixpoint is always reached far below the bound and the two
+replacements are observationally equivalent at any reachable fire
+count. New measurement: 103 mutants tested: 45 caught, 56 unviable
+(mutation score 45 of 47 viable caught). Previous measurement
+(2026-12-09): 6 tested: 4 caught, 2 unviable.
