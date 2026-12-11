@@ -273,8 +273,8 @@ fn caller_key(request: &Request) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::{InMemoryRateLimitStore, RateDecision, RateLimitStore, RequestRateBudget};
     use super::{check_scenario_budget, scenario_budget};
