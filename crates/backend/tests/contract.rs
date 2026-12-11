@@ -91,6 +91,23 @@ async fn contract<S: Store>(store: &S) {
         store.get_run_record(&record_id).await.unwrap(),
         Some(record)
     );
+
+    // M5-1 (issue #39): ensure_account is idempotent, the first row wins.
+    let ensured = Account {
+        id: account_id.clone(),
+        display_name: "renamed-later".into(),
+        created_at: now(),
+    };
+    store.ensure_account(ensured).await.unwrap();
+    let stored = store
+        .get_account(&account_id)
+        .await
+        .unwrap()
+        .expect("ensure keeps the account present");
+    assert_ne!(
+        stored.display_name, "renamed-later",
+        "ensure never rewrites an existing account"
+    );
 }
 
 #[tokio::test]
