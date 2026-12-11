@@ -28,8 +28,8 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest, Sha256};
 
-use super::workshop::{ScenarioName, WorkshopRunRequest};
 use super::ApiError;
+use super::workshop::{ScenarioName, WorkshopRunRequest};
 use crate::auth::session::session_id_from_cookies;
 
 /// The fixed rate window: one minute.

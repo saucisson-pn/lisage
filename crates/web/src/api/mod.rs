@@ -30,9 +30,9 @@ pub use gallery::gallery_router;
 pub use runs::{InMemoryRunRecordSource, RunRecordSource, RunRecordView};
 pub use workshop::{WORKSHOP_SCHEMA_VERSION, WorkshopRunRequest, workshop_router};
 
+use axum::Json;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 
 use crate::auth::config::ProblemDetails;
 
