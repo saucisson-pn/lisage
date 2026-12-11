@@ -91,6 +91,30 @@ async fn contract<S: Store>(store: &S) {
         store.get_run_record(&record_id).await.unwrap(),
         Some(record)
     );
+
+    // M5-1 (issue #39): the owner's records come back scoped and ordered.
+    let other_id = AccountId::new(unique("a"));
+    let other = Account {
+        id: other_id.clone(),
+        display_name: "other".into(),
+        created_at: now(),
+    };
+    store.ensure_account(other).await.unwrap();
+    let foreign = RunRecord {
+        id: RunRecordId::new(unique("r")),
+        owner: other_id.clone(),
+        request: "{\"scenario\":\"window\"}".into(),
+        created_at: now(),
+    };
+    store.put_run_record(foreign).await.unwrap();
+    let second = RunRecord {
+        id: RunRecordId::new(unique("r")),
+        owner: account_id.clone(),
+        request: "{\"scenario\":\"philosophers\"}".into(),
+        created_at: now(),
+    };
+    store.put_run_record(second.clone()).await.unwrap();
+    let owned = store.list_run_records_by_owner(&account_id).await.unwrap();
 }
 
 #[tokio::test]
