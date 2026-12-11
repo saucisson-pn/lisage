@@ -91,6 +91,15 @@ async fn contract<S: Store>(store: &S) {
         store.get_run_record(&record_id).await.unwrap(),
         Some(record)
     );
+
+    assert_eq!(
+        owned.len(),
+        2,
+        "the list carries only the owner's records: {owned:?}"
+    );
+    assert!(owned.iter().all(|record| record.owner == account_id));
+    assert_eq!(owned[0].id, record_id, "the oldest record comes first");
+    assert_eq!(owned[1].id, second.id, "the newest comes second");
 }
 
 #[tokio::test]
