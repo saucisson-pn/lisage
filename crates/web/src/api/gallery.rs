@@ -74,6 +74,7 @@ pub struct GalleryState {
 
 impl GalleryState {
     /// Parse and check the embedded manifest.
+    pub fn load() -> Self {
         todo!()
     }
 
