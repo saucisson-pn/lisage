@@ -18,8 +18,8 @@ use axum::{Json, Router};
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 
-use crate::http::content_type;
 use super::ApiError;
+use crate::http::content_type;
 
 /// The gallery manifest schema version (F5: what survives the process
 /// is versioned; a foreign version is a loud failure, never a guess).
@@ -103,7 +103,10 @@ impl GalleryState {
 /// `GET /api/cases` - the manifest: every case with its figures and
 /// its corpus source.
 async fn list_cases(State(state): State<GalleryState>) -> Json<CasesManifest> {
-    tracing::debug!(count = state.manifest.cases.len(), "api gallery: manifest served");
+    tracing::debug!(
+        count = state.manifest.cases.len(),
+        "api gallery: manifest served"
+    );
     Json(state.manifest.clone())
 }
 

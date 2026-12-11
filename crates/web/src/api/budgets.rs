@@ -19,7 +19,6 @@
 
 use std::collections::HashMap;
 use std::env;
-use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
@@ -29,9 +28,9 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest, Sha256};
 
-use crate::auth::session::session_id_from_cookies;
 use super::ApiError;
 use super::workshop::{ScenarioName, WorkshopRunRequest};
+use crate::auth::session::session_id_from_cookies;
 
 /// The fixed rate window: one minute.
 const WINDOW_SECONDS: u64 = 60;
@@ -182,10 +181,7 @@ impl RateLimitState {
     /// The state with every part explicit (tests and the future
     /// composition root).
     pub fn new(budget: RequestRateBudget, store: Arc<dyn RateLimitStore>) -> Self {
-        Self {
-            store,
-            budget,
-        }
+        Self { store, budget }
     }
 
     /// The state from the environment: `LISAGE_RATE_LIMIT_PER_MINUTE`
@@ -196,17 +192,13 @@ impl RateLimitState {
             Ok(value) => match value.parse::<u64>() {
                 Ok(per_minute) => per_minute,
                 Err(error) => {
-                    panic!(
-                        "LISAGE_RATE_LIMIT_PER_MINUTE must be a positive number: {error}"
-                    )
+                    panic!("LISAGE_RATE_LIMIT_PER_MINUTE must be a positive number: {error}")
                 }
             },
             Err(_) => DEFAULT_REQUESTS_PER_MINUTE,
         };
         Self::new(
-            RequestRateBudget {
-                per_minute,
-            },
+            RequestRateBudget { per_minute },
             Arc::new(InMemoryRateLimitStore::with_system_clock()),
         )
     }
@@ -271,14 +263,10 @@ fn caller_key(request: &Request) -> String {
                 .map(|id| id.as_str().to_string())
         });
     match credential {
-        Some(secret) => {
-            let digest = Sha256::digest(secret.as_bytes());
-            let mut key = String::with_capacity(digest.len() * 2);
-            for byte in digest {
-                write!(key, "{byte:02x}").expect("writing to a String cannot fail");
-            }
-            key
-        }
+        Some(secret) => Sha256::digest(secret.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
         None => "anonymous".to_string(),
     }
 }

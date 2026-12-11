@@ -20,9 +20,9 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
 
+use super::ApiError;
 use crate::auth::middleware::AuthPrincipal;
 use crate::auth::routes::AuthState;
-use super::ApiError;
 
 /// A workshop run record as the API reads it (the ADR-0101 `run_records`
 /// kind; the owner is the IdP subject of the run's caller).

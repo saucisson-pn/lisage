@@ -29,7 +29,10 @@ async fn call(method: &str, uri: &str) -> (StatusCode, HeaderMap, String) {
 
 /// The M4-2 security headers, every one of them, on one response.
 fn assert_security_headers(headers: &HeaderMap) {
-    assert_eq!(headers.get(header::X_CONTENT_TYPE_OPTIONS).expect("xcto"), "nosniff");
+    assert_eq!(
+        headers.get(header::X_CONTENT_TYPE_OPTIONS).expect("xcto"),
+        "nosniff"
+    );
     assert_eq!(headers.get(header::X_FRAME_OPTIONS).expect("xfo"), "DENY");
     assert_eq!(
         headers.get(header::REFERRER_POLICY).expect("referrer"),
@@ -84,7 +87,10 @@ async fn the_shell_revalidates_and_hashed_bundles_are_immutable() {
 async fn the_spa_fallback_serves_the_shell_only_for_client_routes() {
     let (status, headers, body) = call("GET", "/workshop/philosophers-n5").await;
     assert_eq!(status, StatusCode::OK, "the SPA fallback serves the shell");
-    assert_eq!(headers.get(header::CONTENT_TYPE).expect("ct"), "text/html; charset=utf-8");
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).expect("ct"),
+        "text/html; charset=utf-8"
+    );
     assert!(body.contains("Lisage"), "the shell is branded: {body}");
 
     // An asset path that does not exist stays an honest 404, and so
@@ -103,7 +109,10 @@ async fn the_spa_fallback_serves_the_shell_only_for_client_routes() {
 async fn robots_txt_welcomes_crawlers() {
     let (status, headers, body) = call("GET", "/robots.txt").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(headers.get(header::CONTENT_TYPE).expect("ct"), "text/plain; charset=utf-8");
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).expect("ct"),
+        "text/plain; charset=utf-8"
+    );
     assert!(body.contains("User-agent: *"), "the robots policy: {body}");
     assert!(body.contains("Allow: /"), "the gallery is public: {body}");
 }
@@ -112,7 +121,10 @@ async fn robots_txt_welcomes_crawlers() {
 async fn the_openapi_document_is_served_with_the_code() {
     let (status, headers, body) = call("GET", "/api/openapi.yaml").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(headers.get(header::CONTENT_TYPE).expect("ct"), "text/yaml; charset=utf-8");
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).expect("ct"),
+        "text/yaml; charset=utf-8"
+    );
     assert!(body.contains("openapi: 3"), "OpenAPI 3: {body}");
     assert!(
         body.contains("/api/cases"),

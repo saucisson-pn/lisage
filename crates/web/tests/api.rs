@@ -98,14 +98,20 @@ async fn a_case_page_serves_figures_with_their_source() {
         .find(|figure| figure["label"] == "reachable states")
         .expect("the reachable-states figure");
     assert_eq!(reachable["value"], "152", "the corpus's measured |R_5|");
-    assert_eq!(case["source"], "docs/golden-thread-example-n-philosophers-end-to-end.md");
+    assert_eq!(
+        case["source"],
+        "docs/golden-thread-example-n-philosophers-end-to-end.md"
+    );
 }
 
 #[tokio::test]
 async fn an_unknown_case_is_a_typed_404() {
     let (status, headers, body) = get("/api/cases/does-not-exist").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(headers.get(header::CONTENT_TYPE).expect("ct"), "application/problem+json");
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).expect("ct"),
+        "application/problem+json"
+    );
     let problem: serde_json::Value = serde_json::from_str(&body).expect("json");
     assert_eq!(problem["reason"], "not_found");
     assert_eq!(problem["status"], 404);
@@ -115,7 +121,10 @@ async fn an_unknown_case_is_a_typed_404() {
 async fn the_case_svg_serves_the_corpus_diagram() {
     let (status, headers, body) = get("/api/cases/philosophers-n3/svg").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(headers.get(header::CONTENT_TYPE).expect("ct"), "image/svg+xml");
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).expect("ct"),
+        "image/svg+xml"
+    );
     assert!(
         body.starts_with("<svg"),
         "the artifact is the corpus diagram"
@@ -126,7 +135,10 @@ async fn the_case_svg_serves_the_corpus_diagram() {
 async fn a_case_without_a_published_svg_says_so_honestly() {
     let (status, headers, body) = get("/api/cases/sliding-window/svg").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(headers.get(header::CONTENT_TYPE).expect("ct"), "application/problem+json");
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).expect("ct"),
+        "application/problem+json"
+    );
     let problem: serde_json::Value = serde_json::from_str(&body).expect("json");
     assert_eq!(problem["reason"], "not_published", "no placeholder bytes");
 }

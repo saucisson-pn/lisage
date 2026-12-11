@@ -23,12 +23,7 @@ fn router(clock: Arc<AtomicU64>) -> Router {
         let clock = Arc::clone(&clock);
         Box::new(move || clock.load(Ordering::SeqCst))
     });
-    let state = RateLimitState::new(
-        RequestRateBudget {
-            per_minute: 2,
-        },
-        Arc::new(store),
-    );
+    let state = RateLimitState::new(RequestRateBudget { per_minute: 2 }, Arc::new(store));
     Router::new()
         .route("/api/ping", get(|| async { "pong" }))
         .route("/healthz", get(|| async { "ok" }))
@@ -61,7 +56,10 @@ async fn the_api_zone_is_rate_limited_with_a_typed_refusal() {
     }
     let (status, headers, body) = get(&app, "/api/ping").await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(headers.get(header::CONTENT_TYPE).expect("ct"), "application/problem+json");
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).expect("ct"),
+        "application/problem+json"
+    );
     // 1_000 is 40s into the 60s window: 20 seconds remain.
     assert_eq!(headers.get(header::RETRY_AFTER).expect("retry-after"), "20");
     let problem: serde_json::Value = serde_json::from_str(&body).expect("json");

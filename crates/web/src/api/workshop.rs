@@ -86,10 +86,9 @@ pub enum WorkshopSchemaError {
 impl std::fmt::Display for WorkshopSchemaError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            WorkshopSchemaError::ForeignVersion { found, expected } => write!(
-                f,
-                "workshop schema version {found} is not {expected}"
-            ),
+            WorkshopSchemaError::ForeignVersion { found, expected } => {
+                write!(f, "workshop schema version {found} is not {expected}")
+            }
             WorkshopSchemaError::Malformed(reason) => write!(f, "malformed request: {reason}"),
         }
     }
@@ -190,7 +189,10 @@ struct WorkshopSchemaDocument {
 /// will emit. Public: a contract document, like the OpenAPI surface
 /// (M4-2); it leaks nothing and the permalink needs it before login.
 async fn workshop_schema() -> Json<WorkshopSchemaDocument> {
-    tracing::debug!(version = WORKSHOP_SCHEMA_VERSION, "api workshop: schema served");
+    tracing::debug!(
+        version = WORKSHOP_SCHEMA_VERSION,
+        "api workshop: schema served"
+    );
     let document = WorkshopSchemaDocument {
         schema_version: WORKSHOP_SCHEMA_VERSION,
         method: "POST",
@@ -225,6 +227,5 @@ async fn workshop_schema() -> Json<WorkshopSchemaDocument> {
 
 /// The workshop schema router (a public contract document).
 pub fn workshop_router() -> Router {
-    Router::new()
-        .route("/api/workshop/schema", get(workshop_schema))
+    Router::new().route("/api/workshop/schema", get(workshop_schema))
 }
