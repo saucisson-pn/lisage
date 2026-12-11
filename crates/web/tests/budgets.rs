@@ -2,8 +2,8 @@
 //! limit over the API zone with an injected clock, the exempt
 //! probes, the typed 429, and the clean window reset.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::Router;
 use axum::body::Body;
