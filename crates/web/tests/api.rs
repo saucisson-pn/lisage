@@ -120,8 +120,14 @@ async fn an_unknown_case_is_a_typed_404() {
 async fn the_case_svg_serves_the_corpus_diagram() {
     let (status, headers, body) = get("/api/cases/philosophers-n3/svg").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(headers.get(header::CONTENT_TYPE).expect("ct"), "image/svg+xml");
-    assert!(body.starts_with("<svg"), "the artifact is the corpus diagram");
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).expect("ct"),
+        "image/svg+xml"
+    );
+    assert!(
+        body.starts_with("<svg"),
+        "the artifact is the corpus diagram"
+    );
 }
 
 #[tokio::test]
@@ -146,7 +152,10 @@ async fn the_workshop_schema_pins_the_declared_contract() {
     assert_eq!(schema["path"], "/api/workshop-runs");
     let request = schema["request"].as_object().expect("request fields");
     for field in ["scenario", "n", "order", "encoding", "switches", "composite_anchor"] {
-        assert!(request.contains_key(field), "the {field} control is declared");
+        assert!(
+            request.contains_key(field),
+            "the {field} control is declared"
+        );
     }
     assert!(
         !body.contains("\"r_share\""),

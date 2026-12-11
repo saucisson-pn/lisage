@@ -197,7 +197,10 @@ mod tests {
         assert_eq!(parsed.n, 4);
         assert!(parsed.switches.collapse_absent);
         let reserialized = serde_json::to_string(&parsed).expect("serialize");
-        assert_eq!(WorkshopRunRequest::parse(&reserialized).expect("parse"), parsed);
+        assert_eq!(
+            WorkshopRunRequest::parse(&reserialized).expect("parse"),
+            parsed
+        );
     }
 
     #[test]
