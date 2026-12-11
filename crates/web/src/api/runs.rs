@@ -1,7 +1,9 @@
 //! Owner-scoped run record reads (M4-1, issue #35):
 //! `GET /api/runs/{run_id}`, behind the M3 credentials middleware.
-//! Writes are born with the M5 write API (issue #40): the store starts
-//! empty and stays empty until then - the route is born protected, and
+//! Since M5-1 (issue #39, ADR-0109) the caller's records are also
+//! listable: `GET /api/runs`, paginated, scoped at the port to the
+//! caller's subject. Writes are born with the M5 write API (issue #40):
+//! the store starts empty and stays empty until then - the routes are
 //! an absent record is an honest `not_found`.
 //!
 //! The reads cross the [`RunRecordSource`] port - the same seam the
@@ -9,14 +11,16 @@
 //! store (its `run_records` kind) plugs in at the composition root; the
 //! in-process implementation is the permanent local fallback. A record
 //! owned by someone else answers exactly like an absent one: no
-//! existence leak across owners.
+//! existence leak across owners. The port's `list_by_owner` mirrors
+//! `Store::list_run_records_by_owner` (ADR-0109): the scoping is the
+//! port's, so no route can list across owners.
 
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -69,6 +73,11 @@ pub trait RunRecordSource: Send + Sync {
     /// The write route is born in M5; tests and the seeding path cross
     /// the same seam.
     fn put(&self, record: RunRecordView) -> Result<(), ApiError>;
+    /// List the owner's records, oldest first (ties by id): the
+    /// per-user scoping of M5-1 (ADR-0109), mirroring
+    /// `Store::list_run_records_by_owner` - the port owns the scoping,
+    /// so no route can list across owners.
+    fn list_by_owner(&self, owner: &str) -> Result<Vec<RunRecordView>, ApiError>;
 }
 
 /// The in-process run record source: the permanent local fallback.
@@ -108,6 +117,19 @@ impl RunRecordSource for InMemoryRunRecordSource {
         records.insert(record.id.clone(), record);
         Ok(())
     }
+
+    fn list_by_owner(&self, owner: &str) -> Result<Vec<RunRecordView>, ApiError> {
+        let records = self.records.lock().map_err(|_| lock_poisoned())?;
+        let mut owned: Vec<RunRecordView> = records
+            .values()
+            .filter(|record| record.owner == owner)
+            .cloned()
+            .collect();
+        // Stable sort: ties break by id, so the id pass runs first.
+        owned.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
+        owned.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+        Ok(owned)
+    }
 }
 
 /// The wire shape of one run record.
@@ -135,6 +157,32 @@ impl From<RunRecordView> for RunRecordResponse {
     }
 }
 
+/// Pagination for `GET /api/runs`: offset/limit, capped (HTTP
+/// checklist 6: list endpoints paginate, never unbounded).
+#[derive(Debug, Deserialize)]
+pub struct RunsQuery {
+    #[serde(default)]
+    pub offset: usize,
+    #[serde(default = "default_limit")]
+    pub limit: usize,
+}
+
+const DEFAULT_LIMIT: usize = 50;
+const MAX_LIMIT: usize = 200;
+
+fn default_limit() -> usize {
+    DEFAULT_LIMIT
+}
+
+/// The paginated run record page.
+#[derive(Debug, Serialize)]
+pub struct RunsPage {
+    pub items: Vec<RunRecordResponse>,
+    pub total: usize,
+    pub offset: usize,
+    pub limit: usize,
+}
+
 /// `GET /api/runs/{run_id}` - one of the caller's run records: behind
 /// the credentials middleware (`401 session_required` without a
 /// principal), owner-scoped (`not_found` for anyone else's record).
@@ -152,16 +200,46 @@ async fn get_run(
     Ok(Json(RunRecordResponse::from(record)))
 }
 
+/// `GET /api/runs` - the caller's run records, oldest first, paginated:
+/// behind the credentials middleware (`401 session_required` without a
+/// principal), scoped at the port to the caller's subject (M5-1,
+/// ADR-0109): the route can only ever name its own owner.
+async fn list_runs(
+    principal: AuthPrincipal,
+    State(state): State<Arc<AuthState>>,
+    Query(query): Query<RunsQuery>,
+) -> Result<Json<RunsPage>, ApiError> {
+    let limit = query.limit.min(MAX_LIMIT);
+    let owned = state.run_records.list_by_owner(&principal.subject)?;
+    tracing::debug!(subject = %principal.subject, "api runs: list read");
+    let total = owned.len();
+    let items = owned
+        .into_iter()
+        .skip(query.offset)
+        .take(limit)
+        .map(RunRecordResponse::from)
+        .collect();
+    Ok(Json(RunsPage {
+        items,
+        total,
+        offset: query.offset,
+        limit,
+    }))
+}
+
 /// The protected API router: mounted with the auth state, so the
 /// credentials middleware resolves the principal (M4-1: born protected).
 pub fn protected_api_router(state: Arc<AuthState>) -> Router {
     Router::new()
+        .route("/api/runs", get(list_runs))
         .route("/api/runs/{run_id}", get(get_run))
         .with_state(state)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     fn record(owner: &str) -> RunRecordView {
@@ -170,6 +248,15 @@ mod tests {
             owner: owner.to_string(),
             request: "{\"scenario\":\"philosophers\"}".to_string(),
             created_at: SystemTime::UNIX_EPOCH,
+        }
+    }
+
+    fn record_at(run_id: &str, owner: &str, created_at: SystemTime) -> RunRecordView {
+        RunRecordView {
+            id: RunId::new(run_id.to_string()),
+            owner: owner.to_string(),
+            request: "{\"scenario\":\"philosophers\"}".to_string(),
+            created_at,
         }
     }
 
@@ -192,5 +279,19 @@ mod tests {
         assert_eq!(response.id, RunId::new("run-1".to_string()));
         assert_eq!(response.created_at_unix, 0);
         assert!(response.request.contains("philosophers"));
+    }
+
+    #[test]
+    fn the_source_lists_by_owner_oldest_first() {
+        let source = InMemoryRunRecordSource::new();
+        let early = SystemTime::UNIX_EPOCH;
+        let late = SystemTime::UNIX_EPOCH + Duration::from_secs(60);
+        source.put(record_at("run-1", "alice", early)).expect("put");
+        source.put(record_at("run-2", "alice", late)).expect("put");
+        source.put(record_at("run-3", "bob", early)).expect("put");
+        let owned = source.list_by_owner("alice").expect("list");
+        assert_eq!(owned.len(), 2, "the list is scoped to the owner");
+        assert_eq!(owned[0].id, RunId::new("run-1".to_string()));
+        assert_eq!(owned[1].id, RunId::new("run-2".to_string()));
     }
 }
