@@ -126,43 +126,7 @@ async fn workshop_schema() -> Json<serde_json::Value> {
     tracing::debug!(version = WORKSHOP_SCHEMA_VERSION, "api workshop: schema served");
     let philosophers = scenario_budget(ScenarioName::Philosophers);
     let sliding_window = scenario_budget(ScenarioName::SlidingWindow);
-    Json(serde_json::json!({
-        "schema_version": WORKSHOP_SCHEMA_VERSION,
-        "method": "POST",
-        "path": "/api/workshop-runs",
-        "availability": "declared; the route is born with the M5 write API (issue #40)",
-        "permalink": "the request is the permalink: replay is deterministic",
-        "request": {
-            "schema_version": "u32, must equal 1; foreign versions are hard-rejected (F5)",
-            "scenario": "philosophers | sliding_window",
-            "n": "u32, bounded by the per-scenario budget (see budgets)",
-            "order": "positional",
-            "encoding": "absolute | relative",
-            "switches": {
-                "collapse_absent": "bool (R-collapse: the absent collapses)",
-                "generalized_default": "bool (D-abs: the generalized default)"
-            },
-            "composite_anchor": "string | null (offsets named per fragment; the sliding window's)"
-        },
-        "response": {
-            "report": "the measured report (the shared/paths/unfolded triptych)",
-            "trace": "the JSONL event trace (its format is versioned by M6-1, issue #43)",
-            "svg": "the diagram rendered by the reader"
-        },
-        "budgets": {
-            "mechanism": "one budget family through the store contract (issue #37)",
-            "philosophers": {
-                "max_n": philosophers.max_n,
-                "max_time_seconds": philosophers.max_time_seconds,
-                "max_memory_bytes": philosophers.max_memory_bytes
-            },
-            "sliding_window": {
-                "max_n": sliding_window.max_n,
-                "max_time_seconds": sliding_window.max_time_seconds,
-                "max_memory_bytes": sliding_window.max_memory_bytes
-            }
-        }
-    }))
+    Json(serde_json::json!({ "schema_version": WORKSHOP_SCHEMA_VERSION }))
 }
 
 /// The workshop schema router (a public contract document).
