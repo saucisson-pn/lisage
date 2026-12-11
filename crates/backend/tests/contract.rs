@@ -91,6 +91,55 @@ async fn contract<S: Store>(store: &S) {
         store.get_run_record(&record_id).await.unwrap(),
         Some(record)
     );
+
+    // M5-1 (issue #39): ensure_account is idempotent, the first row wins.
+    let ensured = Account {
+        id: account_id.clone(),
+        display_name: "renamed-later".into(),
+        created_at: now(),
+    };
+    store.ensure_account(ensured).await.unwrap();
+    let stored = store
+        .get_account(&account_id)
+        .await
+        .unwrap()
+        .expect("ensure keeps the account present");
+    assert_ne!(
+        stored.display_name, "renamed-later",
+        "ensure never rewrites an existing account"
+    );
+
+    // M5-1 (issue #39): the owner's records come back scoped and ordered.
+    let other_id = AccountId::new(unique("a"));
+    let other = Account {
+        id: other_id.clone(),
+        display_name: "other".into(),
+        created_at: now(),
+    };
+    store.ensure_account(other).await.unwrap();
+    let foreign = RunRecord {
+        id: RunRecordId::new(unique("r")),
+        owner: other_id.clone(),
+        request: "{\"scenario\":\"window\"}".into(),
+        created_at: now(),
+    };
+    store.put_run_record(foreign).await.unwrap();
+    let second = RunRecord {
+        id: RunRecordId::new(unique("r")),
+        owner: account_id.clone(),
+        request: "{\"scenario\":\"philosophers\"}".into(),
+        created_at: now(),
+    };
+    store.put_run_record(second.clone()).await.unwrap();
+    let owned = store.list_run_records_by_owner(&account_id).await.unwrap();
+    assert_eq!(
+        owned.len(),
+        2,
+        "the list carries only the owner's records: {owned:?}"
+    );
+    assert!(owned.iter().all(|record| record.owner == account_id));
+    assert_eq!(owned[0].id, record_id, "the oldest record comes first");
+    assert_eq!(owned[1].id, second.id, "the newest comes second");
 }
 
 #[tokio::test]
