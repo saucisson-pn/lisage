@@ -18,8 +18,8 @@ use axum::{Json, Router};
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 
-use super::ApiError;
 use crate::http::content_type;
+use super::ApiError;
 
 /// The gallery manifest schema version (F5: what survives the process
 /// is versioned; a foreign version is a loud failure, never a guess).

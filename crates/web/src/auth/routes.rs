@@ -15,6 +15,7 @@ use axum::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 
+use crate::api::{InMemoryRunRecordSource, RunRecordSource};
 use super::config::{AuthConfig, AuthError};
 use super::middleware::AuthPrincipal;
 use super::oidc::{OidcClient, pkce_challenge};
@@ -25,7 +26,6 @@ use super::session::{
 use super::verdicts::{
     InMemoryVerdictStore, PullRequestNumber, ReviewVerdict, Verdict, VerdictStore,
 };
-use crate::api::{InMemoryRunRecordSource, RunRecordSource};
 
 /// Shared auth state: config + OIDC client + session store + verdict
 /// store + the run record source (M4-1's reads cross it behind the
