@@ -135,9 +135,7 @@ async fn case_svg(
         .as_ref()
         .ok_or_else(|| ApiError::NotPublished(format!("case {case_id} has no published svg yet")))?;
     let file = CaseAssets::get(svg).ok_or_else(|| {
-        ApiError::Unavailable(format!(
-            "case {case_id} names the svg {svg} but it is not embedded"
-        ))
+        ApiError::Unavailable(format!("case {case_id} names the svg {svg} but it is not embedded"))
     })?;
     tracing::debug!(case = %case.id, "api gallery: svg served");
     Ok((

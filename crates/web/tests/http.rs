@@ -117,9 +117,15 @@ async fn robots_txt_welcomes_crawlers() {
 async fn the_openapi_document_is_served_with_the_code() {
     let (status, headers, body) = call("GET", "/api/openapi.yaml").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(headers.get(header::CONTENT_TYPE).expect("ct"), "text/yaml; charset=utf-8");
+    assert_eq!(
+        headers.get(header::CONTENT_TYPE).expect("ct"),
+        "text/yaml; charset=utf-8"
+    );
     assert!(body.contains("openapi: 3"), "an OpenAPI 3 document: {body}");
-    assert!(body.contains("/api/cases"), "the gallery is described: {body}");
+    assert!(
+        body.contains("/api/cases"),
+        "the gallery is described: {body}"
+    );
     assert!(
         body.contains("/api/runs/{run_id}"),
         "the run record reads are described: {body}"
