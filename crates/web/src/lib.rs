@@ -4,7 +4,9 @@
 //! M1-8 the front assets are embedded into the binary (crates/web/build.rs
 //! embeds `web/dist`, built from `web/`). Skeleton boundary: depends on
 //! lisage-core and lisage-reader, never on lisage-backend (see
-//! tests/boundary.rs).
+//! tests/boundary.rs). Since M4-1 the read-only API (gallery, run record
+//! reads, workshop schema) mounts here; writes are born with the M5 write
+//! API.
 
 use axum::extract::OriginalUri;
 use axum::http::{StatusCode, header};
@@ -12,6 +14,7 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::{Router, routing::get};
 use rust_embed::RustEmbed;
 
+pub mod api;
 pub mod auth;
 
 /// The embedded front assets (web/dist, embedded by build.rs).
@@ -31,7 +34,10 @@ async fn index() -> Response {
     }
 }
 
-fn content_type(path: &str) -> &'static str {
+/// The MIME table: the one place a file extension maps to a content
+/// type (the served assets and the API artifacts share it, M4-2 keeps
+/// it defined exactly once).
+pub(crate) fn content_type(path: &str) -> &'static str {
     match path.rsplit('.').next() {
         Some("html") => "text/html; charset=utf-8",
         Some("js") => "text/javascript; charset=utf-8",
@@ -64,20 +70,28 @@ async fn healthz() -> &'static str {
 
 /// Build the application router.
 ///
-/// The `/auth/*` routes mount only when the ADR-0108 flag is on
-/// (`AUTH_ISSUER` set, `AUTH_DISABLED` not `1`): default off (N1). A
-/// misconfiguration (e.g. `AUTH_DISABLED=1` outside dev/test) aborts startup
-/// loudly instead of silently disabling auth.
+/// The read-only API of M4-1 mounts in two zones (the directive's zone
+/// contract): the gallery and the workshop schema are public, always
+/// mounted; the run record reads mount with the auth state, behind the
+/// M3 credentials middleware (`401 session_required` without a
+/// principal). The `/auth/*` routes mount only when the ADR-0108 flag
+/// is on (`AUTH_ISSUER` set, `AUTH_DISABLED` not `1`): default off
+/// (N1). A misconfiguration (e.g. `AUTH_DISABLED=1` outside dev/test)
+/// aborts startup loudly instead of silently disabling auth.
 pub fn app() -> Router {
     let router = Router::new()
         .route("/", get(index))
         .route("/healthz", get(healthz))
         .route("/health", get(healthz))
-        .fallback(get(asset));
+        .fallback(get(asset))
+        .merge(api::gallery_router())
+        .merge(api::workshop_router());
     match auth::AuthState::from_env() {
         Ok(Some(state)) => {
             tracing::info!(issuer = %state.config.issuer, "auth routes mounted (ADR-0108)");
-            router.merge(auth::auth_router(state))
+            router
+                .merge(auth::auth_router(state.clone()))
+                .merge(api::runs::protected_api_router(state))
         }
         Ok(None) => router,
         Err(error) => panic!("auth configuration: {error}"),
