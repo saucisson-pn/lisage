@@ -18,7 +18,7 @@ next free, recorded in this map before the pull request opens.
 | 0106 | Inline exact-class entries and owned resolve | M2-11 | proposed |
 | 0107 | Local Docker witnesses for external BDD libraries | M2-15 | proposed |
 | 0108 | Authentication (OIDC server, Authorization Code + PKCE, server-side sessions) | M3-1 | draft (date-opened 2026-12-07, issue #30) |
-| 0109 | Accounts and per-user scoping | M5-1 | proposed |
+| 0109 | Accounts and per-user scoping | M5-1 | draft (date-opened 2026-12-11, issue #39) |
 | 0110 | Trace and run-record versioning (v1 schemas, protocol-level gate) | M6-1 | proposed |
 | 0111 | Web surface for lisage.linard.fr | M7-1 (moved from draft to accepted at M10-2) | proposed |
 
