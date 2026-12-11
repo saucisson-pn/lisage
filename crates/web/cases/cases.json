@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "philosophers-n3",
+      "title": "The n philosophers ring, n = 3",
+      "summary": "The regular philosophers ring: the reachable space, exponential in n, is held by 7 nodes for every n >= 3. The parameter n lives on the shift of the input edge, never in a node: every ring size shares the same physical diagram.",
+      "figures": [
+        { "label": "reachable states", "value": "20" },
+        { "label": "live nodes", "value": "7 (5 forms + 2 terminals)" }
+      ],
+      "svg": "philosophers-7-forms.svg",
+      "source": "docs/golden-thread-example-n-philosophers-end-to-end.md"
+    },
+    {
+      "id": "philosophers-n4",
+      "title": "The n philosophers ring, n = 4",
+      "summary": "The regular philosophers ring: the reachable space, exponential in n, is held by 7 nodes for every n >= 3. The parameter n lives on the shift of the input edge, never in a node: every ring size shares the same physical diagram.",
+      "figures": [
+        { "label": "reachable states", "value": "56" },
+        { "label": "live nodes", "value": "7 (5 forms + 2 terminals)" }
+      ],
+      "svg": "philosophers-7-forms.svg",
+      "source": "docs/golden-thread-example-n-philosophers-end-to-end.md"
+    },
+    {
+      "id": "philosophers-n5",
+      "title": "The n philosophers ring, n = 5",
+      "summary": "The regular philosophers ring: the reachable space, exponential in n, is held by 7 nodes for every n >= 3. The parameter n lives on the shift of the input edge, never in a node: every ring size shares the same physical diagram.",
+      "figures": [
+        { "label": "reachable states", "value": "152" },
+        { "label": "live nodes", "value": "7 (5 forms + 2 terminals)" }
+      ],
+      "svg": "philosophers-7-forms.svg",
+      "source": "docs/golden-thread-example-n-philosophers-end-to-end.md"
+    },
+    {
+      "id": "sliding-window",
+      "title": "The sliding window protocol (sender side, SACK)",
+      "summary": "The second golden thread: the window slides because the anchor slides, the sequence base is the argument on the edge, the ISN is eliminated by the canonical section. 4 nodes hold the protocol for any base, any window k, any ISN.",
+      "figures": [
+        { "label": "live nodes", "value": "4 (the two forms + the two terminals)" },
+        { "label": "reachable states", "value": "unbounded (any base, any window)" }
+      ],
+      "svg": null,
+      "source": "docs/second-golden-thread-example-the-sliding-window-protocol.md"
+    }
+  ]
+}
