@@ -69,3 +69,43 @@ impl std::fmt::Display for ApiError {
 }
 
 impl std::error::Error for ApiError {}
+
+impl ApiError {
+    /// The stable machine-readable reason (the problem+json `reason`).
+    pub fn reason(&self) -> &'static str {
+        match self {
+            ApiError::NotFound(_) => "not_found",
+            ApiError::NotPublished(_) => "not_published",
+            ApiError::Invalid(_) => "bad_request",
+            ApiError::Unavailable(_) => "store_unavailable",
+            ApiError::TooManyRequests(_) => "rate_limited",
+        }
+    }
+
+    fn status(&self) -> StatusCode {
+        match self {
+            ApiError::NotFound(_) | ApiError::NotPublished(_) => StatusCode::NOT_FOUND,
+            ApiError::Invalid(_) => StatusCode::BAD_REQUEST,
+            ApiError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
+            ApiError::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let status = self.status();
+        let problem = ProblemDetails {
+            title: status.canonical_reason().unwrap_or("error").to_string(),
+            status: status.as_u16(),
+            reason: self.reason(),
+            detail: self.to_string(),
+        };
+        let mut response = (status, Json(problem)).into_response();
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            axum::http::HeaderValue::from_static("application/problem+json"),
+        );
+        response
+    }
+}
