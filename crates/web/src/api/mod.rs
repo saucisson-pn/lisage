@@ -109,3 +109,44 @@ impl IntoResponse for ApiError {
         response
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::ApiError;
+    use axum::http::StatusCode;
+
+    #[test]
+    fn every_variant_maps_to_its_status_and_reason() {
+        let cases = [
+            (
+                ApiError::NotFound("case".into()),
+                StatusCode::NOT_FOUND,
+                "not_found",
+            ),
+            (
+                ApiError::NotPublished("svg".into()),
+                StatusCode::NOT_FOUND,
+                "not_published",
+            ),
+            (
+                ApiError::Invalid("n".into()),
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+            ),
+            (
+                ApiError::Unavailable("lock".into()),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "store_unavailable",
+            ),
+            (
+                ApiError::TooManyRequests("budget".into()),
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+            ),
+        ];
+        for (error, status, reason) in cases {
+            assert_eq!(error.status(), status);
+            assert_eq!(error.reason(), reason);
+        }
+    }
+}
