@@ -19,7 +19,7 @@ use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 
 use super::ApiError;
-use crate::content_type;
+use crate::http::content_type;
 
 /// The gallery manifest schema version (F5: what survives the process
 /// is versioned; a foreign version is a loud failure, never a guess).
