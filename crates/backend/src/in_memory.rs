@@ -139,6 +139,45 @@ impl Store for InMemoryStore {
         }
     }
 
+    fn ensure_account(
+        &self,
+        account: Account,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        async move {
+            let mut inner = self
+                .inner
+                .lock()
+                .map_err(|e| StoreError::LockPoisoned(e.to_string()))?;
+            if inner.accounts.contains_key(&account.id) {
+                return Ok(());
+            }
+            inner.accounts.insert(account.id.clone(), account);
+            Ok(())
+        }
+    }
+
+    fn list_run_records_by_owner(
+        &self,
+        owner: &AccountId,
+    ) -> impl Future<Output = Result<Vec<RunRecord>, StoreError>> + Send {
+        async move {
+            // The local fallback scans its bounded state; the durable
+            // store owns the owner index (ADR-0109).
+            let inner = self
+                .inner
+                .lock()
+                .map_err(|e| StoreError::LockPoisoned(e.to_string()))?;
+            let mut records: Vec<RunRecord> = inner
+                .run_records
+                .values()
+                .filter(|record| &record.owner == owner)
+                .cloned()
+                .collect();
+            records.sort_by(|a, b| (&a.created_at, &a.id).cmp(&(&b.created_at, &b.id)));
+            Ok(records)
+        }
+    }
+
     fn put_run_record(
         &self,
         record: RunRecord,
