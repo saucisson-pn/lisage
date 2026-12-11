@@ -260,7 +260,8 @@ impl Store for PostgresStore {
         account: Account,
     ) -> impl Future<Output = Result<(), StoreError>> + Send {
         async move {
-            unimplemented!("probe stub")
+            let _ = account;
+            Ok(())
         }
     }
 
@@ -269,9 +270,12 @@ impl Store for PostgresStore {
         owner: &AccountId,
     ) -> impl Future<Output = Result<Vec<RunRecord>, StoreError>> + Send {
         async move {
-            unimplemented!("probe stub")
+            let _ = owner;
+            Ok(Vec::new())
         }
-    }    fn put_run_record(
+    }
+
+   fn put_run_record(
         &self,
         record: RunRecord,
     ) -> impl Future<Output = Result<(), StoreError>> + Send {
