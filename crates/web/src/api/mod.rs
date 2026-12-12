@@ -27,7 +27,7 @@ pub use budgets::{
     ScenarioBudget, check_scenario_budget, rate_limit_middleware, scenario_budget,
 };
 pub use gallery::{CaseId, gallery_router};
-pub use runs::{InMemoryRunRecordSource, RunId, RunRecordSource, RunRecordView};
+pub use runs::{AccountId, InMemoryRunRecordSource, RunId, RunRecordSource, RunRecordView};
 pub use workshop::{WORKSHOP_SCHEMA_VERSION, WorkshopRunRequest, workshop_router};
 
 use axum::Json;

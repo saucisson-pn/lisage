@@ -4,13 +4,14 @@
 //! (assembled state, the same seam the composition root wires).
 
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use lisage_web::api::runs::protected_api_router;
 use lisage_web::api::{
-    InMemoryRunRecordSource, RunId, RunRecordSource, RunRecordView, WORKSHOP_SCHEMA_VERSION,
+    AccountId, InMemoryRunRecordSource, RunId, RunRecordSource, RunRecordView,
+    WORKSHOP_SCHEMA_VERSION,
 };
 use lisage_web::app;
 use lisage_web::auth::oidc::OidcClient;
@@ -60,9 +61,18 @@ fn state(dev_bypass: bool, runs: Arc<dyn RunRecordSource>) -> Arc<AuthState> {
 fn seeded_run(run_id: &str, owner: &str) -> RunRecordView {
     RunRecordView {
         id: RunId::new(run_id.to_string()),
-        owner: owner.to_string(),
+        owner: AccountId::new(owner.to_string()),
         request: "{\"schema_version\":1,\"scenario\":\"philosophers\"}".to_string(),
         created_at: SystemTime::UNIX_EPOCH,
+    }
+}
+
+fn seed_at(run_id: &str, owner: &str, created_at: SystemTime) -> RunRecordView {
+    RunRecordView {
+        id: RunId::new(run_id.to_string()),
+        owner: AccountId::new(owner.to_string()),
+        request: "{\"schema_version\":1,\"scenario\":\"philosophers\"}".to_string(),
+        created_at,
     }
 }
 
@@ -241,4 +251,105 @@ async fn run_reads_are_owner_scoped() {
         let problem: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
         assert_eq!(problem["reason"], "not_found", "{uri}");
     }
+}
+
+#[tokio::test]
+async fn the_run_list_requires_credentials() {
+    let router = protected_api_router(state(false, Arc::new(InMemoryRunRecordSource::new())));
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri("/api/runs")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let problem: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+    assert_eq!(problem["reason"], "session_required");
+}
+
+#[tokio::test]
+async fn the_run_list_is_owner_scoped_and_ordered() {
+    let runs = Arc::new(InMemoryRunRecordSource::new());
+    let early = SystemTime::UNIX_EPOCH;
+    let late = SystemTime::UNIX_EPOCH + Duration::from_secs(60);
+    RunRecordSource::put(&*runs, seed_at("run-early", DEV_BYPASS_SUBJECT, early)).expect("seed");
+    RunRecordSource::put(&*runs, seed_at("run-late", DEV_BYPASS_SUBJECT, late)).expect("seed");
+    RunRecordSource::put(&*runs, seed_at("run-foreign", "someone-else", early)).expect("seed");
+    let router = protected_api_router(state(true, runs));
+
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri("/api/runs")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let page: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+    assert_eq!(page["total"], 2, "the foreign record never appears: {page}");
+    let ids: Vec<&str> = page["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["id"].as_str().expect("id"))
+        .collect();
+    assert_eq!(ids, vec!["run-early", "run-late"], "oldest first: {page}");
+    assert_eq!(page["offset"], 0);
+    assert_eq!(page["limit"], 50, "the default limit is 50");
+}
+
+#[tokio::test]
+async fn the_run_list_paginates() {
+    let runs = Arc::new(InMemoryRunRecordSource::new());
+    RunRecordSource::put(&*runs, seed_at("run-a", DEV_BYPASS_SUBJECT, SystemTime::UNIX_EPOCH)).expect("seed");
+    RunRecordSource::put(&*runs, seed_at("run-b", DEV_BYPASS_SUBJECT, SystemTime::UNIX_EPOCH)).expect("seed");
+    let router = protected_api_router(state(true, runs));
+
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/runs?offset=1&limit=1")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let page: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+    let items = page["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1, "the page carries one record: {page}");
+    assert_eq!(page["total"], 2);
+    assert_eq!(page["offset"], 1);
+    assert_eq!(page["limit"], 1);
+
+    // A limit above the cap is clamped to 200, never unbounded.
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri("/api/runs?limit=9999")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let page: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+    assert_eq!(page["limit"], 200, "the limit is capped at 200: {page}");
 }

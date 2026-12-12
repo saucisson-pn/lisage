@@ -95,6 +95,45 @@ paths:
                 type: string
         "404":
           $ref: "#/components/responses/Problem"
+  /api/runs:
+    get:
+      summary: The caller's run records.
+      description: >
+        Owner-scoped at the port (M5-1, ADR-0109): the list carries only
+        the caller's records, oldest first, paginated (default 50, max
+        200). Requires the lisage-session cookie or a bearer token
+        (the M3-2 credential order).
+      security:
+        - sessionCookie: []
+        - bearer: []
+      parameters:
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 200
+            default: 50
+      responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "200":
+          description: The caller's run record page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunsPage"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/StoreUnavailable"
   /api/runs/{run_id}:
     get:
       summary: One of the caller's run records.
@@ -186,6 +225,15 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/ProblemDetails"
+    StoreUnavailable:
+      description: >
+        The store behind the port is unreachable (the problem+json
+        reason is store_unavailable), per the ADR-0109 HTTP surface
+        contract.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
     Problem:
       description: >
         The typed error: an RFC 9457 application/problem+json document
@@ -265,6 +313,24 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CaseEntry"
+    RunsPage:
+      type: object
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunRecord"
+        total:
+          type: integer
+        offset:
+          type: integer
+        limit:
+          type: integer
     RunRecord:
       type: object
       required:
