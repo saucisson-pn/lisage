@@ -1,6 +1,7 @@
 //! lisage-plan: orders, conversions, the profitability oracle.
 
 pub mod error;
+pub mod kingdom;
 pub mod order;
 pub mod walk;
 pub mod vtree;
