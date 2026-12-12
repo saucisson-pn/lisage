@@ -9,8 +9,10 @@
 //! growing fixpoint over the pool - the rounds kernel of
 //! [`saturate`] and the in-place kernel of [`inplace`], driven by
 //! the level memory of [`step`] (M2-8, issue #20, specification 7) -
-//! narrates through [`observer::Observer`], and crosses its errors
-//! typed through [`error::CoreError`] (ADR-0103, draft).
+//! narrates through [`observer::Observer`] - the kernel side
+//! through the trace vocabulary of [`trace`] (M2-9, issue #21) -
+//! and crosses its errors typed through [`error::CoreError`]
+//! (ADR-0103, draft).
 
 pub mod arena;
 pub mod error;
@@ -18,6 +20,7 @@ pub mod inplace;
 pub mod observer;
 pub mod saturate;
 pub mod step;
+pub mod trace;
 
 pub use lisage_algebra::interface;
 pub use lisage_algebra::reduction;
