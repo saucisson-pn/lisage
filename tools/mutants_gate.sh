@@ -23,7 +23,7 @@ changed_rust_files() {
 }
 
 cmd_diff() {
-    local base=origin/daily head=HEAD shard=0 shards=1 list_only=0 budget_seconds=1200
+    local base=origin/daily head=HEAD shard=0 shards=1 list_only=0 budget_seconds=1200 changed_lines=0
     local started_at
     started_at=$(date +%s)
     while [ $# -gt 0 ]; do
@@ -33,6 +33,7 @@ cmd_diff() {
             --shard) shard=$2; shift 2 ;;
             --shards) shards=$2; shift 2 ;;
             --list-files) list_only=1; shift ;;
+            --changed-lines) changed_lines=1; shift ;;
             *) echo "unknown argument: $1" >&2; exit 64 ;;
         esac
     done
@@ -69,15 +70,34 @@ cmd_diff() {
             args+=(--exclude-re "$pattern")
         done < tools/mutants-diff-exclusions.txt
     fi
+    # ADR-0112 budget rule: with --changed-lines, narrow the scope to the
+    # changed hunks of the diff (mutants in untouched lines are excluded).
+    if [ "$changed_lines" -eq 1 ]; then
+        local list_file="mutants-diff-shard-${shard}.list"
+        if ! cargo "${args[@]}" --list > "$list_file" 2>/dev/null; then
+            echo "mutants-diff: FAIL, cargo-mutants --list exited nonzero in shard ${shard}/${shards}" >&2
+            return 1
+        fi
+        while IFS= read -r pattern; do
+            [ -n "$pattern" ] || continue
+            args+=(--exclude-re "$pattern")
+        done < <(python3 tools/mutants_changed_lines.py "$base" "$head" < "$list_file")
+        echo "mutants-diff: shard ${shard}/${shards} narrowed to changed lines of ${base}...${head}"
+    fi
     echo "mutants-diff: shard ${shard}/${shards} mutates ${#selected[@]} file(s) of ${base}...${head}"
     local log="mutants-diff-shard-${shard}.log"
     local return_code=0
     cargo "${args[@]}" > "$log" 2>&1 || return_code=$?
     local elapsed=$(( $(date +%s) - started_at ))
-    # ADR-0112 budget: a shard over 20 minutes fails the gate; narrow the
-    # scope (new functions only) rather than raise the budget.
+    # ADR-0112 budget rule: a shard over the budget narrows the scope to
+    # the changed lines and re-runs, rather than raising the budget.
+    if [ "$elapsed" -gt "$budget_seconds" ] && [ "$changed_lines" -eq 0 ]; then
+        echo "mutants-diff: shard ${shard}/${shards} exceeded the ${budget_seconds}s budget (${elapsed}s); narrowing to changed lines and re-running"
+        cmd_diff --base "$base" --head "$head" --shard "$shard" --shards "$shards" --changed-lines
+        return $?
+    fi
     if [ "$elapsed" -gt "$budget_seconds" ]; then
-        echo "mutants-diff: FAIL, shard ${shard}/${shards} exceeded the ${budget_seconds}s budget (${elapsed}s) (see $log):" >&2
+        echo "mutants-diff: FAIL, shard ${shard}/${shards} exceeded the ${budget_seconds}s budget even narrowed (${elapsed}s) (see $log):" >&2
         return 1
     fi
     # Fail closed: a run that errored before emitting a summary line

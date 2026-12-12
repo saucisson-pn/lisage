@@ -31,7 +31,20 @@ check "4 shards cover the full list" "$full" "$union"
 overlap=$(for s in 0 1 2 3; do bash "$script" diff --base origin/daily --head origin/feat/23 --shard "$s" --shards 4 --list-files; done | sort | uniq -d | grep -c . || true)
 check "shards are disjoint" "0" "$overlap"
 
-# 4. Unknown arguments are rejected.
+# 4. Changed-lines narrowing: the helper excludes every mutant for an
+#    empty diff and keeps fewer than the full list for PR #91's range.
+all=$(cargo mutants --list --no-times $(for f in $(bash "$script" diff --base origin/daily --head origin/feat/23 --list-files); do printf -- '-f %s ' "$f"; done) 2>/dev/null | wc -l)
+narrowed=$(cargo mutants --list --no-times $(for f in $(bash "$script" diff --base origin/daily --head origin/feat/23 --list-files); do printf -- '-f %s ' "$f"; done) 2>/dev/null | python3 tools/mutants_changed_lines.py origin/daily origin/feat/23 | wc -l)
+if [ "$all" -gt 0 ] && [ "$narrowed" -gt 0 ] && [ "$narrowed" -lt "$all" ]; then
+    check "changed-lines narrowing shrinks the scope" "yes" "yes"
+else
+    check "changed-lines narrowing shrinks the scope" "yes ($all -> $narrowed)" "no ($all -> $narrowed)"
+fi
+empty=$(cargo mutants --list --no-times -f crates/core/src/arena.rs 2>/dev/null | python3 tools/mutants_changed_lines.py HEAD HEAD | wc -l)
+total=$(cargo mutants --list --no-times -f crates/core/src/arena.rs 2>/dev/null | wc -l)
+check "empty diff excludes everything" "$total" "$empty"
+
+# 5. Unknown arguments are rejected.
 if bash "$script" diff --bogus 2>/dev/null; then
     check "unknown argument rejected" "rejected" "accepted"
 else
