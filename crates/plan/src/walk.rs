@@ -1,12 +1,15 @@
-//! The level track of an order: the addresses of its levels in the
-//! order's layout, laid out by the order's block permutation.
+//! The level track and the decomposing walk of an order: the walk
+//! follows the order's layout, so the addresses it emits follow the
+//! track.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use lisage_lang::schema::Schema;
-use lisage_lang::value::Label;
+use lisage_lang::value::{Label, Value};
 
 use crate::error::PlanError;
 use crate::order::{Address, Order};
-use lisage_lang::schema::Compilation;
+use lisage_lang::schema::{Compilation, Edge};
 
 /// Two steps per key or position block: the presence level, then the
 /// value or element subtree.
@@ -67,6 +70,78 @@ impl Order {
                 Schema::Tag(declared),
             ) => lay_tag(permutation, variants, declared, prefix, track),
             _ => unreachable!("the order reads through the schema"),
+        }
+    }
+
+    /// The order-aware decomposition of the value: one observation per
+    /// useful edge, each at its address, in the order's layout. Under
+    /// the identity order the reading is exactly the M2-6 reference
+    /// path (pinned by the C3 property); under any typed conversion
+    /// the observations permute with the track, the reading never
+    /// changes.
+    pub fn decompose(
+        &self,
+        schema: &Schema,
+        value: &Value,
+    ) -> Result<Vec<(Address, Edge)>, PlanError> {
+        if !self.typed_against(schema) {
+            return Err(PlanError::UntypedOrder);
+        }
+        if !schema.contains(value) {
+            return Err(PlanError::UntypedValue);
+        }
+        let mut pairs = Vec::new();
+        self.observe(schema, value, &Address::root(), &mut pairs);
+        Ok(pairs)
+    }
+
+    fn observe(
+        &self,
+        schema: &Schema,
+        value: &Value,
+        prefix: &Address,
+        pairs: &mut Vec<(Address, Edge)>,
+    ) {
+        match (self, schema, value) {
+            (Order::Atom { .. }, Schema::Atom(_), Value::Atom(atom)) => {
+                pairs.push((prefix.clone(), Edge::Atom(*atom)));
+            }
+            (Order::Set { permutation }, Schema::Set(element), Value::Set(members)) => {
+                observe_set(permutation, element, members, prefix, pairs);
+            }
+            (
+                Order::Map {
+                    permutation,
+                    values,
+                },
+                Schema::Map(keys, value_schema),
+                Value::Map(map),
+            ) => observe_map(permutation, values, keys, value_schema, map, prefix, pairs),
+            (
+                Order::Positions {
+                    permutation,
+                    element,
+                },
+                Schema::Seq {
+                    element: element_schema,
+                    compilation: Compilation::Positions,
+                    ..
+                },
+                Value::Seq(items),
+            ) => observe_positions(permutation, element, element_schema, items, prefix, pairs),
+            (
+                Order::Enumeration,
+                Schema::Seq {
+                    element: element_schema,
+                    compilation: Compilation::Enumeration,
+                    ..
+                },
+                Value::Seq(items),
+            ) => observe_enumeration(element_schema, items, prefix, pairs),
+            (Order::Tag { variants, .. }, Schema::Tag(declared), Value::Tag(label, payload)) => {
+                observe_tag(variants, declared, label, payload, prefix, pairs);
+            }
+            _ => unreachable!("the value is typed against the schema"),
         }
     }
 }
@@ -144,4 +219,126 @@ fn lay_tag(
             track,
         );
     }
+}
+
+/// The set's observations: one presence edge per member, in the
+/// permutation's order.
+fn observe_set(
+    permutation: &[u32],
+    element: &Schema,
+    members: &BTreeSet<Value>,
+    prefix: &Address,
+    pairs: &mut Vec<(Address, Edge)>,
+) {
+    let universe = element.universe();
+    for step in permutation {
+        let member = &universe[*step as usize];
+        let edge = if members.contains(member) {
+            Edge::Present
+        } else {
+            Edge::Absent
+        };
+        pairs.push((prefix.child(*step), edge));
+    }
+}
+
+/// The map's observations: per key, the presence level then the
+/// value subtree when the key is present, two steps per key block.
+fn observe_map(
+    permutation: &[u32],
+    values: &Order,
+    keys: &Schema,
+    value_schema: &Schema,
+    map: &BTreeMap<Value, Value>,
+    prefix: &Address,
+    pairs: &mut Vec<(Address, Edge)>,
+) {
+    let universe = keys.universe();
+    for step in permutation {
+        match map.get(&universe[*step as usize]) {
+            Some(entry) => {
+                pairs.push((prefix.child(BLOCK_STRIDE * step), Edge::Present));
+                values.observe(
+                    value_schema,
+                    entry,
+                    &prefix.child(BLOCK_STRIDE * step + SUBTREE_STEP_OFFSET),
+                    pairs,
+                );
+            }
+            None => pairs.push((prefix.child(BLOCK_STRIDE * step), Edge::Absent)),
+        }
+    }
+}
+
+/// The positions' observations: per position, the presence level
+/// then the element subtree, the End edge at the marker, the absent
+/// edge past it.
+fn observe_positions(
+    permutation: &[u32],
+    element: &Order,
+    element_schema: &Schema,
+    items: &[Value],
+    prefix: &Address,
+    pairs: &mut Vec<(Address, Edge)>,
+) {
+    for step in permutation {
+        let position = *step as usize;
+        if position < items.len() {
+            pairs.push((prefix.child(BLOCK_STRIDE * step), Edge::Present));
+            element.observe(
+                element_schema,
+                &items[position],
+                &prefix.child(BLOCK_STRIDE * step + SUBTREE_STEP_OFFSET),
+                pairs,
+            );
+        } else if position == items.len() {
+            pairs.push((prefix.child(BLOCK_STRIDE * step), Edge::Present));
+            pairs.push((
+                prefix.child(BLOCK_STRIDE * step + SUBTREE_STEP_OFFSET),
+                Edge::End,
+            ));
+        } else {
+            pairs.push((prefix.child(BLOCK_STRIDE * step), Edge::Absent));
+        }
+    }
+}
+
+/// The enumeration's observations: the reference decomposition of
+/// each occurrence, then the End edge at the length.
+fn observe_enumeration(
+    element_schema: &Schema,
+    items: &[Value],
+    prefix: &Address,
+    pairs: &mut Vec<(Address, Edge)>,
+) {
+    let canonical_element = Order::canonical(element_schema);
+    for (index, item) in items.iter().enumerate() {
+        canonical_element.observe(element_schema, item, &prefix.child(index as u32), pairs);
+    }
+    pairs.push((prefix.child(items.len() as u32), Edge::End));
+}
+
+/// The tag's observations: the discriminant edge, then the variant's
+/// payload one step past it.
+fn observe_tag(
+    variants: &[(Label, Order)],
+    declared: &[(Label, Schema)],
+    label: &Label,
+    payload: &Value,
+    prefix: &Address,
+    pairs: &mut Vec<(Address, Edge)>,
+) {
+    let index = declared
+        .iter()
+        .position(|(name, _)| name == label)
+        .expect("the value is typed against the schema");
+    let (_, order) = &variants[index];
+    let (_, variant_schema) = &declared[index];
+    pairs.push((prefix.clone(), Edge::Discriminant(*label)));
+    order.observe(
+        variant_schema,
+        payload,
+        &prefix.child(index as u32 + VARIANT_CHILD_OFFSET),
+        pairs,
+    );
 }
