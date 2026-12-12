@@ -2,6 +2,7 @@
 
 pub mod error;
 pub mod order;
+pub mod walk;
 
 pub use error::PlanError;
 
