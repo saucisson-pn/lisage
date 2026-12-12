@@ -888,6 +888,7 @@ dependencies = [
  "criterion",
  "lisage-core",
  "lisage-lang",
+ "lisage-plan",
  "serde_json",
 ]
 

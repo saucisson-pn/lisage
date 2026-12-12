@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 lisage-core = { path = "../core" }
 lisage-lang = { path = "../lang" }
+lisage-plan = { path = "../plan" }
 
 [dev-dependencies]
 criterion = "0.7"
