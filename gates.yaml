@@ -69,3 +69,23 @@ gates:
   - id: conflict-markers
     flavor: agnostic
     enabled: true
+  # ADR-0112 (draft): mutation testing is two-tiered, never a sequential
+  # per-PR full run. Tier 1 below is the blocking per-PR gate: diff-scoped
+  # (merge-base of the PR head and daily), sharded x4 in CI as its own
+  # parallel job, zero surviving mutants in changed code, wall-clock
+  # budget 20 minutes. Tier 2 is the periodic full-workspace audit on
+  # daily (weekly, non-blocking per PR); the workspace floor stays
+  # recorded in mutants-baseline.txt and is enforced only at milestone
+  # closeout and daily -> main merges.
+  - id: mutants-diff
+    flavor: rust
+    enabled: true
+    tier: pr
+    # parameters: base=origin/daily, shards=4, budget_minutes=20, driver=tools/mutants_gate.sh
+    # adr: ADR-0112
+  - id: mutants-audit
+    flavor: rust
+    enabled: true
+    tier: periodic
+    # parameters: schedule=weekly on daily, report=docs/mutants-audit.log, floor=mutants-baseline.txt
+    # adr: ADR-0112

@@ -25,5 +25,6 @@ gates.yaml
 license-allowlist.txt
 mutants-baseline.txt
 pyproject.toml
+tools
 uv.lock
 web

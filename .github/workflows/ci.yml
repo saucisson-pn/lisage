@@ -94,9 +94,6 @@ jobs:
       - name: criterion smoke
         run: cargo bench -p lisage-bench -- --test
 
-      - name: mutation baseline gate (M1-4)
-        run: make mutants-gate
-
       - name: Web harness (tsc + vitest + eslint)
         uses: actions/setup-node@v7
         with:
@@ -107,6 +104,44 @@ jobs:
       - name: web lint + test + build
         working-directory: web
         run: npm run lint && npm test && npm run build
+
+  mutants-diff:
+    # ADR-0112 tier 1: diff-scoped mutation gate, sharded across 4 jobs,
+    # parallel with the quality gate. Depends only on the fast test front
+    # (the scoped run itself); never on the E2E or web gates.
+    name: mutants-diff shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install the pinned cargo tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants
+
+      - name: tools/ script tests
+        run: make tools-test
+
+      - name: Tier-1 mutation gate on the PR diff
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: make mutants-diff BASE=origin/daily HEAD="$HEAD_SHA" SHARD=${{ matrix.shard }} SHARDS=4
+
+      - name: Upload the shard survivor list
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: mutants-diff-shard-${{ matrix.shard }}
+          path: mutants-diff-shard-${{ matrix.shard }}.log
 
   security:
     name: security gates

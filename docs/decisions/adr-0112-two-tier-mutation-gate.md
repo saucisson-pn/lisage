@@ -1,0 +1,80 @@
+# ADR-0112: Two-tier mutation gate - diff-scoped per PR, full audit periodic
+
+- Status: draft (date-opened: 2026-12-12; acceptance per ADR-0011 - seven-day
+  draft window and a respected-in-code reviewer verdict required)
+- Date opened: 2026-12-12
+- Drafted at: the PR #91 follow-up (the two-plane pool exposed the
+  miscalibrated cost of the per-PR full mutation run).
+- Reversal cost: the split is wiring, not structure - Makefile targets,
+  one CI job, one `tools/` script, two `gates.yaml` rows. Reverting
+  restores the sequential full run in `check` with no code change; the
+  recorded floor in `mutants-baseline.txt` is untouched.
+
+## Context
+
+E6 prescribes mutation testing as a periodic audit of the suite, not a
+per-commit gate. This instance ran `cargo mutants -p lisage-core` on
+every PR head, sequentially after the rest of the quality chain. PR
+#91 showed the cost, not a wrong idea: the per-PR run took ~2.5h of CI
+wall-clock and failed late, on 12 surviving mutants in the new pool
+observability methods. The gate itself is worth keeping per PR:
+agent-written test suites need a non-gameable oracle on changed code -
+coverage is gameable at will and the reviewer agent cannot reliably
+detect weak assertions (P6). What is wrong is the scope, the
+sequencing, and the single unsharded run.
+
+The pinned cargo-mutants (v27.1.0, installed in CI via
+taiki-e/install-action) supports repeated `-f <glob>` file filters and
+`-p <package>`; `--in-diff` does not express a PR range against a base
+branch in this setup (verified: `--in-diff origin/daily` against a
+checked-out head lists zero mutants), so the scope is computed by
+`tools/mutants_gate.sh` with `git diff <base>...<head>` and driven
+through repeated `-f` flags.
+
+## Decision
+
+Split the mutation gate into two tiers (declared in `gates.yaml`,
+catalogued in `docs/gates.md`):
+
+1. **Tier 1, `mutants-diff`, blocking per PR.** Scope: the Rust files
+   changed between the merge base of the PR head and `daily`, new code
+   included. The run is sharded round-robin across 4 CI jobs running in
+   parallel with the rest of the quality gate (never sequential, never
+   dependent on the E2E or web gates). Gate criterion: **zero surviving
+   mutants in changed code** - no per-PR baseline arithmetic. Wall-clock
+   budget: under 20 minutes for a mid-size PR; if exceeded, narrow the
+   scope to new functions rather than raise the budget. Driver:
+   `tools/mutants_gate.sh diff` (tested by `tools/test_mutants_gate.sh`,
+   run via `make tools-test`).
+2. **Tier 2, `mutants-audit`, periodic full audit.** Full-workspace
+   `cargo mutants` on `daily`, weekly, non-blocking per PR. Each run
+   appends one line (date, head, score, survivor count) to the
+   append-only `docs/mutants-audit.log`, giving a visible trend. The
+   workspace score floor stays recorded in `mutants-baseline.txt` and is
+   enforced only at milestone closeout gates and around `daily` ->
+   `main` merges (human merges).
+
+`make check-fast` (pre-push) stays without mutants, as established by
+PR #114; `make check` replays `check-fast` only. The sequential
+`mutants-gate` Makefile target and its CI step are removed; the verdict
+of tier 1 on changed code stays binding (A6 - no oracle is weakened).
+
+## Validation on PR #91's head
+
+Tier 1 run against `origin/feat/23` (head 2b92709) with
+`BASE=origin/daily`: 18 changed Rust files, 4 shards, zero surviving
+mutants - the 12 observability mutants of issue #23 (layout_inline,
+unique_bytes, arenas_bytes, class_metrics, bytes_per_node) plus the 3
+counter mutants (creations, compactions) are caught by the pinning
+tests landed on the PR head, within the 20-minute budget (measured
+wall-clock recorded in the PR worklog card).
+
+## Options considered
+
+1. Keep the full run per PR but raise the budget. Rejected: the cost
+   scales with the workspace, not the PR; a 2.5h+ sequential tail per PR
+   is the miscalibration itself.
+2. Per-PR baseline score arithmetic on the full run. Rejected: ratio
+   gates pass while new code ships unmutated; the baseline rots as the
+   kernel grows (see mutants-baseline.txt history).
+3. Diff-scoped per-PR gate plus periodic full audit. Chosen.

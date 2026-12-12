@@ -32,6 +32,8 @@ reason exists to split them.
 | platform-pin-verify | python | full | ADR-0010: blobs byte-match the registry pin |
 | root-inventory | agnostic | fast | ADR-0012: root equals `allowed-root.txt` |
 | conflict-markers | agnostic | fast | No conflict markers in the tracked files; failures name file:line |
+| mutants-diff | rust | pr | ADR-0112 tier 1: zero surviving cargo-mutants mutants in the PR diff (merge base vs head), sharded in CI, < 20 min; driver `tools/mutants_gate.sh diff` |
+| mutants-audit | rust | periodic | ADR-0112 tier 2: full-workspace cargo-mutants on daily, weekly, append-only report `docs/mutants-audit.log`; floor in `mutants-baseline.txt` enforced at closeout only |
 
 `n2-license-node` is the reference implementation of a non-python
 flavor: zero dependency (`node tools/gates/react/n2_license.mjs`),

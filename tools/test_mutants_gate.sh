@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Tests for tools/mutants_gate.sh (ADR-0111). Run: tools/test_mutants_gate.sh
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+script=tools/mutants_gate.sh
+failures=0
+
+check() {
+    local name=$1 expected=$2 actual=$3
+    if [ "$expected" = "$actual" ]; then
+        echo "ok   ${name}"
+    else
+        echo "FAIL ${name}: expected [${expected}] got [${actual}]"
+        failures=$((failures + 1))
+    fi
+}
+
+# 1. The PR-diff file list for PR #91's head holds only changed Rust files.
+files=$(bash "$script" diff --base origin/daily --head origin/feat/23 --list-files)
+check "pr-91 changed file count" "18" "$(printf '%s\n' "$files" | grep -c .)"
+check "all changed files are Rust under crates/" "18" "$(printf '%s\n' "$files" | grep -cE '^crates/.*\.rs$')"
+
+# 2. An empty diff yields an empty list and a green run.
+check "empty diff lists nothing" "0" "$(bash "$script" diff --base HEAD --head HEAD --list-files | grep -c . || true)"
+
+# 3. Shards partition the file list: disjoint and complete over 4 shards.
+full=$(bash "$script" diff --base origin/daily --head origin/feat/23 --list-files | sort)
+union=$(for s in 0 1 2 3; do bash "$script" diff --base origin/daily --head origin/feat/23 --shard "$s" --shards 4 --list-files; done | sort)
+check "4 shards cover the full list" "$full" "$union"
+overlap=$(for s in 0 1 2 3; do bash "$script" diff --base origin/daily --head origin/feat/23 --shard "$s" --shards 4 --list-files; done | sort | uniq -d | grep -c . || true)
+check "shards are disjoint" "0" "$overlap"
+
+# 4. Unknown arguments are rejected.
+if bash "$script" diff --bogus 2>/dev/null; then
+    check "unknown argument rejected" "rejected" "accepted"
+else
+    check "unknown argument rejected" "rejected" "rejected"
+fi
+
+if [ "$failures" -gt 0 ]; then
+    echo "${failures} test(s) failed"
+    exit 1
+fi
+echo "all tools/mutants_gate.sh tests passed"

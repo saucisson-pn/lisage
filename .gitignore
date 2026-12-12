@@ -54,3 +54,8 @@ lcov.info
 # cargo-mutants output
 mutants.out*
 mutants-run.log
+
+# Mutation gate run logs (ADR-0112)
+mutants-run.log
+mutants-audit-run.log
+mutants-diff-shard-*.log

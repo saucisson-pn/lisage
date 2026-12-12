@@ -1,0 +1,47 @@
+name: mutants-audit
+
+# ADR-0112 tier 2: periodic full-workspace mutation audit on daily.
+# Non-blocking per PR by construction: it runs on a schedule, never on
+# pull_request, and the job is continue-on-error so a regressing score
+# is recorded, not enforced here. The workspace floor in
+# mutants-baseline.txt is enforced at milestone closeout and around
+# daily -> main merges (human merges).
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # weekly, Monday 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: tier-2 mutation audit
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: daily
+          fetch-depth: 0
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install the pinned cargo tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants
+
+      - name: Full-workspace mutation audit
+        run: make mutants-audit
+
+      - name: Archive the audit report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: mutants-audit-report
+          path: |
+            docs/mutants-audit.log
+            mutants-audit-run.log

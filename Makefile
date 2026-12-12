@@ -10,8 +10,8 @@ GABARIT := $(UV) run gabarit
 DAY_TAG := daily-$(shell date +%F)
 
 .DEFAULT_GOAL := help
-.PHONY: help install fmt clippy nextest cov deny bench-smoke mutants-gate web-lint web-test web-build web-i18n \
-        english-only adr-sequence audit-cards labels check check-fast day-start \
+.PHONY: help install fmt clippy nextest cov deny bench-smoke web-lint web-test web-build web-i18n \
+        english-only adr-sequence audit-cards labels check check-fast tools-test day-start \
         review merge-pr sync-main verify-protection probe-merge night day clean
 
 help: ## List available targets with their description.
@@ -47,19 +47,14 @@ bench-smoke: ## criterion smoke bench (M1-3).
 mutants: ## cargo-mutants run on the core kernel (M1-4).
 	cargo mutants -p lisage-core --no-times
 
-mutants-gate: ## Fail when the viable-mutant mutation score drops below mutants-baseline.txt (M1-4).
-	@cargo mutants -p lisage-core --no-times > mutants-run.log 2>&1 || { tail -5 mutants-run.log; exit 1; }
-	@run=$$(grep -oE '[0-9]+ mutants tested: [0-9]+ caught(, [0-9]+ unviable)?' mutants-run.log | tail -1); \
-	base=$$(grep -oE '[0-9]+ mutants tested: [0-9]+ caught(, [0-9]+ unviable)?' mutants-baseline.txt | tail -1); \
-	awk -v run="$$run" -v base="$$base" 'BEGIN { \
-	  n = split(run, r, /[^0-9]+/); m = split(base, b, /[^0-9]+/); \
-	  tested = r[1]; caught = r[2]; unviable = (n > 2 ? r[3] : 0); \
-	  btested = b[1]; bcaught = b[2]; bunviable = (m > 2 ? b[3] : 0); \
-	  viable = tested - unviable; bviable = btested - bunviable; \
-	  if (viable == 0 || caught/viable < bcaught/bviable) { \
-	    printf "mutants-gate: %s is below the baseline %s\n", run, base > "/dev/stderr"; exit 1; \
-	  } \
-	  printf "mutants-gate: %s meets the baseline %s\n", run, base; }'
+mutants-diff: ## Tier-1 mutation gate on the PR diff (ADR-0112): BASE=origin/daily HEAD=HEAD SHARD=0 SHARDS=1.
+	tools/mutants_gate.sh diff --base "$(BASE)" --head "$(HEAD)" --shard "$(SHARD)" --shards "$(SHARDS)"
+
+mutants-audit: ## Tier-2 full-workspace mutation audit on daily (ADR-0112); appends to docs/mutants-audit.log.
+	tools/mutants_gate.sh audit
+
+tools-test: ## Run the tools/ script tests.
+	tools/test_mutants_gate.sh
 
 web-lint: ## eslint over the web/ front (M1-3).
 	npm run lint --prefix web
@@ -87,7 +82,7 @@ audit-cards: ## List the card-less changes on daily since the morning restore po
 labels: ## Create the protocol labels on GitHub when missing (gh).
 	$(GABARIT) labels
 
-check: check-fast mutants-gate ## Full quality gate: run before reporting work (M1-3 chain).
+check: check-fast ## Full quality gate: run before reporting work (M1-3 chain; mutation testing is tiered per ADR-0112).
 
 check-fast: english-only adr-sequence fmt clippy nextest cov deny bench-smoke web-lint web-test web-build web-i18n ## Fast gate for the pre-push hook: everything except the mutation run, which CI owns.
 

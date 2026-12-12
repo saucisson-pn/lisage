@@ -1,0 +1,4 @@
+# Tier-2 mutation audit report (ADR-0112): append-only, one line per run.
+# Format: <utc date> head=<sha> <cargo-mutants summary> surviving=<count>
+# The workspace floor lives in mutants-baseline.txt and is enforced at
+# milestone closeout and daily -> main merges, never per PR.

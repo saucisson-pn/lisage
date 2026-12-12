@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Mutation gate driver (ADR-0112, draft).
+#
+#   tools/mutants_gate.sh diff  --base REF --head REF [--shard N] [--shards M] [--list-files]
+#   tools/mutants_gate.sh audit [--report PATH]
+#
+# diff: tier 1, blocking per PR. Mutates only the Rust files changed
+# between the merge base of --base and --head (the PR diff), sharded
+# round-robin across --shards runners. Zero surviving mutants is the
+# gate; any MISSED line fails the shard.
+#
+# audit: tier 2, periodic full-workspace run on daily. Appends one
+# line per run to the append-only report (docs/mutants-audit.log);
+# the workspace floor lives in mutants-baseline.txt and is enforced
+# only at milestone closeout, not per PR.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+changed_rust_files() {
+    # Merge-base diff: exactly the PR's own changes, new code included.
+    git diff --name-only --diff-filter=ACMR "$1...$2" -- 'crates/*.rs'
+}
+
+cmd_diff() {
+    local base=origin/daily head=HEAD shard=0 shards=1 list_only=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --base) base=$2; shift 2 ;;
+            --head) head=$2; shift 2 ;;
+            --shard) shard=$2; shift 2 ;;
+            --shards) shards=$2; shift 2 ;;
+            --list-files) list_only=1; shift ;;
+            *) echo "unknown argument: $1" >&2; exit 64 ;;
+        esac
+    done
+    local files index=0
+    files=$(changed_rust_files "$base" "$head")
+    local selected=()
+    while IFS= read -r file; do
+        [ -n "$file" ] || continue
+        if [ $((index % shards)) -eq "$shard" ]; then
+            selected+=("$file")
+        fi
+        index=$((index + 1))
+    done <<< "$files"
+    if [ "$list_only" -eq 1 ]; then
+        printf '%s\n' "${selected[@]+"${selected[@]}"}"
+        return 0
+    fi
+    if [ "${#selected[@]}" -eq 0 ]; then
+        echo "mutants-diff: no changed Rust files in ${base}...${head} for shard ${shard}/${shards}; nothing to mutate"
+        return 0
+    fi
+    local args=(mutants --no-times)
+    local file
+    for file in "${selected[@]}"; do
+        args+=(-f "$file")
+    done
+    echo "mutants-diff: shard ${shard}/${shards} mutates ${#selected[@]} file(s) of ${base}...${head}"
+    local log="mutants-diff-shard-${shard}.log"
+    if cargo "${args[@]}" > "$log" 2>&1; then
+        :
+    fi
+    if grep -q '^MISSED' "$log"; then
+        echo "mutants-diff: FAIL, surviving mutants in shard ${shard}/${shards} (see $log):" >&2
+        grep '^MISSED' "$log" >&2
+        return 1
+    fi
+    echo "mutants-diff: OK, zero surviving mutants in shard ${shard}/${shards} (see $log)"
+}
+
+cmd_audit() {
+    local report=docs/mutants-audit.log
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --report) report=$2; shift 2 ;;
+            *) echo "unknown argument: $1" >&2; exit 64 ;;
+        esac
+    done
+    local log=mutants-audit-run.log
+    cargo mutants --workspace --no-times > "$log" 2>&1 || true
+    local summary survivors
+    summary=$(grep -oE '[0-9]+ mutants tested: [0-9]+ caught(, [0-9]+ unviable)?' "$log" | tail -1)
+    survivors=$(grep -c '^MISSED' "$log" || true)
+    {
+        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) head=$(git rev-parse --short HEAD) ${summary:-no summary} surviving=${survivors}"
+    } >> "$report"
+    echo "mutants-audit: ${summary:-no summary}, surviving=${survivors}; appended to ${report}"
+    grep '^MISSED' "$log" || true
+}
+
+case "${1:-}" in
+    diff) shift; cmd_diff "$@" ;;
+    audit) shift; cmd_audit "$@" ;;
+    *) echo "usage: $0 diff| audit ..." >&2; exit 64 ;;
+esac
