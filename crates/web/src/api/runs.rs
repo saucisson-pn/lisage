@@ -2,7 +2,7 @@
 //! `GET /api/runs/{run_id}`, behind the M3 credentials middleware.
 //! Since M5-1 (issue #39, ADR-0109) the caller's records are also
 //! listable: `GET /api/runs`, paginated, scoped at the port to the
-//! caller's subject. Writes are born with the M5 write API (issue #40): the store starts
+//! caller's subject. Writes are born with the M5 write API (issue #40):
 //! the store starts empty and stays empty until then - the routes are
 //! an absent record is an honest `not_found`.
 //!
