@@ -48,9 +48,11 @@ catalogued in `docs/gates.md`):
    run via `make tools-test`).
 2. **Tier 2, `mutants-audit`, periodic full audit.** Full-workspace
    `cargo mutants` on `daily`, weekly, non-blocking per PR. Each run
-   appends one line (date, head, score, survivor count) to the
-   append-only `docs/mutants-audit.log`, giving a visible trend. The
-   workspace score floor stays recorded in `mutants-baseline.txt` and is
+   archives its report (score, survivor list) as a CI artifact; the
+   committed append-only `docs/mutants-audit.log` accumulates one line
+   per run (date, head, score, survivor count) and is updated from
+   those artifacts at milestone closeout - the CI bot cannot push to
+   the protected `daily` branch. The workspace score floor stays recorded in `mutants-baseline.txt` and is
    enforced only at milestone closeout gates and around `daily` ->
    `main` merges (human merges).
 

@@ -23,7 +23,9 @@ changed_rust_files() {
 }
 
 cmd_diff() {
-    local base=origin/daily head=HEAD shard=0 shards=1 list_only=0
+    local base=origin/daily head=HEAD shard=0 shards=1 list_only=0 budget_seconds=1200
+    local started_at
+    started_at=$(date +%s)
     while [ $# -gt 0 ]; do
         case "$1" in
             --base) base=$2; shift 2 ;;
@@ -69,8 +71,22 @@ cmd_diff() {
     fi
     echo "mutants-diff: shard ${shard}/${shards} mutates ${#selected[@]} file(s) of ${base}...${head}"
     local log="mutants-diff-shard-${shard}.log"
-    if cargo "${args[@]}" > "$log" 2>&1; then
-        :
+    local return_code=0
+    cargo "${args[@]}" > "$log" 2>&1 || return_code=$?
+    local elapsed=$(( $(date +%s) - started_at ))
+    # ADR-0112 budget: a shard over 20 minutes fails the gate; narrow the
+    # scope (new functions only) rather than raise the budget.
+    if [ "$elapsed" -gt "$budget_seconds" ]; then
+        echo "mutants-diff: FAIL, shard ${shard}/${shards} exceeded the ${budget_seconds}s budget (${elapsed}s) (see $log):" >&2
+        return 1
+    fi
+    # Fail closed: a run that errored before emitting a summary line
+    # (build failure, killed process, timeout) is a gate failure, never
+    # a green shard.
+    if [ "$return_code" -ne 0 ]; then
+        echo "mutants-diff: FAIL, cargo-mutants exited ${return_code} in shard ${shard}/${shards} (see $log):" >&2
+        tail -20 "$log" >&2
+        return 1
     fi
     if grep -q '^MISSED' "$log"; then
         echo "mutants-diff: FAIL, surviving mutants in shard ${shard}/${shards} (see $log):" >&2
@@ -89,10 +105,20 @@ cmd_audit() {
         esac
     done
     local log=mutants-audit-run.log
-    cargo mutants --workspace --no-times > "$log" 2>&1 || true
+    local return_code=0
+    cargo mutants --workspace --no-times > "$log" 2>&1 || return_code=$?
     local summary survivors
     summary=$(grep -oE '[0-9]+ mutants tested: [0-9]+ caught(, [0-9]+ unviable)?' "$log" | tail -1)
     survivors=$(grep -c '^MISSED' "$log" || true)
+    if [ "$return_code" -ne 0 ]; then
+        # Never record a false zero-survivor line: a crashed audit is
+        # an observable error in the append-only report.
+        {
+            echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) head=$(git rev-parse --short HEAD) run=ERROR exit=${return_code} (see ${log})"
+        } >> "$report"
+        echo "mutants-audit: ERROR, cargo-mutants exited ${return_code} (see $log); recorded as ERROR in ${report}" >&2
+        return 1
+    fi
     {
         echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) head=$(git rev-parse --short HEAD) ${summary:-no summary} surviving=${survivors}"
     } >> "$report"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for tools/mutants_gate.sh (ADR-0111). Run: tools/test_mutants_gate.sh
+# Tests for tools/mutants_gate.sh (ADR-0112). Run: tools/test_mutants_gate.sh
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"

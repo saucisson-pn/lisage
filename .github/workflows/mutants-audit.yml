@@ -3,9 +3,12 @@ name: mutants-audit
 # ADR-0112 tier 2: periodic full-workspace mutation audit on daily.
 # Non-blocking per PR by construction: it runs on a schedule, never on
 # pull_request, and the job is continue-on-error so a regressing score
-# is recorded, not enforced here. The workspace floor in
-# mutants-baseline.txt is enforced at milestone closeout and around
-# daily -> main merges (human merges).
+# is recorded, not enforced here. Each run archives the report as an
+# artifact; the committed append-only docs/mutants-audit.log is updated
+# from those artifacts at milestone closeout (the bot cannot push to
+# the protected daily branch). The workspace floor in
+# mutants-baseline.txt is enforced at closeout and around daily -> main
+# merges (human merges).
 
 on:
   schedule:

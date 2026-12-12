@@ -87,5 +87,5 @@ gates:
     flavor: rust
     enabled: true
     tier: periodic
-    # parameters: schedule=weekly on daily, report=docs/mutants-audit.log, floor=mutants-baseline.txt
+    # parameters: schedule=weekly on daily, per-run report=CI artifact, committed log=docs/mutants-audit.log (updated at closeout), floor=mutants-baseline.txt
     # adr: ADR-0112
