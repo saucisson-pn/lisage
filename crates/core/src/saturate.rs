@@ -26,9 +26,11 @@
 //! one, so the two never share a computed table.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::error::CoreError;
 use crate::interface::{Controller, Form, Level, NodeId, Pool};
+use crate::observer::Observer;
 use crate::step::{EffectMemory, MemoryPolicy, PhiOutContext, StepTransduction, Transducer};
 use crate::transduction::{ANCHOR, MapAxis, merge};
 
@@ -75,6 +77,9 @@ where
     pub initial: NodeId,
     /// The number of levels AutoDetected starts from.
     pub number_levels: u32,
+    /// The trace observer of the kernels, `None` to keep the trace
+    /// off (feature behind a flag, default off).
+    pub observer: Option<Arc<dyn Observer>>,
 }
 
 /// The result of a saturation: the fixpoint node and the iteration
@@ -164,7 +169,7 @@ impl<T: StepTransduction> StepTransduction for RestrictedToLevels<T> {
                 level: ctx.level,
                 h: ctx.h,
                 arcs: ctx.arcs,
-                memory: ctx.memory,
+                memory: ctx.memory.reborrow(),
                 input: ctx.input,
             };
             let (node, effect) = self.inner.phi_out(pool, inner_ctx);
@@ -215,7 +220,12 @@ where
             });
         }
         let wrapper = RestrictedToLevels::new(params.step.clone(), active.clone());
-        let mut runner = Transducer::with_policy(wrapper, MemoryPolicy::PerLevel);
+        let mut runner = match &params.observer {
+            Some(observer) => {
+                Transducer::with_observer(wrapper, MemoryPolicy::PerLevel, Arc::clone(observer))
+            }
+            None => Transducer::with_policy(wrapper, MemoryPolicy::PerLevel),
+        };
         let (image, _) = runner.run_same_pool(&mut *params.pool, current);
         let next = merge(
             &mut *params.pool,
@@ -246,7 +256,11 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
+    use crate::observer::CoreEvent;
     use crate::step::test_universe::{IncStep, inc_axis, inc_initial, inc_pool};
+    use crate::trace::TraceEvent;
     use crate::transduction::MapKeyAxis;
     use crate::transduction::count;
 
@@ -422,6 +436,7 @@ mod tests {
             axis: &axis,
             initial,
             number_levels: 2,
+            observer: None,
         };
         let result = saturate(&mut params).expect("the bound-exact closure terminates");
         assert_eq!(
@@ -475,6 +490,7 @@ mod tests {
         };
         let policy = PolicySaturation::Static(vec![Level(1)]);
         let mut params = SaturationParameters {
+            observer: None,
             step: &step,
             policy: &policy,
             pool: &mut pool,
@@ -520,6 +536,7 @@ mod tests {
         };
         let static_policy = PolicySaturation::Static(vec![Level(1)]);
         let mut params = SaturationParameters {
+            observer: None,
             step: &step,
             policy: &static_policy,
             pool: &mut pool,
@@ -533,6 +550,7 @@ mod tests {
             .node;
         let auto_policy = PolicySaturation::AutoDetected;
         let mut params = SaturationParameters {
+            observer: None,
             step: &step,
             policy: &auto_policy,
             pool: &mut pool,
@@ -565,6 +583,7 @@ mod tests {
         for initial in [top, bottom] {
             let policy = PolicySaturation::Static(vec![Level(1)]);
             let mut params = SaturationParameters {
+                observer: None,
                 step: &step,
                 policy: &policy,
                 pool: &mut pool,
@@ -577,5 +596,78 @@ mod tests {
             assert_eq!(result.node, initial, "a terminal reads through unchanged");
             assert_eq!(result.iterations, 1, "the first round is sterile");
         }
+    }
+
+    struct ChannelCounter {
+        counts: Mutex<(u32, u32, u32)>,
+    }
+
+    impl Observer for ChannelCounter {
+        fn on_event(&self, _event: &CoreEvent) {}
+
+        fn on_trace(&self, event: &TraceEvent) {
+            let mut counts = self.counts.lock().expect("counter lock poisoned");
+            match event {
+                TraceEvent::Synthesized { .. } => counts.0 += 1,
+                TraceEvent::VisitExit { .. } => counts.1 += 1,
+                TraceEvent::MemoryState { .. } => counts.2 += 1,
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn the_observed_rounds_keep_the_s_channel_and_the_result() {
+        let axis = inc_axis();
+        let mut pool = inc_pool();
+        let initial = inc_initial(&mut pool);
+        let step = IncStep::new();
+        let controller = crate::step::test_universe::IncReading {
+            keys: crate::step::test_universe::IncKeys,
+        };
+        let policy = PolicySaturation::Static(vec![Level(1)]);
+        let mut plain = SaturationParameters {
+            observer: None,
+            step: &step,
+            policy: &policy,
+            pool: &mut pool,
+            controller: &controller,
+            axis: &axis,
+            initial,
+            number_levels: 2,
+        };
+        let node_plain = saturate(&mut plain)
+            .expect("the unobserved saturation terminates")
+            .node;
+        let counter = Arc::new(ChannelCounter {
+            counts: Mutex::new((0, 0, 0)),
+        });
+        let observer: Arc<dyn Observer> = Arc::clone(&counter) as Arc<dyn Observer>;
+        let mut params = SaturationParameters {
+            observer: Some(observer),
+            step: &step,
+            policy: &policy,
+            pool: &mut pool,
+            controller: &controller,
+            axis: &axis,
+            initial,
+            number_levels: 2,
+        };
+        let result = saturate(&mut params).expect("the observed saturation terminates");
+        assert_eq!(
+            result.node, node_plain,
+            "the observer never changes the fixpoint"
+        );
+        let (synthesized, visit_exits, memory_states) =
+            *counter.counts.lock().expect("counter lock poisoned");
+        assert_eq!(
+            synthesized, visit_exits,
+            "the S channel matches the completed visits"
+        );
+        assert!(synthesized > 0, "the rounds synthesized on the way");
+        assert_eq!(
+            memory_states, result.iterations,
+            "one memory state per round"
+        );
     }
 }
