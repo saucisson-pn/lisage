@@ -3,6 +3,7 @@
 pub mod error;
 pub mod order;
 pub mod walk;
+pub mod vtree;
 
 pub use error::PlanError;
 
