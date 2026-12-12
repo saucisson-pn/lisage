@@ -69,6 +69,17 @@ counter mutants (creations, compactions) are caught by the pinning
 tests landed on the PR head, within the 20-minute budget (measured
 wall-clock recorded in the PR worklog card).
 
+## Equivalent mutants
+
+A mutant whose replacement is observationally identical to the original
+cannot be caught by any test. Tier 1 does not hide them behind score
+arithmetic: they are excluded by name in the committed
+`tools/mutants-diff-exclusions.txt`, each with its equivalence evidence
+(the first entry: `Controller::fixing_policy`'s default body is
+`FixingPolicy::Off`, and the derived `Default` of the enum is the same
+value). The list is reviewable and append-only in spirit; adding an
+entry without equivalence evidence is a review finding.
+
 ## Options considered
 
 1. Keep the full run per PR but raise the budget. Rejected: the cost

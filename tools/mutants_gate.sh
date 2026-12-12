@@ -57,6 +57,16 @@ cmd_diff() {
     for file in "${selected[@]}"; do
         args+=(-f "$file")
     done
+    # Documented equivalent mutants (tools/mutants-diff-exclusions.txt,
+    # one regex per line with its evidence reason as a comment): a mutant
+    # whose replacement is observationally identical to the original
+    # cannot be caught by any test; it is excluded by name, not by score.
+    if [ -f tools/mutants-diff-exclusions.txt ]; then
+        while IFS= read -r pattern; do
+            case "$pattern" in ''|\#*) continue ;; esac
+            args+=(--exclude-re "$pattern")
+        done < tools/mutants-diff-exclusions.txt
+    fi
     echo "mutants-diff: shard ${shard}/${shards} mutates ${#selected[@]} file(s) of ${base}...${head}"
     local log="mutants-diff-shard-${shard}.log"
     if cargo "${args[@]}" > "$log" 2>&1; then

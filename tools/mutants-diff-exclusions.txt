@@ -1,0 +1,8 @@
+# Documented equivalent mutants for the tier-1 gate (ADR-0112).
+# Each entry is a cargo-mutants --exclude-re regex; the reason must cite
+# observational equivalence, never convenience.
+# interface.rs:289 Controller::fixing_policy default body is FixingPolicy::Off,
+# and #[default] on the enum makes Default::default() the same value: the
+# replacement is observationally identical (verified against
+# crates/algebra/src/interface.rs:225-236 and the default at :287-290).
+Controller::fixing_policy -> FixingPolicy with Default::default\(\)
