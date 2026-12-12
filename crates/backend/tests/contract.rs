@@ -105,8 +105,7 @@ async fn contract<S: Store>(store: &S) {
         .unwrap()
         .expect("ensure keeps the account present");
     assert_ne!(
-        stored.display_name,
-        "renamed-later",
+        stored.display_name, "renamed-later",
         "ensure never rewrites an existing account"
     );
 
