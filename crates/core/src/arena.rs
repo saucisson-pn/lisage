@@ -1773,6 +1773,29 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_creation_and_compaction_counters_are_pinned() {
+        let mut arena = corpus_arena();
+        let root = build_map(&mut arena, [4, 4]);
+        assert!(arena.resolve(root).is_ok(), "the map is interned");
+        assert!(
+            arena.metrics().creations >= 5,
+            "every intern counts a creation, got {}",
+            arena.metrics().creations
+        );
+        assert_eq!(arena.metrics().compactions, 0, "no gc yet");
+        build_map(&mut arena, [0, 3]);
+        build_map(&mut arena, [1, 2]);
+        build_map(&mut arena, [3, 0]);
+        let stats = arena.gc(&[root, arena.default_terminal()]);
+        assert!(stats.compaction, "the profiled compaction fires");
+        assert_eq!(
+            arena.metrics().compactions,
+            1,
+            "the compaction is counted once"
+        );
+    }
+
     fn the_gc_compacts_remaps_and_rebuilds_the_unique_table() {
         let mut arena = corpus_arena();
         let root = build_map(&mut arena, [4, 4]);
