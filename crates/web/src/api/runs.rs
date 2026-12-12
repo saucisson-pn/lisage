@@ -150,7 +150,9 @@ impl RunRecordSource for InMemoryRunRecordSource {
             .filter(|record| &record.owner == owner)
             .cloned()
             .collect();
-        owned.sort_by(|a, b| (&a.created_at, &a.id).cmp(&(&b.created_at, &b.id)));
+        // Stable sort: ties break by id, so the id pass runs first.
+        owned.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
+        owned.sort_by_key(|record| record.created_at);
         Ok(owned)
     }
 }

@@ -171,7 +171,9 @@ impl Store for InMemoryStore {
                 .filter(|record| &record.owner == owner)
                 .cloned()
                 .collect();
-            records.sort_by(|a, b| (&a.created_at, &a.id).cmp(&(&b.created_at, &b.id)));
+            // Stable sort: ties break by id, so the id pass runs first.
+            records.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
+            records.sort_by_key(|record| record.created_at);
             Ok(records)
         }
     }
