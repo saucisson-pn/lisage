@@ -342,3 +342,55 @@ fn observe_tag(
         pairs,
     );
 }
+
+impl Order {
+    /// The predicted conversion cost between this order and the
+    /// target: the Kendall tau distance of the two level tracks - the
+    /// number of level pairs read in opposite orders, counted by
+    /// merge sort in O(n log n), never by brute force on the plan
+    /// path. The brute-force cross-check lives in the bench property.
+    pub fn crossing(&self, target: &Order, schema: &Schema) -> Result<u64, PlanError> {
+        let source_track = self.track(schema)?;
+        let target_track = target.track(schema)?;
+        let mut position: BTreeMap<Address, usize> = BTreeMap::new();
+        for (index, address) in target_track.iter().enumerate() {
+            position.insert(address.clone(), index);
+        }
+        let mut sequence = Vec::with_capacity(source_track.len());
+        for address in &source_track {
+            sequence.push(position[address]);
+        }
+        Ok(inversions(&sequence))
+    }
+}
+
+/// The number of inversions of the sequence: the pairs read in
+/// opposite orders. Counted by merge sort, O(n log n).
+fn inversions(sequence: &[usize]) -> u64 {
+    fn merge_count(sequence: &[usize]) -> (Vec<usize>, u64) {
+        if sequence.len() <= 1 {
+            return (sequence.to_vec(), 0);
+        }
+        let middle = sequence.len() / 2;
+        let (left, left_count) = merge_count(&sequence[..middle]);
+        let (right, right_count) = merge_count(&sequence[middle..]);
+        let mut merged = Vec::with_capacity(sequence.len());
+        let mut count = left_count + right_count;
+        let mut i = 0;
+        let mut j = 0;
+        while i < left.len() && j < right.len() {
+            if left[i] <= right[j] {
+                merged.push(left[i]);
+                i += 1;
+            } else {
+                merged.push(right[j]);
+                count += (left.len() - i) as u64;
+                j += 1;
+            }
+        }
+        merged.extend_from_slice(&left[i..]);
+        merged.extend_from_slice(&right[j..]);
+        (merged, count)
+    }
+    merge_count(sequence).1
+}
