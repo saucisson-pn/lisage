@@ -1,6 +1,7 @@
 //! lisage-plan: orders, conversions, the profitability oracle.
 
 pub mod error;
+pub mod order;
 
 pub use error::PlanError;
 
