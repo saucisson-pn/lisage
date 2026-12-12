@@ -1722,6 +1722,57 @@ mod tests {
     }
 
     #[test]
+    fn the_memory_observability_counters_are_pinned() {
+        let mut arena = corpus_arena();
+        assert!(arena.layout_inline(), "the inline layout is the default");
+        arena.set_layout_inline(false);
+        assert!(!arena.layout_inline(), "the toggle flips the layout");
+        arena.set_layout_inline(true);
+
+        let root = build_map(&mut arena, [4, 4]);
+        assert!(arena.resolve(root).is_ok(), "the map is interned");
+
+        // MEM-14/MEM-19 counters: real values, not the 0/1 mutants.
+        assert_eq!(
+            arena.unique_len(),
+            4,
+            "one unique entry per node of the map"
+        );
+        assert!(
+            arena.unique_bytes() >= 8,
+            "the unique table holds real records, got {} bytes",
+            arena.unique_bytes()
+        );
+        assert!(
+            arena.arenas_bytes() >= 6 * size_of::<NodeId>(),
+            "the class arenas hold real slots, got {} bytes",
+            arena.arenas_bytes()
+        );
+        let metrics = arena.class_metrics();
+        assert_eq!(metrics.len(), 2, "the terminal class and the exact class");
+        assert_eq!((metrics[0].class, metrics[0].live), (0, 2));
+        assert_eq!((metrics[1].class, metrics[1].live), (1, 4));
+
+        // The end-to-end counter recomputed here with the same formula:
+        // a constant or operator mutant diverges from it.
+        let index: usize = arena
+            .index_levels
+            .values()
+            .map(|nodes| nodes.len() * size_of::<NodeId>())
+            .sum();
+        let expected = (arena.unique_bytes() as f64 + arena.arenas_bytes() as f64 + index as f64)
+            / arena.live().max(1) as f64;
+        assert_eq!(
+            arena.bytes_per_node(),
+            expected,
+            "the per-node cost is exact"
+        );
+        assert!(
+            arena.bytes_per_node() > 4.0,
+            "a live node costs more than its id"
+        );
+    }
+
     fn the_gc_compacts_remaps_and_rebuilds_the_unique_table() {
         let mut arena = corpus_arena();
         let root = build_map(&mut arena, [4, 4]);
