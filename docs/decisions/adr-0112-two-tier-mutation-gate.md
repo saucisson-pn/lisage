@@ -61,16 +61,6 @@ PR #114; `make check` replays `check-fast` only. The sequential
 `mutants-gate` Makefile target and its CI step are removed; the verdict
 of tier 1 on changed code stays binding (A6 - no oracle is weakened).
 
-## Validation on PR #91's head
-
-Tier 1 run against `origin/feat/23` (head 2b92709) with
-`BASE=origin/daily`: 18 changed Rust files, 4 shards, zero surviving
-mutants - the 12 observability mutants of issue #23 (layout_inline,
-unique_bytes, arenas_bytes, class_metrics, bytes_per_node) plus the 3
-counter mutants (creations, compactions) are caught by the pinning
-tests landed on the PR head, within the 20-minute budget (measured
-wall-clock recorded in the PR worklog card).
-
 ## Equivalent mutants
 
 A mutant whose replacement is observationally identical to the original
@@ -81,6 +71,24 @@ arithmetic: they are excluded by name in the committed
 `FixingPolicy::Off`, and the derived `Default` of the enum is the same
 value). The list is reviewable and append-only in spirit; adding an
 entry without equivalence evidence is a review finding.
+
+## Validation on PR #91's head
+
+Tier 1 run against `origin/feat/23` (head 2b92709), `BASE=origin/daily`,
+4 shards over the 18 changed Rust files, measured locally:
+shard wall-clock 1747s / 729s / 340s / 116s (shard 0 carries the two
+largest files, arena.rs and classes.rs; on separate CI runners the
+parallel wall-clock is the max, still above the 20-minute budget for
+this PR, so per the budget rule the scope would narrow to new
+functions). Survivor lists: 51 / 43 / 0 / 8. The 12 observability
+mutants of issue #23 (layout_inline, unique_bytes, arenas_bytes,
+class_metrics, bytes_per_node) and the 3 counter mutants (creations,
+compactions) are **caught** by the pinning tests landed on the PR head
+- none of them appears in the survivor lists; the one remaining
+equivalent mutant (fixing_policy default) is excluded by name. The
+gate therefore correctly reports PR #91's head as red until the
+remaining survivors in merge/filter/lookup/hasher internals are pinned
+or scoped out - the verdict stays binding, no score arithmetic.
 
 ## Options considered
 
