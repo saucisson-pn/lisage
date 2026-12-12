@@ -2,9 +2,10 @@
 
 pub mod error;
 pub mod kingdom;
+pub mod oracle;
 pub mod order;
-pub mod walk;
 pub mod vtree;
+pub mod walk;
 
 pub use error::PlanError;
 
