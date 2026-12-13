@@ -2322,4 +2322,126 @@ mod tests {
             Some(true)
         );
     }
+
+    /// Tier-1 mutation pin (ADR-0112): a diagram merged with a dead
+    /// terminal keeps the diagram ONLY in the (Node, Terminal) branch -
+    /// the terminal is interned last so its id orders after the node.
+    #[test]
+    fn the_merge_node_terminal_branch_pin() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let controller = test_controller();
+        let diagram = map_diagram(&mut pool, &axis, &[(0, 0), (1, 0)]);
+        let dead = pool.intern(ANCHOR, Form::Terminal(false)); // interned after: higher id
+        assert_eq!(
+            super::merge(&mut pool, &controller, &axis, diagram, dead),
+            diagram,
+            "(Node, Terminal(default)) keeps the node"
+        );
+        let live = pool.intern(ANCHOR, Form::Terminal(true)); // interned last
+        assert_eq!(
+            super::merge(&mut pool, &controller, &axis, diagram, live),
+            live,
+            "(Node, Terminal(live)) keeps the terminal"
+        );
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): a LIVE terminal on the present
+    /// side survives the filter - only the dead one is dropped.
+    #[test]
+    fn the_filter_keeps_the_live_terminal_pin() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let controller = test_controller();
+        let live = pool.intern(ANCHOR, Form::Terminal(true));
+        let root = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(0),
+                arcs: BTreeMap::from([(1u8, live)]).into(),
+            },
+        );
+        let kept = super::filter(&mut pool, &controller, &axis, 0, &[0], false, root);
+        assert_eq!(
+            arc_keys(&pool, kept),
+            vec![1],
+            "the live present side survives"
+        );
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the lookup of a dead child
+    /// above the looked-up axis is no reading at all.
+    #[test]
+    #[should_panic(expected = "the lookup reads a live corpus")]
+    fn the_lookup_of_a_dead_child_above_the_axis_panics() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let controller = test_controller();
+        let mut out = NaivePool::new();
+        let dead = pool.intern(ANCHOR, Form::Terminal(false));
+        let root = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(0),
+                arcs: BTreeMap::from([(1u8, dead)]).into(),
+            },
+        );
+        let _ = super::lookup(&pool, &controller, &mut out, &axis, 1, root);
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the lookup of a LIVE terminal on
+    /// the present side reads the whole value universe, not nothing.
+    #[test]
+    fn the_lookup_of_a_live_terminal_pin() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let controller = test_controller();
+        let mut out = NaivePool::new();
+        let live = pool.intern(ANCHOR, Form::Terminal(true));
+        let root = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(0),
+                arcs: BTreeMap::from([(1u8, live)]).into(),
+            },
+        );
+        let (_rebuilt, fragment) = super::lookup(&pool, &controller, &mut out, &axis, 0, root);
+        assert_eq!(
+            fragment.values,
+            std::collections::BTreeSet::from([0u8, 1u8]),
+            "a live terminal reads every value of the key"
+        );
+        assert!(!fragment.absent);
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the lookup present side at the
+    /// value level of ANOTHER key is expanded, not extracted.
+    #[test]
+    fn the_lookup_crossed_value_level_pin() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let controller = test_controller();
+        let mut out = NaivePool::new();
+        let top = pool.intern(ANCHOR, Form::Terminal(true));
+        let value_b = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(3),
+                arcs: BTreeMap::from([(0u8, top)]).into(),
+            },
+        );
+        let root = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(0),
+                arcs: BTreeMap::from([(1u8, value_b)]).into(),
+            },
+        );
+        let (_rebuilt, fragment) = super::lookup(&pool, &controller, &mut out, &axis, 0, root);
+        assert_eq!(
+            fragment.values,
+            std::collections::BTreeSet::from([0u8, 1u8]),
+            "the crossed value level is expanded over the a-values"
+        );
+    }
 }
