@@ -13,6 +13,10 @@ import re
 import subprocess
 import sys
 
+# cargo-mutants colorizes --list output when it detects a CI terminal;
+# strip the escape sequences so the patterns match the plain mutant names.
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
 FILE_HEADER = "+++ b/"
 HUNK_HEADER = "@@"
 
@@ -52,7 +56,8 @@ def main() -> None:
     base, head = sys.argv[1], sys.argv[2]
     hunks = changed_hunks(base=base, head=head)
     for line in sys.stdin:
-        match = re.match(r"(\S+):(\d+):(\d+): (.*)", line.rstrip("\n"))
+        line = ANSI.sub("", line.rstrip("\n"))
+        match = re.match(r"(\S+):(\d+):(\d+): (.*)", line)
         if not match:
             continue
         path, lineno = match.group(1), int(match.group(2))

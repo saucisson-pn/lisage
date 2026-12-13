@@ -55,6 +55,14 @@ s0=$(printf '%s\n' "$synthetic" | python3 tools/mutants_shard_list.py 0 3 | wc -
 s1=$(printf '%s\n' "$synthetic" | python3 tools/mutants_shard_list.py 1 3 | wc -l)
 check "shard shares of a 10-mutant list over 3 shards" "6 7" "$s0 $s1"
 
+# 5b. ANSI-colored --list lines (CI terminals) are stripped before
+#     sharding: the pattern must not contain escape sequences.
+colored=$(printf '\x1b[38;5;13mcrates/core/src/arena.rs:1:1:\x1b[0m mutant one\ncrates/core/src/arena.rs:2:1: mutant two\n')
+# Shard 1 of 2 receives the ANSI-colored line (index 0), so the emitted
+# pattern must come from it, stripped of escape sequences.
+pat=$(printf '%s\n' "$colored" | python3 tools/mutants_shard_list.py 1 2 | head -1)
+check "ansi escapes stripped from shard patterns" "crates/core/src/arena\.rs:1:1:\ mutant\ one" "$pat"
+
 # 6. Unknown arguments are rejected.
 if bash "$script" diff --bogus 2>/dev/null; then
     check "unknown argument rejected" "rejected" "accepted"

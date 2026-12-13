@@ -94,7 +94,7 @@ cmd_diff() {
     # lists of the shards merge by concatenation.
     local list_file="mutants-diff-shard-${shard}.list"
     if [ "$shards" -gt 1 ]; then
-        if ! cargo "${args[@]}" --list > "$list_file" 2>/dev/null; then
+        if ! NO_COLOR=1 cargo "${args[@]}" --list > "$list_file" 2>/dev/null; then
             echo "mutants-diff: FAIL, cargo-mutants --list exited nonzero in shard ${shard}/${shards}" >&2
             return 1
         fi
@@ -111,7 +111,7 @@ cmd_diff() {
     # changed hunks of the diff (mutants in untouched lines are excluded).
     if [ "$changed_lines" -eq 1 ]; then
         if [ ! -s "$list_file" ]; then
-            cargo "${args[@]}" --list > "$list_file" 2>/dev/null || {
+            NO_COLOR=1 cargo "${args[@]}" --list > "$list_file" 2>/dev/null || {
                 echo "mutants-diff: FAIL, cargo-mutants --list exited nonzero in shard ${shard}/${shards}" >&2
                 return 1
             }

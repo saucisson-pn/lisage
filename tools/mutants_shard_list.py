@@ -11,12 +11,16 @@ the whole list and the survivor lists merge by concatenation.
 import re
 import sys
 
+# cargo-mutants colorizes --list output when it detects a CI terminal;
+# strip the escape sequences so the patterns match the plain mutant names.
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
 
 def main() -> None:
     """Emit exclusion patterns for every mutant outside this shard."""
     shard, shards = int(sys.argv[1]), int(sys.argv[2])
     for index, line in enumerate(sys.stdin):
-        line = line.rstrip("\n")
+        line = ANSI.sub("", line.rstrip("\n"))
         if not line or index % shards == shard:
             continue
         print(re.escape(line))
