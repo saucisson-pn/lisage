@@ -19,18 +19,22 @@
 //! of this module; nomenclature, section 8).
 
 use std::collections::BTreeMap;
+use std::fmt::Debug;
+use std::hash::Hash;
 
-use crate::interface::{CycleGroup, FixingPolicy, KeyAlgebra, Level, NodeId};
+use crate::interface::{ArcStore, CycleGroup, FixingPolicy, KeyAlgebra, Level, NodeId};
 
 /// Result of the chain over a node form: the collapse target
 /// (R-transparent fired: the node does not exist) or the reduced arcs
-/// to intern (R-share closes the chain at the unique table).
+/// to intern (R-share closes the chain at the unique table). The
+/// reduced arcs are a run of the storage port (M2-11, issue #23):
+/// the family is chosen in normalization, at the pool.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Reduced<Key> {
+pub enum Reduced<Store> {
     /// The form reduces to this existing target.
     Collapse(NodeId),
     /// Reduced arcs, canonical, to intern as-is.
-    Form(BTreeMap<Key, NodeId>),
+    Form(Store),
 }
 
 /// R-fix at the seam (nomenclature, section 5): the fixing faces erase
@@ -128,14 +132,20 @@ pub fn rebase_over<Key: Ord + Clone, Argument: Clone>(
 /// R-default under the verified convention D_delta = D^def (statement
 /// A8). The whole rule is inactive when `default_active` is off (the
 /// didactic workshop keeps the default edges).
-pub fn absorb<Key: Ord>(
-    arcs: BTreeMap<Key, NodeId>,
+pub fn absorb<Key, Store>(
+    arcs: Store,
     level: Level,
     keys: &dyn KeyAlgebra<Key = Key>,
     default_terminal: NodeId,
     default_active: bool,
     generalized_absorption: bool,
-) -> BTreeMap<Key, NodeId> {
+) -> Store
+where
+    Key: Clone + Ord + Hash + Debug + Send + Sync,
+    Store: ArcStore<Key = Key>
+        + IntoIterator<Item = (Key, NodeId)>
+        + std::iter::FromIterator<(Key, NodeId)>,
+{
     if !default_active {
         return arcs;
     }
@@ -158,25 +168,39 @@ pub fn absorb<Key: Ord>(
 /// special case needs no rule of its own (on Val = {a, b, c}, the form
 /// {a -> N, b -> N} survives: the value c means something else).
 /// Inactive when `collapse_active` is off (the didactic workshop keeps
-/// empty and unanimous forms).
-pub fn transparent<Key: Ord + Clone>(
-    arcs: &BTreeMap<Key, NodeId>,
+/// empty and unanimous forms). Generic over the [`ArcStore`] port
+/// (M2-11, issue #23): the guards read the ordered iteration, never
+/// the concrete storage.
+pub fn transparent<Key, Store>(
+    arcs: &Store,
     level: Level,
     keys: &dyn KeyAlgebra<Key = Key>,
     default_terminal: NodeId,
     collapse_active: bool,
-) -> Reduced<Key> {
+) -> Reduced<Store>
+where
+    Store: ArcStore<Key = Key> + std::iter::FromIterator<(Key, NodeId)>,
+    Key: Clone + Ord + Hash + Debug + Send + Sync,
+{
     if !collapse_active {
-        return Reduced::Form(arcs.clone());
+        return Reduced::Form(Store::from_iter(
+            arcs.iter().map(|(key, target)| (key.clone(), *target)),
+        ));
     }
     if arcs.is_empty() {
         // The empty form is the input of transparency: nu(l, {}) -> D^def.
         return Reduced::Collapse(default_terminal);
     }
-    let target = *arcs.values().next().expect("non-empty arcs have a target");
-    let unanimous = arcs.values().all(|candidate| *candidate == target);
+    let target = arcs
+        .iter()
+        .next()
+        .map(|(_, target)| *target)
+        .expect("non-empty arcs have a target");
+    let unanimous = arcs.iter().all(|(_, candidate)| *candidate == target);
     if !unanimous {
-        return Reduced::Form(arcs.clone());
+        return Reduced::Form(Store::from_iter(
+            arcs.iter().map(|(key, target)| (key.clone(), *target)),
+        ));
     }
     // Coverage guard: the missing edges read D^def, so the unanimous
     // collapse holds when the target is D^def (everything, missing
@@ -186,13 +210,16 @@ pub fn transparent<Key: Ord + Clone>(
     if covered {
         Reduced::Collapse(target)
     } else {
-        Reduced::Form(arcs.clone())
+        Reduced::Form(Store::from_iter(
+            arcs.iter().map(|(key, target)| (key.clone(), *target)),
+        ))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::interface::ArcRun;
 
     /// Key algebra of the test universe: three keys, default 0.
     struct TestKeys;
@@ -259,6 +286,11 @@ mod tests {
         pairs.iter().map(|(k, t)| (*k, NodeId(*t))).collect()
     }
 
+    /// The same pairs as a sorted run of the storage port.
+    fn runs(pairs: &[(u8, u32)]) -> ArcRun<u8> {
+        pairs.iter().map(|(k, t)| (*k, NodeId(*t))).collect()
+    }
+
     #[test]
     fn fix_passes_the_history_through_under_off() {
         assert_eq!(fix(FixingPolicy::Off, &7i64), 7);
@@ -320,42 +352,42 @@ mod tests {
     fn absorb_is_inactive_when_default_is_off() {
         let keys = TestKeys;
         let kept = absorb(
-            arcs(&[(0, 0), (1, 2)]),
+            runs(&[(0, 0), (1, 2)]),
             Level(0),
             &keys,
             NodeId(0),
             false,
             true,
         );
-        assert_eq!(kept, arcs(&[(0, 0), (1, 2)]));
+        assert_eq!(kept, runs(&[(0, 0), (1, 2)]));
     }
 
     #[test]
     fn absorb_by_target_removes_every_default_edge() {
         let keys = TestKeys;
         let absorbed = absorb(
-            arcs(&[(0, 0), (1, 2), (2, 0)]),
+            runs(&[(0, 0), (1, 2), (2, 0)]),
             Level(0),
             &keys,
             NodeId(0),
             true,
             true,
         );
-        assert_eq!(absorbed, arcs(&[(1, 2)]));
+        assert_eq!(absorbed, runs(&[(1, 2)]));
     }
 
     #[test]
     fn absorb_by_value_removes_only_the_designated_edge() {
         let keys = TestKeys;
         let absorbed = absorb(
-            arcs(&[(0, 0), (1, 2), (2, 0)]),
+            runs(&[(0, 0), (1, 2), (2, 0)]),
             Level(0),
             &keys,
             NodeId(0),
             true,
             false,
         );
-        assert_eq!(absorbed, arcs(&[(1, 2), (2, 0)]));
+        assert_eq!(absorbed, runs(&[(1, 2), (2, 0)]));
     }
 
     #[test]
