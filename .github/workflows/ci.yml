@@ -106,9 +106,10 @@ jobs:
         run: npm run lint && npm test && npm run build
 
   mutants-diff:
-    # ADR-0112 tier 1: diff-scoped mutation gate, sharded across 4 jobs,
-    # parallel with the quality gate. Depends only on the fast test front
-    # (the scoped run itself); never on the E2E or web gates.
+    # ADR-0112 tier 1: diff-scoped mutation gate, sharded across 16 jobs
+    # (mutant-level sharding in tools/mutants_gate.sh), parallel with the
+    # quality gate. Depends only on the fast test front (the scoped run
+    # itself); never on the E2E or web gates.
     name: mutants-diff shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
     # ADR-0112 budget: the full-file run is budgeted at 20 minutes
@@ -118,7 +119,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -138,7 +139,7 @@ jobs:
       - name: Tier-1 mutation gate on the PR diff
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: make mutants-diff BASE=origin/daily HEAD="$HEAD_SHA" SHARD=${{ matrix.shard }} SHARDS=8
+        run: make mutants-diff BASE=origin/daily HEAD="$HEAD_SHA" SHARD=${{ matrix.shard }} SHARDS=16
 
       - name: Upload the shard survivor list
         if: always()
