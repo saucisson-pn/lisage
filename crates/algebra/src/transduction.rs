@@ -2190,4 +2190,136 @@ mod tests {
         assert_eq!(super::count(&pool, &controller, &axis, none), 0);
         assert!(!super::exists(&pool, &controller, &axis, none));
     }
+
+    /// Arc keys of a node form, for structural pins.
+    fn arc_keys(pool: &NaivePool<bool>, node: NodeId) -> Vec<u8> {
+        match pool.resolve(node).expect("resolved") {
+            Form::Node { arcs, .. } => arcs.iter().map(|(key, _)| *key).collect(),
+            Form::Terminal(_) => Vec::new(),
+        }
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the filter drops dead edges -
+    /// a dead value leaf and a dead present terminal both yield the
+    /// empty form.
+    #[test]
+    fn the_filter_drops_dead_edges_pin() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let controller = test_controller();
+        let dead = pool.intern(ANCHOR, Form::Terminal(false));
+        let value_a = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(1),
+                arcs: BTreeMap::from([(0u8, dead)]).into(),
+            },
+        );
+        let root = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(0),
+                arcs: BTreeMap::from([(1u8, value_a)]).into(),
+            },
+        );
+        let kept = super::filter(&mut pool, &controller, &axis, 0, &[0], false, root);
+        assert!(
+            arc_keys(&pool, kept).is_empty(),
+            "the dead value edge is dropped"
+        );
+        let root2 = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(0),
+                arcs: BTreeMap::from([(1u8, dead)]).into(),
+            },
+        );
+        let kept2 = super::filter(&mut pool, &controller, &axis, 0, &[0], false, root2);
+        assert!(
+            arc_keys(&pool, kept2).is_empty(),
+            "the dead present side is dropped"
+        );
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): a present child sitting at the
+    /// value level of ANOTHER key is expanded, not filtered - the
+    /// `index == key && is_value` guard.
+    #[test]
+    fn the_filter_crossed_value_level_pin() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let controller = test_controller();
+        let top = pool.intern(ANCHOR, Form::Terminal(true));
+        let value_b = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(3),
+                arcs: BTreeMap::from([(0u8, top)]).into(),
+            },
+        );
+        let root = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(0),
+                arcs: BTreeMap::from([(1u8, value_b)]).into(),
+            },
+        );
+        let kept = super::filter(&mut pool, &controller, &axis, 0, &[0], false, root);
+        assert_eq!(
+            super::count(&pool, &controller, &axis, kept),
+            1,
+            "the single map a=0, b=0 survives the a=0 filter"
+        );
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the lookup reads a corpus whose
+    /// present child is the dead terminal as no reading at all.
+    #[test]
+    #[should_panic(expected = "the lookup reads a live corpus")]
+    fn the_lookup_of_a_dead_present_side_panics() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let controller = test_controller();
+        let mut out = NaivePool::new();
+        let dead = pool.intern(ANCHOR, Form::Terminal(false));
+        let root = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(0),
+                arcs: BTreeMap::from([(1u8, dead)]).into(),
+            },
+        );
+        let _ = super::lookup(&pool, &controller, &mut out, &axis, 0, root);
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the relabel universe of a value
+    /// level is the value set, not the presence pair - renaming to a
+    /// value outside {present, absent} is accepted.
+    #[test]
+    fn the_relabel_value_universe_pin() {
+        let axis = MapAxis::new(vec![
+            MapKeyAxis {
+                presence: Level(0),
+                present: 1,
+                absent: 0,
+                value: Level(1),
+                values: vec![0, 1, 2],
+            },
+            MapKeyAxis {
+                presence: Level(2),
+                present: 1,
+                absent: 0,
+                value: Level(3),
+                values: vec![0, 1],
+            },
+        ]);
+        let mut pool = NaivePool::new();
+        let first = map_diagram(&mut pool, &axis, &[(0, 0), (1, 0)]);
+        // 2 is a value of the a-value level, not a presence key: accepted.
+        let image = super::relabel(&mut pool, &axis, Level(1), &[(0u8, 2u8)], first);
+        assert_eq!(
+            reads(&pool, &axis, &[(0, Some(2)), (1, Some(0))], image),
+            Some(true)
+        );
+    }
 }
