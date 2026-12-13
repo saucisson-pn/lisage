@@ -2444,4 +2444,48 @@ mod tests {
             "the crossed value level is expanded over the a-values"
         );
     }
+
+    /// A semiring where the dead terminal weighs 1, so the free-factor
+    /// range of a MISSING edge is observable (the counting semiring
+    /// weighs the dead terminal 0 and hides it).
+    struct UnitDead;
+
+    impl super::Semiring for UnitDead {
+        type Weight = u64;
+        type Payload = bool;
+
+        fn base(&self, _payload: &bool) -> u64 {
+            1
+        }
+
+        fn combine(&self, weights: &[u64]) -> u64 {
+            weights.iter().sum()
+        }
+
+        fn expand(&self, factor: u64, weight: &u64) -> u64 {
+            factor * weight
+        }
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): a missing edge weighs the default
+    /// continuation expanded over the free keys BELOW the node's index
+    /// (`index + 1 .. len`), not from the node's own index.
+    #[test]
+    fn the_fold_missing_edge_free_range_pin() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let controller = test_controller();
+        let top = pool.intern(ANCHOR, Form::Terminal(true));
+        // a absent, b free; the present edge is missing.
+        let root = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(0),
+                arcs: BTreeMap::from([(0u8, top)]).into(),
+            },
+        );
+        let weight = super::fold(&pool, &controller, &UnitDead, &axis, root);
+        // missing present edge: 1 x (1+2) for the free b; absent edge: 1 x (1+2).
+        assert_eq!(weight, 6);
+    }
 }
