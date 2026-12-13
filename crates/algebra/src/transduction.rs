@@ -2161,7 +2161,7 @@ mod tests {
         let controller = test_controller();
         let mut out = NaivePool::new();
         let s = spec_s(&mut pool, &axis);
-        let (root, fragment) = super::lookup(&mut pool, &controller, &mut out, &axis, 1, s);
+        let (root, fragment) = super::lookup(&pool, &controller, &mut out, &axis, 1, s);
         // b is fixed to 0 in both maps of S: the fragment carries only 0.
         assert_eq!(fragment.values, std::collections::BTreeSet::from([0u8]));
         assert!(!fragment.absent, "every map of S holds b");
