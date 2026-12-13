@@ -468,7 +468,7 @@ mod tests {
     }
 
     /// Tier-1 mutation pin (ADR-0112): the load-factor growth schedule
-    /// - capacity 8 up to 4 entries, then 16, 32, 64 - pinned through
+    /// (capacity 8 up to 4 entries, then 16, 32, 64), pinned through
     /// the `bytes` counter (capacity x 12-byte slot).
     #[test]
     fn test_pins_bytes_and_capacity_growth_schedule() {
