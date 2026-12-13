@@ -17,5 +17,6 @@ crates/algebra/src/class_bits.rs:126
 # them - observationally equivalent.
 lexicographically_before
 # biplan.rs:98 threshold_reached: `total * THRESHOLD_COMPACTION_NUM` with
-# NUM = 1, so `*` -> `/` divides by 1 - observationally equivalent.
-threshold_reached.*\*.*with.*\/
+# NUM = 1 (crates/core/src/biplan.rs:27), so `*` -> `/` divides by 1 -
+# observationally equivalent.
+replace \* with \/ in threshold_reached
