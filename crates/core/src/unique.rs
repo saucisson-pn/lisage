@@ -448,16 +448,17 @@ mod tests {
 
     /// Tier-1 mutation pin (ADR-0112): colliding tags (identical low
     /// 32 bits) all land in the probe cluster and every one of them is
-    /// found again - the probe steps FORWARD.
+    /// found again - the probe steps FORWARD, through the rehash of a
+    /// grow as well (9 entries force two grows: 8 -> 16 -> 32).
     #[test]
     fn test_pins_linear_probe_finds_every_colliding_tag() {
         let mut table = TableUnique::new();
-        for index in 0..3u64 {
+        for index in 0..9u64 {
             let hash = (index + 1) << 32 | 1; // all tags are 1
             table.insert(hash, Anchor(0), NodeId(index as u32 + 1));
         }
-        assert_eq!(table.len(), 3);
-        for index in 0..3u64 {
+        assert_eq!(table.len(), 9);
+        for index in 0..9u64 {
             let hash = (index + 1) << 32 | 1;
             assert_eq!(
                 table.get(hash, Anchor(0), |node| node == NodeId(index as u32 + 1)),
