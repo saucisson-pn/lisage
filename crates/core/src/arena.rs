@@ -1459,4 +1459,377 @@ mod tests {
         assert_eq!(handle.anchor, Anchor(3));
         assert_eq!(handle.node, node);
     }
+
+    #[test]
+    fn resolving_an_unknown_node_is_a_typed_error() {
+        let arena = conventional_arena();
+        assert_eq!(
+            arena.resolve(NodeId(99)),
+            Err(PoolError::UnknownNode(NodeId(99)))
+        );
+    }
+
+    #[test]
+    fn an_id_of_an_unallocated_class_is_a_typed_error() {
+        let arena = conventional_arena();
+        let stranger = NodeId::encode(5, 0, 3);
+        assert_eq!(
+            arena.resolve(stranger),
+            Err(PoolError::UnknownNode(stranger)),
+            "the class was never allocated: the resolve is a typed error"
+        );
+    }
+
+    #[test]
+    fn the_pool_port_serves_the_arena() {
+        let mut arena = conventional_arena();
+        arena.intern(Anchor(1), Form::Terminal(true));
+        let pool: &mut dyn Pool<Key = u8, Payload = bool> = &mut arena;
+        assert_eq!(pool.controller_id(), ControllerId(0));
+        assert_eq!(
+            pool.class_bits(),
+            3,
+            "card 3: the window covers the universe"
+        );
+        let interned = pool.intern(Anchor(2), node_form(&[(1, 1)]));
+        assert_eq!(pool.resolve(interned), Ok(node_form(&[(0, 1)])));
+        let handle = pool.handle(interned, Anchor(2));
+        assert_eq!(handle.node, interned);
+        assert_eq!(pool.node_count(), 3);
+    }
+
+    #[test]
+    fn the_observer_sees_the_chain_in_order() {
+        let observer = RecordingObserver::default();
+        let mirror = observer.seen.clone();
+        let mut arena = Arena::new(
+            ControllerId(0),
+            TestController::conventional(),
+            Box::new(observer),
+        );
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let seen = || -> Vec<&'static str> {
+            let seen = mirror.lock().expect("observer lock poisoned");
+            seen.clone()
+        };
+        assert_eq!(seen(), vec!["intern"]);
+        mirror.lock().expect("observer lock poisoned").clear();
+        arena.intern(Anchor(1), node_form(&[(1, 1)]));
+        assert_eq!(seen(), vec!["intern"]);
+        arena.intern(Anchor(1), node_form(&[(1, 1)]));
+        assert_eq!(seen(), vec!["intern", "share"]);
+        mirror.lock().expect("observer lock poisoned").clear();
+        arena.intern(Anchor(2), node_form(&[(2, 0)]));
+        assert_eq!(seen(), vec!["reduce-absorb", "reduce-transparent"]);
+        mirror.lock().expect("observer lock poisoned").clear();
+        arena.intern(Anchor(3), node_form(&[(0, 0), (1, 1)]));
+        assert_eq!(seen(), vec!["reduce-absorb", "intern"]);
+    }
+
+    // ------------------------------------------------------------------
+    // M2-11 (issue #23): the two-plane storage
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn the_exact_classes_route_the_narrowable_degrees() {
+        let mut arena = ranked_arena(false);
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let node = arena.intern(Anchor(1), node_form(&[(1, 1)]));
+        let (class, index) = arena.decode(node);
+        assert_eq!(class, 1, "the degree-1 node lands in the exact class 1");
+        assert_eq!(
+            node,
+            NodeId::encode(1, index, 3),
+            "the id carries the class bits"
+        );
+        let second = arena.intern(Anchor(1), node_form(&[(0, 1), (2, 1)]));
+        assert_eq!(
+            arena.decode(second).0,
+            2,
+            "the degree-2 node lands in class 2"
+        );
+        let resolved = arena.resolve(node).expect("the exact entry resolves");
+        assert_eq!(
+            pairs_of(&resolved),
+            vec![(1, NodeId(1))],
+            "the keys widen back"
+        );
+        let Form::Node { arcs, .. } = resolved else {
+            panic!("a node form");
+        };
+        assert!(!arcs.is_dense(), "the owned form is the sorted family");
+        assert_eq!(
+            arena.resolve(second),
+            Ok(node_form(&[(0, 1), (2, 1)])),
+            "the narrowed keys widen back to the submitted spelling"
+        );
+    }
+
+    #[test]
+    fn the_layout_toggle_keeps_the_semantics_and_the_counts() {
+        let mut on = ranked_arena(false);
+        let mut off = ranked_arena(false);
+        off.set_layout_inline(false);
+        on.intern(Anchor(0), Form::Terminal(true));
+        off.intern(Anchor(0), Form::Terminal(true));
+        let node_on = on.intern(Anchor(1), node_form(&[(1, 1)]));
+        let node_off = off.intern(Anchor(1), node_form(&[(1, 1)]));
+        for pool in [&mut on, &mut off] {
+            pool.intern(Anchor(1), node_form(&[(0, 1), (2, 1)]));
+            pool.intern(Anchor(1), node_form(&[(1, 1)]));
+        }
+        assert_eq!(on.node_count(), off.node_count(), "MEM-19: same counts");
+        assert_eq!(on.decode(node_on).0, 1, "layout on: the exact class");
+        assert_eq!(
+            off.decode(node_off).0,
+            off.class_map().catch_all,
+            "layout off: everything in the catch-all"
+        );
+        assert_eq!(
+            pairs_of(&on.resolve(node_on).expect("resolves")),
+            pairs_of(&off.resolve(node_off).expect("resolves")),
+            "the two layouts hold the same semantic form"
+        );
+    }
+
+    #[test]
+    fn the_catch_all_stores_the_dense_family_when_laid_out_flat() {
+        let mut arena = ranked_arena(false);
+        arena.set_layout_inline(false);
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let node = arena.intern(Anchor(1), node_form(&[(0, 1), (1, 1)]));
+        assert_eq!(arena.decode(node).0, arena.class_map().catch_all);
+        let resolved = arena.resolve(node).expect("the catch-all entry resolves");
+        let Form::Node { arcs, .. } = &resolved else {
+            panic!("a node form");
+        };
+        assert!(
+            arcs.is_dense(),
+            "card 3, 2 arcs: the dense threshold is met"
+        );
+        assert_eq!(
+            pairs_of(&resolved),
+            vec![(0, NodeId(1)), (1, NodeId(1))],
+            "the dense family iterates the submitted pairs"
+        );
+        let again = arena.intern(Anchor(1), node_form(&[(0, 1), (1, 1)]));
+        assert_eq!(
+            again, node,
+            "the family choice is part of the key: C1 holds"
+        );
+    }
+
+    #[test]
+    fn the_unranked_universe_stays_on_the_catch_all() {
+        let controller = TestController::bare();
+        let mut arena = Arena::new(ControllerId(0), controller, Box::new(NoOperationObserver));
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let node = arena.intern(Anchor(1), node_form(&[(0, 1), (1, 1)]));
+        assert_eq!(
+            arena.decode(node).0,
+            arena.class_map().catch_all,
+            "without rank the node keeps the full run"
+        );
+        let resolved = arena.resolve(node).expect("the catch-all entry resolves");
+        let Form::Node { arcs, .. } = &resolved else {
+            panic!("a node form");
+        };
+        assert!(!arcs.is_dense(), "without rank the run stays sorted");
+        assert_eq!(pairs_of(&resolved), vec![(0, NodeId(1)), (1, NodeId(1))]);
+    }
+
+    #[test]
+    fn the_open_domain_keeps_the_full_key_run() {
+        let mut arena = Arena::new(
+            ControllerId(0),
+            OpenReading { keys: OpenTestKeys },
+            Box::new(NoOperationObserver),
+        );
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let node = arena.intern(Anchor(1), node_form(&[(7, 1), (9, 1)]));
+        assert_eq!(
+            arena.class_bits(),
+            1,
+            "the open domain falls back to the low default width"
+        );
+        assert_eq!(
+            arena.decode(node).0,
+            arena.class_map().catch_all,
+            "no lossless narrowing: the catch-all class"
+        );
+        assert_eq!(
+            pairs_of(&arena.resolve(node).expect("the catch-all entry resolves")),
+            vec![(7, NodeId(1)), (9, NodeId(1))],
+            "the full key/value run, no loss"
+        );
+    }
+
+    #[test]
+    fn the_planes_carry_the_nodes_and_the_index() {
+        let mut arena = conventional_arena();
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let node = arena.intern(Anchor(1), node_form(&[(1, 1)]));
+        assert_eq!(arena.plan_of(node), Some(Plan::Principal));
+        assert_eq!(
+            arena.plan_of(arena.default_terminal()),
+            Some(Plan::Principal),
+            "the terminal singleton sits in the principal plane"
+        );
+        assert_eq!(arena.index_level(Level(0)), &[node], "the shadow index");
+        let moved = arena.intern_plan(Anchor(1), node_form(&[(1, 1)]), Plan::Shadow);
+        assert_eq!(moved, node, "the plane move lands on the same node");
+        assert_eq!(arena.plan_of(node), Some(Plan::Shadow));
+        assert_eq!(
+            arena.intern(Anchor(1), node_form(&[(1, 1)])),
+            node,
+            "the plane move does not change the canonicity"
+        );
+    }
+
+    #[test]
+    fn the_light_gc_tombstones_without_compacting() {
+        let mut arena = corpus_arena();
+        let root = build_map(&mut arena, [4, 4]);
+        let second_live = build_map(&mut arena, [4, 0]);
+        let garbage = build_map(&mut arena, [0, 4]);
+        assert_eq!(arena.node_count(), 12, "the corpus holds 12 slots");
+        let stats = arena.gc(&[root, second_live, arena.default_terminal()]);
+        assert_eq!(
+            stats,
+            StatsGc {
+                live: 10,
+                collected: 2,
+                compaction: false,
+                mark_bytes: 16,
+            },
+            "dead x 4 < total: the tombstones stay, no compaction"
+        );
+        assert!(arena.resolve(root).is_ok(), "the root survives with its id");
+        assert!(
+            arena.resolve(second_live).is_ok(),
+            "the second live chain survives"
+        );
+        assert_eq!(
+            arena.resolve(garbage),
+            Err(PoolError::UnknownNode(garbage)),
+            "a collected id resolves to the typed error"
+        );
+        assert_eq!(arena.unique_len(), 8, "the two live chains of 4 nodes");
+        assert_eq!(arena.last_remap().len(), 0, "the remap stays empty");
+        assert_eq!(arena.metrics().gc, 1);
+        assert_eq!(arena.metrics().dead, 2);
+        assert_eq!(arena.metrics().live, 10);
+    }
+
+    #[test]
+    fn the_gc_compacts_remaps_and_rebuilds_the_unique_table() {
+        let mut arena = corpus_arena();
+        let root = build_map(&mut arena, [4, 4]);
+        let root_form = arena.resolve(root).expect("the root resolves");
+        let garbage = build_map(&mut arena, [0, 3]);
+        build_map(&mut arena, [1, 2]);
+        build_map(&mut arena, [3, 0]);
+        let total = arena.node_count();
+        assert_eq!(total, 18, "2 terminals + 4 maps of 4 disjoint nodes");
+        let stats = arena.gc(&[root, arena.default_terminal()]);
+        assert_eq!(
+            stats,
+            StatsGc {
+                live: 6,
+                collected: 12,
+                compaction: true,
+                mark_bytes: 16,
+            },
+            "dead x 4 >= total: the profiled compaction fires"
+        );
+        let remap = arena.last_remap();
+        assert_eq!(remap.len(), total, "the remap covers every slot");
+        let new_root = remap
+            .get(&root)
+            .and_then(|entry| *entry)
+            .expect("the root was kept");
+        assert_eq!(
+            arena.resolve(garbage),
+            Err(PoolError::UnknownNode(garbage)),
+            "a collected id is gone from the compacted arena"
+        );
+        let resolved = arena.resolve(new_root).expect("the remapped root resolves");
+        let Form::Node { level, arcs } = resolved else {
+            panic!("a node form");
+        };
+        let Form::Node {
+            level: old_level,
+            arcs: old_arcs,
+        } = root_form
+        else {
+            panic!("a node form");
+        };
+        assert_eq!(level, old_level, "the level survives the compaction");
+        // Every child id went through the remap: the stored targets
+        // were rewritten, none dangles.
+        for ((old_key, old_target), (key, target)) in old_arcs.iter().zip(arcs.iter()) {
+            assert_eq!(key, old_key);
+            assert_eq!(
+                remap.get(&old_target).copied().flatten(),
+                Some(*target),
+                "the stored target went through the remap"
+            );
+        }
+        assert_eq!(arena.unique_len(), 4, "the live chain of 4 nodes");
+        // The live corpus still walks to its terminal.
+        let mut walked = new_root;
+        loop {
+            match arena.resolve(walked).expect("the walk resolves") {
+                Form::Terminal(true) => break,
+                Form::Node { arcs, .. } => {
+                    walked = *arcs.iter().next().expect("one arc per node").1;
+                }
+                Form::Terminal(false) => panic!("the walk left the live corpus"),
+            }
+        }
+        // C1 across the rebuilt table: a re-interned map lands on the
+        // remapped chain, not on a duplicate.
+        let again = build_map(&mut arena, [4, 4]);
+        assert_eq!(again, new_root, "the rebuilt unique table hits");
+    }
+
+    #[test]
+    fn the_compaction_remaps_the_bases_of_the_live_sections() {
+        let mut arena = ranked_arena(true);
+        arena.intern(Anchor(0), Form::Terminal(true));
+        for first in 0..3u8 {
+            for second in 0..3u8 {
+                if (first, second) == (0, 0) {
+                    continue;
+                }
+                arena.create(&0, Anchor(1), node_form(&[(first, 1), (second, 1)]));
+            }
+        }
+        let (handle, _) = arena.create(&0, Anchor(1), node_form(&[(1, 1)]));
+        let live = handle.node;
+        let stats = arena.gc(&[live, arena.default_terminal()]);
+        assert!(stats.compaction, "the dead threshold fires the compaction");
+        let new_live = arena
+            .last_remap()
+            .get(&live)
+            .and_then(|entry| *entry)
+            .expect("the live node was kept");
+        assert!(
+            arena.bases.contains_key(&new_live),
+            "the base holder was remapped with its node"
+        );
+        for holder in arena.bases.keys() {
+            assert!(
+                arena.resolve(*holder).is_ok(),
+                "every base holder resolves after the remap"
+            );
+        }
+        let stored = arena.resolve(new_live).expect("the live node resolves");
+        let base = arena.bases.get(&new_live).copied().flatten().unwrap_or(0);
+        let (again, _) = arena.create(&base, Anchor(1), stored);
+        assert_eq!(
+            again.node, new_live,
+            "the chain is deterministic after the remap"
+        );
+    }
 }
