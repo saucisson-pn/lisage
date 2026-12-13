@@ -15,6 +15,11 @@
 # only at milestone closeout, not per PR.
 set -euo pipefail
 
+# In-job parallelism of a tier-1 shard: matches the 4-vCPU CI runners
+# and keeps local runs within memory (a full nproc run OOMs a
+# developer box).
+readonly SHARD_JOBS=4
+
 cd "$(git rev-parse --show-toplevel)"
 
 changed_rust_files() {
@@ -55,7 +60,12 @@ cmd_diff() {
         echo "mutants-diff: no changed Rust files in ${base}...${head} for shard ${shard}/${shards}; nothing to mutate"
         return 0
     fi
-    local args=(mutants --no-times)
+    # ADR-0112: the run is parallelized two ways - sharded across CI
+    # jobs (--shard/--shards) and with in-job cargo parallelism, so a
+    # shard is never a single-core run. Four jobs matches the 4-vCPU
+    # CI runners and keeps local runs within memory (a full nproc run
+    # OOMs a developer box).
+    local args=(mutants --no-times --jobs "$SHARD_JOBS")
     local file
     for file in "${selected[@]}"; do
         args+=(-f "$file")
