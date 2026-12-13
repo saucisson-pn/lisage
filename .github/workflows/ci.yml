@@ -111,9 +111,10 @@ jobs:
     # (the scoped run itself); never on the E2E or web gates.
     name: mutants-diff shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
-    # ADR-0112 budget: under 20 minutes per shard; if exceeded, narrow the
-    # scope (new functions only) rather than raise the budget.
-    timeout-minutes: 20
+    # ADR-0112 budget: the full-file run is budgeted at 20 minutes
+    # (enforced in tools/mutants_gate.sh); the job timeout leaves room for
+    # the narrowed re-run on changed lines when the budget is exceeded.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
