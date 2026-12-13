@@ -174,6 +174,37 @@ impl NodeId {
 }
 
 #[cfg(test)]
+mod bit_layout_tests {
+    use super::*;
+
+    #[test]
+    fn the_tagged_layout_pins_the_bit_fields() {
+        // tag in the highest bits, class next, index in the low bits:
+        // a XOR instead of OR in the encode corrupts every field at once.
+        let node = NodeId::encode_tagged(1, 2, 3, 3);
+        assert_eq!(
+            node.decode_tagged(3),
+            (1, 2, 3),
+            "the fields round-trip exactly"
+        );
+        assert_eq!(node.tag(3), 1);
+        assert_eq!(node.decode(3), (2, 3), "decode masks the tag out");
+    }
+
+    #[test]
+    fn the_class_of_degree_pins_the_exact_window_edge() {
+        // class_bits=3: exact classes 0..=6, catch-all 7 beyond.
+        assert_eq!(NodeId::class_of_degree(6, 3), 6, "the last exact class");
+        assert_eq!(
+            NodeId::class_of_degree(7, 3),
+            7,
+            "the boundary degree lands on the catch-all"
+        );
+        assert_eq!(NodeId::class_of_degree(100, 3), 7);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
