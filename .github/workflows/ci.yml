@@ -118,7 +118,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -138,7 +138,7 @@ jobs:
       - name: Tier-1 mutation gate on the PR diff
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: make mutants-diff BASE=origin/daily HEAD="$HEAD_SHA" SHARD=${{ matrix.shard }} SHARDS=4
+        run: make mutants-diff BASE=origin/daily HEAD="$HEAD_SHA" SHARD=${{ matrix.shard }} SHARDS=8
 
       - name: Upload the shard survivor list
         if: always()
