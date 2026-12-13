@@ -732,6 +732,10 @@ const OPTION_ABSENT: u8 = 0;
 const KEY_WIDTH_U8_BOUND: u64 = 1 << 8;
 const KEY_WIDTH_U16_BOUND: u64 = 1 << 16;
 
+/// Class width of an algebra that does not split the identifier
+/// (the `Pool::class_bits` default): the plain layout.
+const CLASS_BITS_UNSPLIT: u32 = 0;
+
 impl Fingerprint {
     /// Deterministic composition of the covered axes (issue #412
     /// hazard: two observable reading configurations must never share
@@ -883,6 +887,16 @@ pub trait Pool: Send + Sync {
 
     /// Number of interned nodes.
     fn node_count(&self) -> usize;
+
+    /// Effective class width `b` of the `NodeId` layout (MEM-15,
+    /// ADR-0105, proposed): the tripartite split of the identifier -
+    /// tag bits, class bits, index bits - as the pool derives it from
+    /// its key algebra at construction. Default `0`: an implementer
+    /// that does not split the identifier keeps the plain layout, and
+    /// no existing implementer breaks.
+    fn class_bits(&self) -> u32 {
+        CLASS_BITS_UNSPLIT
+    }
 }
 
 #[cfg(test)]

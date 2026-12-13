@@ -13,6 +13,11 @@
 //! through the trace vocabulary of [`trace`] (M2-9, issue #21) -
 //! and crosses its errors typed through [`error::CoreError`]
 //! (ADR-0103, draft).
+//!
+//! Amended at M2-11 (issue #23): the arena becomes the two-plane pool
+//! - the split `NodeId` routed to the per-class arenas ([`classes`]),
+//! the unique table without form clone ([`unique`]), the planes, the
+//! GC and the profiled compaction ([`biplan`]).
 
 pub mod arena;
 pub mod biplan;
