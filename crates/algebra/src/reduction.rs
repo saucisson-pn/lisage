@@ -217,6 +217,28 @@ where
 }
 
 #[cfg(test)]
+mod lexicographic_order_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn lexicographic_equality_is_not_before() {
+        let left: BTreeMap<u8, NodeId> = [(0, NodeId(1)), (1, NodeId(2))].into_iter().collect();
+        let right: BTreeMap<u8, NodeId> = [(0, NodeId(1)), (1, NodeId(2))].into_iter().collect();
+        assert!(
+            !lexicographically_before(&left, &right),
+            "equal runs are not before"
+        );
+        let smaller: BTreeMap<u8, NodeId> = [(0, NodeId(1)), (1, NodeId(1))].into_iter().collect();
+        assert!(
+            lexicographically_before(&smaller, &left),
+            "a smaller target sorts first"
+        );
+        assert!(!lexicographically_before(&left, &smaller));
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::interface::ArcRun;

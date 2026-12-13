@@ -97,3 +97,41 @@ pub(crate) type IndexLevels = BTreeMap<Level, Vec<NodeId>>;
 pub fn threshold_reached(dead: u64, total: u64) -> bool {
     dead * THRESHOLD_COMPACTION_DEN >= total * THRESHOLD_COMPACTION_NUM && total > 0
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hit_rate_is_pinned_in_percent() {
+        let mut metrics = MetricsPool::default();
+        assert_eq!(
+            metrics.rate_hit(),
+            0,
+            "nothing interned: zero, not a division by zero"
+        );
+        metrics.creations = 3;
+        metrics.shared = 1;
+        assert_eq!(
+            metrics.rate_hit(),
+            25,
+            "1 share of 4 interning events is 25%"
+        );
+        metrics.creations = 0;
+        metrics.shared = 2;
+        assert_eq!(metrics.rate_hit(), 100, "only shares: 100%");
+    }
+
+    #[test]
+    fn the_compaction_threshold_is_pinned_at_the_boundary() {
+        assert!(
+            threshold_reached(1, 4),
+            "dead x 4 >= total fires at equality"
+        );
+        assert!(
+            !threshold_reached(1, 5),
+            "below the boundary it does not fire"
+        );
+        assert!(!threshold_reached(0, 0), "an empty pool never compacts");
+    }
+}
