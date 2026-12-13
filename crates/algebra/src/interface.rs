@@ -1599,4 +1599,109 @@ mod tests {
         assert_eq!(keys.enumeration(Level(0)).to_vec(), vec![0u32, 1, 2, 3]);
         assert_eq!(PartialKeys.enumeration(Level(0)).to_vec(), vec![0u32, 1]);
     }
+
+    /// Minimal pool stub: exercises the trait defaults an implementer
+    /// inherits without overriding them.
+    struct StubPool;
+
+    impl Pool for StubPool {
+        type Key = u8;
+        type Payload = bool;
+
+        fn controller_id(&self) -> ControllerId {
+            ControllerId(0)
+        }
+
+        fn intern(&mut self, _anchor: Anchor, _form: Form<u8, bool>) -> NodeId {
+            NodeId(0)
+        }
+
+        fn resolve(&self, node: NodeId) -> Result<Form<u8, bool>, PoolError> {
+            Err(PoolError::UnknownNode(node))
+        }
+
+        fn handle(&self, _node: NodeId, _anchor: Anchor) -> Handle {
+            unimplemented!("stub: no handle is ever built")
+        }
+
+        fn node_count(&self) -> usize {
+            0
+        }
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the inherited trait defaults -
+    /// `rank`/`unrank` read `None`, the pool's `class_bits` reads `0`.
+    #[test]
+    fn test_pins_default_rank_unrank_and_class_bits() {
+        assert_eq!(TestKeys.rank(Level(0), &0), None);
+        assert_eq!(TestKeys.unrank(Level(0), 0), None);
+        assert_eq!(StubPool.class_bits(), 0);
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the `ArcRun` accessors and the
+    /// `ArcStore` trait view - `contains_key`, `len`, `is_empty`,
+    /// `iter` - on both the sorted and the dense family.
+    #[test]
+    fn test_pins_arc_run_accessors_and_store_view() {
+        let run = ArcRun::from_pairs([(0u32, NodeId(1)), (1, NodeId(2)), (2, NodeId(3))]);
+        assert!(run.contains_key(&0), "a present key is contained");
+        assert!(!run.contains_key(&9), "an absent key is not");
+        assert_eq!(run.len(), 3);
+        assert!(!run.is_empty());
+        let empty = ArcRun::<u32>::default();
+        assert!(empty.is_empty());
+        assert_eq!(empty.len(), 0);
+        assert_eq!(<ArcRun<u32> as ArcStore>::len(&run), 3);
+        let pairs: Vec<(u32, NodeId)> = <ArcRun<u32> as ArcStore>::iter(&run)
+            .map(|(key, target)| (*key, *target))
+            .collect();
+        assert_eq!(pairs, vec![(0, NodeId(1)), (1, NodeId(2)), (2, NodeId(3))]);
+        let keys = RankedKeys {
+            cardinality: 4,
+            ranked: true,
+        };
+        let dense = ArcRun::choose_dense_family(
+            Level(0),
+            &keys,
+            ArcRun::from_pairs([(0u32, NodeId(1)), (2, NodeId(2))]),
+        );
+        assert_eq!(<ArcRun<u32> as ArcStore>::len(&dense), 2);
+        assert!(dense.contains_key(&2));
+        assert!(!dense.contains_key(&1), "the hole holds no arc");
+        let dense_pairs: Vec<(u32, NodeId)> = <ArcRun<u32> as ArcStore>::iter(&dense)
+            .map(|(key, target)| (*key, *target))
+            .collect();
+        assert_eq!(dense_pairs, vec![(0, NodeId(1)), (2, NodeId(2))]);
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): `size_hint` reports the exact
+    /// remaining scan window as the upper bound, forward and backward,
+    /// on the sorted family and on the dense family with holes.
+    #[test]
+    fn test_pins_arc_run_iter_size_hint() {
+        let run = ArcRun::from_pairs([(0u32, NodeId(1)), (1, NodeId(2)), (2, NodeId(3))]);
+        let mut iter = run.iter();
+        assert_eq!(iter.size_hint(), (0, Some(3)));
+        iter.next();
+        assert_eq!(iter.size_hint(), (0, Some(2)));
+        iter.next_back();
+        assert_eq!(iter.size_hint(), (0, Some(1)));
+        let keys = RankedKeys {
+            cardinality: 4,
+            ranked: true,
+        };
+        let dense = ArcRun::choose_dense_family(
+            Level(0),
+            &keys,
+            ArcRun::from_pairs([(0u32, NodeId(1)), (1, NodeId(2)), (3, NodeId(3))]),
+        );
+        let mut iter = dense.iter();
+        assert_eq!(
+            iter.size_hint(),
+            (0, Some(4)),
+            "the window spans the slots, holes included"
+        );
+        iter.next();
+        assert_eq!(iter.size_hint(), (0, Some(3)));
+    }
 }

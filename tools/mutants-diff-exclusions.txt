@@ -20,3 +20,22 @@ lexicographically_before
 # NUM = 1 (crates/core/src/biplan.rs:27), so `*` -> `/` divides by 1 -
 # observationally equivalent.
 replace \* with \/ in threshold_reached
+# unique.rs:128:57 `slots.len() * LOAD_NUM`: LOAD_NUM = 1 (unique.rs:24)
+# and capacities are powers of two (even), so `* 1`, `/ 1` and `+ 1`
+# give the identical grow threshold 2*(len+1) > cap - observationally
+# equivalent.
+unique\.rs:128:57: replace \* with [+\/]
+# unique.rs:84:40 `(x * LOAD_DEN) / LOAD_NUM` with LOAD_NUM = 1: `* 1`
+# is the identity - observationally equivalent.
+unique\.rs:84:40: replace \/ with \*
+# unique.rs:207-240 FastHasher write*: the documented invariant
+# (unique.rs:44-48) is that the truncated tag only steers bucket
+# placement; equality is always confirmed semantically through
+# `same_form`, and linear probing terminates for any hash - every
+# write* replacement is observationally equivalent.
+FastHasher>::write
+# interface.rs:365,382 `front < back` -> `<=` in ArcRunIter::next/next_back:
+# at front == back the extra iteration indexes one past the storage,
+# `get` returns None and the loop still ends with None -
+# observationally equivalent.
+replace < with <= in <impl (Iterator|DoubleEndedIterator) for ArcRunIter

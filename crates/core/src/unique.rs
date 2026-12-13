@@ -391,4 +391,110 @@ mod tests {
         assert_eq!(kept, vec![(Anchor(0), NodeId(1)), (Anchor(1), NodeId(3))]);
         assert_eq!(table.len(), 2);
     }
+
+    /// Tier-1 mutation pin (ADR-0112): re-inserting the exact
+    /// `(hash, anchor, node)` triple is a no-op, and a second node
+    /// under the same `(hash, anchor)` is stored alongside - the
+    /// dedup check compares all three fields.
+    #[test]
+    fn test_pins_insert_dedup_on_the_full_triple() {
+        let mut table = TableUnique::new();
+        table.insert(11, Anchor(0), NodeId(1));
+        table.insert(11, Anchor(0), NodeId(1));
+        assert_eq!(table.len(), 1, "the identical triple is deduplicated");
+        table.insert(11, Anchor(0), NodeId(2));
+        assert_eq!(
+            table.len(),
+            2,
+            "a different node under the same key is stored"
+        );
+        assert_eq!(
+            table.get(11, Anchor(0), |node| node == NodeId(1)),
+            Some(NodeId(1))
+        );
+        assert_eq!(
+            table.get(11, Anchor(0), |node| node == NodeId(2)),
+            Some(NodeId(2))
+        );
+        table.insert(11, Anchor(1), NodeId(1));
+        assert_eq!(table.len(), 3, "a different anchor is a different key");
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): `get` requires the anchor AND
+    /// the semantic form to match, not just the truncated hash tag -
+    /// a probe under a colliding tag with a different anchor finds
+    /// nothing even when `same_form` accepts everything.
+    #[test]
+    fn test_pins_get_distinguishes_tag_anchor_and_form() {
+        let mut table = TableUnique::new();
+        // Same low-32-bit tag (1), different high bits: same bucket.
+        table.insert(0x1_0000_0001, Anchor(0), NodeId(1));
+        assert_eq!(
+            table.get(0x2_0000_0001, Anchor(1), |_| true),
+            None,
+            "same tag, different anchor: no match"
+        );
+        assert_eq!(
+            table.get(0x2_0000_0001, Anchor(0), |_| false),
+            None,
+            "same tag, same anchor, rejected form: no match"
+        );
+        assert_eq!(
+            table.get(0x1_0000_0001, Anchor(0), |node| node == NodeId(1)),
+            Some(NodeId(1)),
+            "the exact key matches"
+        );
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): colliding tags (identical low
+    /// 32 bits) all land in the probe cluster and every one of them is
+    /// found again - the probe steps FORWARD.
+    #[test]
+    fn test_pins_linear_probe_finds_every_colliding_tag() {
+        let mut table = TableUnique::new();
+        for index in 0..3u64 {
+            let hash = (index + 1) << 32 | 1; // all tags are 1
+            table.insert(hash, Anchor(0), NodeId(index as u32 + 1));
+        }
+        assert_eq!(table.len(), 3);
+        for index in 0..3u64 {
+            let hash = (index + 1) << 32 | 1;
+            assert_eq!(
+                table.get(hash, Anchor(0), |node| node == NodeId(index as u32 + 1)),
+                Some(NodeId(index as u32 + 1)),
+                "the colliding entry is found by probing"
+            );
+        }
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the load-factor growth schedule
+    /// - capacity 8 up to 4 entries, then 16, 32, 64 - pinned through
+    /// the `bytes` counter (capacity x 12-byte slot).
+    #[test]
+    fn test_pins_bytes_and_capacity_growth_schedule() {
+        let mut table = TableUnique::new();
+        assert_eq!(table.bytes(), 0);
+        let mut expected = Vec::new();
+        for len in 1..=17usize {
+            let capacity = if len <= 4 {
+                8
+            } else if len <= 8 {
+                16
+            } else if len <= 16 {
+                32
+            } else {
+                64
+            };
+            expected.push(capacity * size_of::<Option<Slot>>());
+        }
+        for len in 1..=17usize {
+            table.insert(len as u64, Anchor(0), NodeId(len as u32));
+            assert_eq!(table.len(), len);
+            assert_eq!(
+                table.bytes(),
+                expected[len - 1],
+                "capacity schedule at len {len}"
+            );
+        }
+    }
 }
