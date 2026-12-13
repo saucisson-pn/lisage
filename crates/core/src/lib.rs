@@ -22,6 +22,8 @@ pub mod observer;
 pub mod saturate;
 pub mod step;
 pub mod trace;
+#[cfg(test)]
+mod unique;
 
 pub use lisage_algebra::interface;
 pub use lisage_algebra::reduction;
