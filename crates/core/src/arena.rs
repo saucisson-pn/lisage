@@ -33,13 +33,13 @@ use std::mem::size_of;
 
 use lisage_algebra::class_bits::TERMINAL_CLASS;
 use lisage_algebra::interface::{
-    Anchor, ArcRun, Controller, ControllerId, CycleGroup, Form, Handle, KeyAlgebra, Level, NodeId,
-    Pool, PoolError,
+    Anchor, ArcRun, Controller, ControllerId, Form, Handle, KeyAlgebra, Level, NodeId, Pool,
+    PoolError,
 };
 use lisage_algebra::reduction::{self, Reduced};
 
-use crate::biplan::{IndexLevels, MetricsPool, Plan};
-use crate::classes::{ClassArenaDyn, ClassMap, ClassMetrics, new_arena};
+use crate::biplan::{IndexLevels, MetricsPool, Plan, StatsGc, threshold_reached};
+use crate::classes::{ClassArenaDyn, ClassMap, ClassMetrics, mark_of, new_arena, set_mark};
 use crate::observer::{CoreEvent, Observer, ReductionRule};
 use crate::unique::{TableUnique, hash_key};
 
@@ -52,12 +52,6 @@ type Arenas<C> =
 /// Arena: canonical, content-addressed storage of forms. One arena
 /// per controller; the nominal `ControllerId` is data of the instance,
 /// constant per pool and out of the hash-consing key.
-/// The unique-table key: an anchor paired with its form.
-type UniqueKey<C> = (
-    Anchor,
-    Form<<C as Controller>::Key, <C as Controller>::Payload>,
-);
-
 pub struct Arena<C: Controller> {
     /// Nominal identity of the owning controller.
     controller_id: ControllerId,
@@ -88,6 +82,9 @@ pub struct Arena<C: Controller> {
     index_levels: IndexLevels,
     /// Interning and GC counters.
     metrics: MetricsPool,
+    /// Remapping table of the last compaction, keyed by the old
+    /// `NodeId`: `remap[old] = Some(new)`, `None` for a collected slot.
+    remap: BTreeMap<NodeId, Option<NodeId>>,
     /// Layout toggle (MEM-19): `true` = inline exact-class entries;
     /// `false` = every node in the catch-all class. Same node counts
     /// either way (C1): only the container differs. Set before any
@@ -121,6 +118,7 @@ where
             bases: BTreeMap::new(),
             index_levels: IndexLevels::new(),
             metrics: MetricsPool::default(),
+            remap: BTreeMap::new(),
             layout_inline: true,
         };
         let payload = arena.controller.default_payload();
@@ -213,8 +211,16 @@ where
             .unwrap_or(EMPTY)
     }
 
-    /// Memory footprint per live node: (unique table + arenas +
-    /// shadow index) / live nodes.
+    /// Remapping table of the last compaction, keyed by the old
+    /// `NodeId`: `remap[old] = Some(new)`, `None` for a collected
+    /// slot. Empty when the last GC did not compact.
+    pub fn last_remap(&self) -> &BTreeMap<NodeId, Option<NodeId>> {
+        &self.remap
+    }
+
+    /// End-to-end memory per live node in bytes (MEM-14 counter): the
+    /// unique table + the class arenas + the shadow index, over the
+    /// live node count.
     pub fn bytes_per_node(&self) -> f64 {
         let live = self.live().max(1) as f64;
         let unique = self.unique.bytes() as f64;
@@ -253,7 +259,173 @@ where
         node
     }
 
-    /// Split a `NodeId` into (class, index) at the pool's class width.
+    /// Mark-and-sweep GC from the given roots: the unreachable nodes
+    /// become tombstones (removed from the unique table and the
+    /// shadow index); when the dead threshold is reached, the
+    /// profiled compaction runs and fills the remap table. Silent by
+    /// construction: the trace vocabulary of M2-9 is frozen, the
+    /// statistics travel in the returned `StatsGc`.
+    pub fn gc(&mut self, roots: &[NodeId]) -> StatsGc {
+        let class_bits = self.class_map.class_bits;
+        // Marking: one bitmap per class arena, one bit per slot
+        // (MEM-10); the children read through the arena contract - the
+        // exact classes store the arcs inline, no form is rebuilt.
+        let mut marks: Vec<Option<Vec<u64>>> = self
+            .arenas
+            .iter()
+            .map(|arena| arena.as_ref().map(|arena| arena.empty_marks()))
+            .collect();
+        let mut stack: Vec<NodeId> = roots.to_vec();
+        while let Some(node) = stack.pop() {
+            let (class, index) = node.decode(class_bits);
+            let Some(Some(words)) = marks.get_mut(class as usize) else {
+                continue;
+            };
+            if mark_of(words, index) {
+                continue;
+            }
+            set_mark(words, index);
+            if let Some(arena) = self.arena_of(class) {
+                stack.extend(arena.targets(index));
+            }
+        }
+        let mark_bytes: u64 = marks
+            .iter()
+            .flatten()
+            .map(|words| words.len() as u64 * size_of::<u64>() as u64)
+            .sum();
+        let total = self.node_count() as u64;
+        // Sweep: the unmarked live slots tombstone.
+        let mut collected = 0u64;
+        for class in 0..self.class_map.number_classes() {
+            let Some(arena) = self
+                .arenas
+                .get_mut(class as usize)
+                .and_then(|arena| arena.as_mut())
+            else {
+                continue;
+            };
+            let words = marks[class as usize]
+                .as_ref()
+                .expect("the marks were allocated per arena");
+            collected += arena.sweep(words);
+        }
+        // The dead records leave the unique table, the terminal
+        // singletons and the shadow index.
+        let arenas = &self.arenas;
+        let is_live = move |node: NodeId| -> bool {
+            let (class, index) = node.decode(class_bits);
+            arenas
+                .get(class as usize)
+                .and_then(|arena| arena.as_ref())
+                .is_some_and(|arena| arena.is_live(index))
+        };
+        self.unique.retain(&is_live);
+        self.terminals.retain(|_, node| is_live(*node));
+        for nodes in self.index_levels.values_mut() {
+            nodes.retain(|node| is_live(*node));
+        }
+        let live = self.live() as u64;
+        let compaction = threshold_reached(collected, total);
+        if compaction {
+            self.remap = self.compacter();
+        } else {
+            self.remap.clear();
+            // Page rendering: an emptied class releases its slabs, the
+            // slot count staying as the high-water mark - no index is
+            // recycled outside the remap protocol (MEM-10).
+            for arena in self.arenas.iter_mut().flatten() {
+                if arena.live_count() == 0 {
+                    arena.release_pages();
+                }
+            }
+        }
+        self.metrics.gc += 1;
+        self.metrics.live = live;
+        self.metrics.dead += collected;
+        if compaction {
+            self.metrics.compactions += 1;
+        }
+        StatsGc {
+            live,
+            collected,
+            compaction,
+            mark_bytes,
+        }
+    }
+
+    /// Compaction: every class arena drops its tombstones and the
+    /// full remap is built first, so the stored arc targets of the
+    /// kept entries rewrite through it (an entry that kept the stale
+    /// ids would point at recycled slots), and the unique table is
+    /// rebuilt from its records - the hash-consing key embeds the arc
+    /// targets, which the remap just rewrote, so the stale hash tags
+    /// would send a re-intern to the wrong bucket, duplicate the
+    /// node and break C1. Reserved for the `gc` path, which has
+    /// already dropped the dead records.
+    fn compacter(&mut self) -> BTreeMap<NodeId, Option<NodeId>> {
+        let class_bits = self.class_map.class_bits;
+        // Phase 1: compact every class, build the full remap.
+        let mut remap: BTreeMap<NodeId, Option<NodeId>> = BTreeMap::new();
+        for class in 0..self.class_map.number_classes() {
+            let Some(arena) = self
+                .arenas
+                .get_mut(class as usize)
+                .and_then(|arena| arena.as_mut())
+            else {
+                continue;
+            };
+            let index_remap = arena.compact();
+            for (old_index, new_index) in index_remap.into_iter().enumerate() {
+                let old = NodeId::encode(class, old_index as u32, class_bits);
+                remap.insert(
+                    old,
+                    new_index.map(|new| NodeId::encode(class, new, class_bits)),
+                );
+            }
+        }
+        // Phase 2: rewrite the stored arc targets of the kept entries.
+        let rewrite =
+            |node: NodeId| -> NodeId { remap.get(&node).copied().flatten().unwrap_or(node) };
+        for arena in self.arenas.iter_mut().flatten() {
+            arena.remap_targets(&rewrite);
+        }
+        // Phase 3: rebuild the unique table - every surviving record
+        // re-hashed from the remapped stored form.
+        let mut rebuilt = TableUnique::new();
+        for (anchor, old) in self.unique.records() {
+            let Some(new) = remap.get(&old).copied().flatten() else {
+                continue; // a dead record: the sweep already dropped it
+            };
+            let form = self.resolve(new).expect("the remapped node resolves");
+            let hash = hash_key(anchor, &form);
+            rebuilt.insert(hash, anchor, new);
+        }
+        self.unique = rebuilt;
+        // Phase 4: the terminal singletons, the shadow index and the
+        // bases follow the remap.
+        let terminals = std::mem::take(&mut self.terminals);
+        for (payload, node) in terminals {
+            let new = remap.get(&node).copied().flatten().unwrap_or(node);
+            self.terminals.insert(payload, new);
+        }
+        for nodes in self.index_levels.values_mut() {
+            *nodes = nodes
+                .iter()
+                .map(|node| remap.get(node).copied().flatten().unwrap_or(*node))
+                .collect();
+        }
+        let bases = std::mem::take(&mut self.bases);
+        for (node, base) in bases {
+            if let Some(Some(new)) = remap.get(&node) {
+                self.bases.insert(*new, base);
+            }
+        }
+        remap
+    }
+
+    /// Decode a `NodeId` into `(class, index)` with the effective
+    /// width.
     fn decode(&self, node: NodeId) -> (u32, u32) {
         node.decode(self.class_map.class_bits)
     }
