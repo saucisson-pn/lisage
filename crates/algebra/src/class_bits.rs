@@ -198,7 +198,12 @@ mod bit_layout_tests {
         assert_eq!(
             NodeId::class_of_degree(7, 3),
             7,
-            "the boundary degree lands on the catch-all"
+            "the first degree past the window lands on the catch-all"
+        );
+        assert_eq!(
+            NodeId::class_of_degree(8, 3),
+            7,
+            "still past the window, never an exact class"
         );
         assert_eq!(NodeId::class_of_degree(100, 3), 7);
     }

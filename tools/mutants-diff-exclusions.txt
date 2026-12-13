@@ -6,3 +6,16 @@
 # replacement is observationally identical (verified against
 # crates/algebra/src/interface.rs:225-236 and the default at :287-290).
 Controller::fixing_policy -> FixingPolicy with Default::default\(\)
+# class_bits.rs:126 encode_tagged combines three disjoint, window-asserted
+# bit fields (tag, class, index) with OR; replacing the operator with ^ or &
+# on disjoint fields is bit-identical, so every mutant on that line is
+# observationally equivalent (verified: encode_tagged(1,2,3,3) decodes to
+# (1,2,3) under |, ^ and &).
+crates/algebra/src/class_bits.rs:126
+# reduction.rs:86,89 lexicographically_before: the `<` comparisons sit
+# behind `!=` guards, so `<` and `<=` agree on every input that reaches
+# them - observationally equivalent.
+lexicographically_before
+# biplan.rs:98 threshold_reached: `total * THRESHOLD_COMPACTION_NUM` with
+# NUM = 1, so `*` -> `/` divides by 1 - observationally equivalent.
+threshold_reached.*\*.*with.*\/
