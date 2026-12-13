@@ -82,6 +82,16 @@ audit-cards: ## List the card-less changes on daily since the morning restore po
 labels: ## Create the protocol labels on GitHub when missing (gh).
 	$(GABARIT) labels
 
+lint: ## Fast front for probe-merge: fmt + clippy (H5).
+	cargo fmt --all --check
+	rustup run stable cargo clippy --workspace --all-targets
+
+typecheck: ## Fast front for probe-merge: cargo check (H5).
+	cargo check --workspace --all-targets
+
+imports: ## Fast front for probe-merge: onion layering check (H5, B1).
+	python3 tools/check_imports.py
+
 check: check-fast ## Full quality gate: run before reporting work (M1-3 chain; mutation testing is tiered per ADR-0112).
 
 check-fast: english-only adr-sequence fmt clippy nextest cov deny bench-smoke web-lint web-test web-build web-i18n ## Fast gate for the pre-push hook: everything except the mutation run, which CI owns.
