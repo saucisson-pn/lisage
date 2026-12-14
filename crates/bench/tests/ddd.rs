@@ -25,6 +25,7 @@
 use std::collections::BTreeMap;
 
 use lisage_core::arena::Arena;
+use lisage_core::dbm::{Dbm, DbmKeys};
 use lisage_core::interface::Controller;
 use lisage_core::interface::ControllerId;
 use lisage_core::interface::Fingerprint;
@@ -415,4 +416,310 @@ fn test_regions_the_property_rounds_pin_the_axes() {
             covered
         );
     }
+}
+/// The DBM reading controller of the difference instance: the same
+/// reading axes as the region instance over the difference bound
+/// matrices - D-abs by target, D-trans under the box coverage, the
+/// canonical empty matrix the designated default, the payload false.
+struct DbmReading {
+    /// Key algebra of the difference levels.
+    keys: DbmKeys,
+}
+
+impl Controller for DbmReading {
+    type Key = Dbm;
+    type Payload = bool;
+    type Argument = ();
+    type Keys = DbmKeys;
+
+    fn fingerprint(&self) -> Fingerprint {
+        // The designation axis codes the canonical empty matrix.
+        Fingerprint::compose(true, true, true, None, 0, None)
+    }
+
+    fn keys(&self) -> &DbmKeys {
+        &self.keys
+    }
+
+    fn default_payload(&self) -> bool {
+        false
+    }
+
+    fn generalized_absorption(&self) -> bool {
+        true
+    }
+}
+
+/// A fresh arena over the DBM reading, the box [0, 4)^2 of the two
+/// free variables.
+fn dbm_arena() -> Arena<DbmReading> {
+    Arena::new(
+        ControllerId(0),
+        DbmReading {
+            keys: DbmKeys {
+                variables: 3,
+                ceiling: 4,
+            },
+        },
+        Box::new(NoOperationObserver),
+    )
+}
+
+/// The box of the instance: the closed region [0, 3]^2 of the two
+/// free variables, x_0 = 0 the null clock.
+fn box_dbm() -> Dbm {
+    Dbm::unconstrained(3)
+        .with(1, 0, 3)
+        .with(2, 0, 3)
+        .with(0, 1, 0)
+        .with(0, 2, 0)
+}
+
+/// One node form over the DBM reading.
+fn dbm_node(arcs: BTreeMap<Dbm, NodeId>, level: u32) -> Form<Dbm, bool> {
+    Form::Node {
+        level: Level(level),
+        arcs: arcs.into_iter().collect(),
+    }
+}
+
+/// The verdict of the difference walk on `point` (the null clock
+/// first): the arc whose region contains the point, the absent
+/// region reading the default terminal (the continuous reject).
+fn dbm_verdict(pool: &Arena<DbmReading>, node: NodeId, point: &[i64]) -> bool {
+    match pool.resolve(node) {
+        Ok(Form::Terminal(payload)) => payload,
+        Ok(Form::Node { arcs, .. }) => {
+            for (key, target) in arcs.iter() {
+                if key.contains(point) {
+                    return dbm_verdict(pool, *target, point);
+                }
+            }
+            false
+        }
+        Err(error) => panic!("the walk stays inside the pool: {error}"),
+    }
+}
+
+/// The integral fold over the difference diagram: the accept terminal
+/// weighs the measure of the accumulated region - the closed
+/// intersection of the constraints along the path - under the
+/// counting semiring of the box, the reject terminal nothing.
+fn dbm_integral(pool: &Arena<DbmReading>, node: NodeId, accumulated: &Dbm, keys: &DbmKeys) -> u64 {
+    match pool.resolve(node) {
+        Ok(Form::Terminal(payload)) => {
+            if payload {
+                keys.measure(Level(0), accumulated)
+            } else {
+                0
+            }
+        }
+        Ok(Form::Node { arcs, .. }) => arcs
+            .iter()
+            .map(|(key, target)| dbm_integral(pool, *target, &accumulated.intersect(key), keys))
+            .sum(),
+        Err(error) => panic!("the fold stays inside the pool: {error}"),
+    }
+}
+
+/// The DDD difference over the box: the two levels partition through
+/// the difference constraints (x - y <= 1 or x - y >= 2, then
+/// y - x <= 2 or y - x >= 3), D-abs removes the reject edges by
+/// target, and the continuation does NOT collapse - one region does
+/// not cover the box, the falsifiable pin where the region guard
+/// keeps D-abs sound. The walk agrees with the naive predicate on
+/// every point of the box, the integral weighs the intersection.
+#[test]
+fn test_ddd_the_difference_partitions_the_box() {
+    let mut pool = dbm_arena();
+    let accept = pool.create(&(), ANCHOR, Form::Terminal(true)).0.node;
+    let reject = pool.default_terminal();
+    let boxm = box_dbm();
+    // Level 1: y - x <= 2 accepts, y - x >= 3 rejects.
+    let one = pool
+        .create(
+            &(),
+            ANCHOR,
+            dbm_node(
+                BTreeMap::from([(boxm.with(2, 1, 2), accept), (boxm.with(1, 2, -3), reject)]),
+                1,
+            ),
+        )
+        .0
+        .node;
+    // Level 0: x - y <= 1 continues, x - y >= 2 rejects.
+    let root = pool
+        .create(
+            &(),
+            ANCHOR,
+            dbm_node(
+                BTreeMap::from([(boxm.with(1, 2, 1), one), (boxm.with(2, 1, -2), reject)]),
+                0,
+            ),
+        )
+        .0
+        .node;
+    assert_eq!(
+        pool.node_count(),
+        4,
+        "the two terminals, the root, the continuation"
+    );
+    assert_eq!(pool.metrics().terminals, 2);
+    // D-abs removed the reject edges by target; the region keys stay.
+    let root_arcs = match pool.resolve(root) {
+        Ok(Form::Node { arcs, .. }) => arcs,
+        _ => panic!("the root survives"),
+    };
+    assert_eq!(
+        root_arcs.len(),
+        1,
+        "D-abs removed the reject edge of the root"
+    );
+    assert_eq!(
+        root_arcs.get(&boxm.with(1, 2, 1).closure()).copied(),
+        Some(one)
+    );
+    let one_arcs = match pool.resolve(one) {
+        Ok(Form::Node { arcs, .. }) => arcs,
+        _ => panic!("the continuation survives"),
+    };
+    assert_eq!(
+        one_arcs.len(),
+        1,
+        "D-abs removed the reject edge of the continuation"
+    );
+    assert_eq!(
+        one_arcs.get(&boxm.with(2, 1, 2).closure()).copied(),
+        Some(accept)
+    );
+    // THE pin: the continuation does not collapse - y - x <= 2 alone
+    // covers 15 of the 16 points of the box, the region guard blocks
+    // the unanimous collapse the count guard would have allowed on a
+    // small universe.
+    assert!(
+        matches!(pool.resolve(one), Ok(Form::Node { .. })),
+        "one region does not cover the box, the collapse is blocked"
+    );
+    // The membership differential: the walk agrees with the naive
+    // predicate on every point of the box.
+    for x in 0..4i64 {
+        for y in 0..4i64 {
+            let expected = x - y <= 1 && y - x <= 2;
+            assert_eq!(
+                dbm_verdict(&pool, root, &[0, x, y]),
+                expected,
+                "x = {x}, y = {y}"
+            );
+        }
+    }
+    // The integral: the measure of the accumulated intersection
+    // equals the naive count of the accepted points.
+    let keys = DbmKeys {
+        variables: 3,
+        ceiling: 4,
+    };
+    let mut naive = 0u64;
+    for x in 0..4i64 {
+        for y in 0..4i64 {
+            if x - y <= 1 && y - x <= 2 {
+                naive += 1;
+            }
+        }
+    }
+    assert_eq!(naive, 12);
+    assert_eq!(dbm_integral(&pool, root, &boxm.closure(), &keys), naive);
+}
+
+/// C1 over the difference matrices: the redundant spelling (the
+/// implied bound x - y <= 3) and the inconsistent spellings (both
+/// closing to the canonical empty) share their handles - the
+/// hash-consing follows the closure, never the spelling. The
+/// canonical empty is the designated default key, yet its explicit
+/// arc survives: its target is not the default terminal.
+#[test]
+fn test_ddd_the_redundant_and_inconsistent_spellings_share_their_handles() {
+    let mut pool = dbm_arena();
+    let accept = pool.create(&(), ANCHOR, Form::Terminal(true)).0.node;
+    // A surviving continuation: y - x <= 0 covers 10 of the 16
+    // points, the collapse is blocked.
+    let child = pool
+        .create(
+            &(),
+            ANCHOR,
+            dbm_node(BTreeMap::from([(box_dbm().with(2, 1, 0), accept)]), 1),
+        )
+        .0
+        .node;
+    assert!(matches!(pool.resolve(child), Ok(Form::Node { .. })));
+    // The redundant spelling: x - y <= 3 is implied by the box.
+    let first = pool
+        .create(
+            &(),
+            ANCHOR,
+            dbm_node(
+                BTreeMap::from([
+                    (box_dbm().with(1, 2, 3), child),
+                    (box_dbm().with(1, 2, -3), accept),
+                ]),
+                0,
+            ),
+        )
+        .0
+        .node;
+    let second = pool
+        .create(
+            &(),
+            ANCHOR,
+            dbm_node(
+                BTreeMap::from([(box_dbm(), child), (box_dbm().with(1, 2, -3), accept)]),
+                0,
+            ),
+        )
+        .0
+        .node;
+    assert_eq!(
+        first, second,
+        "C1: the redundant spelling shares the handle"
+    );
+    // The inconsistent spellings: both close to the canonical empty.
+    let third = pool
+        .create(
+            &(),
+            ANCHOR,
+            dbm_node(
+                BTreeMap::from([
+                    (box_dbm().with(1, 2, -99), child),
+                    (box_dbm().with(1, 2, -3), accept),
+                ]),
+                0,
+            ),
+        )
+        .0
+        .node;
+    let fourth = pool
+        .create(
+            &(),
+            ANCHOR,
+            dbm_node(
+                BTreeMap::from([
+                    (box_dbm().with(1, 2, -5).with(2, 1, -5), child),
+                    (box_dbm().with(1, 2, -3), accept),
+                ]),
+                0,
+            ),
+        )
+        .0
+        .node;
+    assert_eq!(third, fourth, "C1: the canonical empty is one region");
+    // The canonical empty is the default key, and the explicit arc
+    // survives (its target is not the default terminal).
+    let keys = DbmKeys {
+        variables: 3,
+        ceiling: 4,
+    };
+    assert_eq!(
+        keys.normal_form(&box_dbm().with(1, 2, -99)),
+        keys.default(Level(0))
+    );
+    assert!(matches!(pool.resolve(third), Ok(Form::Node { .. })));
 }
