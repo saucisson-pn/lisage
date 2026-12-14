@@ -1789,6 +1789,22 @@ mod tests {
     }
 
     #[test]
+    fn the_merge_memoizes_on_the_unordered_pair() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let controller = test_controller();
+        let first = map_diagram(&mut pool, &axis, &[(0, 0), (1, 0)]);
+        let second = map_diagram(&mut pool, &axis, &[(0, 0), (1, 1)]);
+        // Tier-1 mutation pin (ADR-0112): the memo key orders the pair
+        // by raw id, so both argument orders must land on the same node.
+        assert_eq!(
+            super::merge(&mut pool, &controller, &axis, first, second),
+            super::merge(&mut pool, &controller, &axis, second, first),
+            "the merge memo is keyed on the unordered pair"
+        );
+    }
+
+    #[test]
     fn the_merge_is_idempotent_and_additive_on_disjoints() {
         let axis = test_axis();
         let mut pool = NaivePool::new();
