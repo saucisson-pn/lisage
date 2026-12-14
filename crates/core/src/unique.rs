@@ -185,14 +185,14 @@ impl TableUnique {
             self.swept.resize(self.slots.len() / MARK_WORD_BITS + 1, 0);
         }
         for index in 0..self.slots.len() {
-            if let Some(record) = &self.slots[index] {
-                if !keep(record.node) {
-                    // Tombstone, never empty: the probe cluster of the
-                    // keys behind this slot must survive the sweep.
-                    self.swept[index / MARK_WORD_BITS] |= 1u64 << (index % MARK_WORD_BITS);
-                    self.slots[index] = None;
-                    self.len -= 1;
-                }
+            if let Some(record) = &self.slots[index]
+                && !keep(record.node)
+            {
+                // Tombstone, never empty: the probe cluster of the
+                // keys behind this slot must survive the sweep.
+                self.swept[index / MARK_WORD_BITS] |= 1u64 << (index % MARK_WORD_BITS);
+                self.slots[index] = None;
+                self.len -= 1;
             }
         }
     }

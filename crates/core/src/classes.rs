@@ -474,11 +474,12 @@ impl<E: EntryLive> ClassArena<E> {
     pub(crate) fn sweep(&mut self, marks: &[u64]) -> u64 {
         let mut collected = 0;
         for index in 0..self.slots as u32 {
-            if let Some(entry) = self.get_mut(index) {
-                if entry.is_live() && !mark_of(marks, index) {
-                    entry.tombstone();
-                    collected += 1;
-                }
+            if let Some(entry) = self.get_mut(index)
+                && entry.is_live()
+                && !mark_of(marks, index)
+            {
+                entry.tombstone();
+                collected += 1;
             }
         }
         self.live -= collected;
@@ -586,10 +587,10 @@ where
 
     fn remap_targets(&mut self, remap: &dyn Fn(NodeId) -> NodeId) {
         for index in 0..self.slots as u32 {
-            if let Some(entry) = self.get_mut(index) {
-                if entry.is_live() {
-                    entry.remap_targets(remap);
-                }
+            if let Some(entry) = self.get_mut(index)
+                && entry.is_live()
+            {
+                entry.remap_targets(remap);
             }
         }
     }
@@ -605,10 +606,10 @@ where
     }
 
     fn set_plan(&mut self, index: u32, plan: Plan) {
-        if let Some(entry) = self.get_mut(index) {
-            if entry.is_live() {
-                entry.set_plan(plan);
-            }
+        if let Some(entry) = self.get_mut(index)
+            && entry.is_live()
+        {
+            entry.set_plan(plan);
         }
     }
 
