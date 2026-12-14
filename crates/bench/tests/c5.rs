@@ -126,7 +126,7 @@ fn test_c5_colocation_keeps_the_planes_local() {
     assert_eq!(level, *old_level, "the level survives the compaction");
     for ((old_key, old_target), (key, target)) in old_arcs.iter().zip(arcs.iter()) {
         assert_eq!(key, old_key, "the keys survive the compaction");
-        let moved = remap.get(&old_target).copied().flatten();
+        let moved = remap.get(old_target).copied().flatten();
         assert_eq!(
             moved,
             Some(*target),
