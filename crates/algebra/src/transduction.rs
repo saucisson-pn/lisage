@@ -2049,4 +2049,145 @@ mod tests {
             Form::Node { .. } => panic!("the assignment covered the whole axis"),
         }
     }
+
+    /// Tier-1 mutation pin (ADR-0112): an empty axis is empty, a
+    /// populated one is not.
+    #[test]
+    fn the_axis_emptiness_pin() {
+        assert!(MapAxis::<u8>::new(vec![]).is_empty());
+        assert!(!test_axis().is_empty());
+        assert_eq!(test_axis().len(), 2);
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the merge of terminals follows
+    /// the default-payload rule on both argument orders, and a diagram
+    /// merged with the dead terminal keeps the diagram.
+    #[test]
+    fn the_merge_terminal_rule_pin() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let controller = test_controller();
+        let t = pool.intern(ANCHOR, Form::Terminal(true));
+        let f = pool.intern(ANCHOR, Form::Terminal(false));
+        // default_payload is false: the live terminal wins, either order.
+        assert_eq!(super::merge(&mut pool, &controller, &axis, t, f), t);
+        assert_eq!(super::merge(&mut pool, &controller, &axis, f, t), t);
+        // A diagram merged with the dead terminal keeps the diagram.
+        let diagram = map_diagram(&mut pool, &axis, &[(0, 0), (1, 0)]);
+        assert_eq!(
+            super::merge(&mut pool, &controller, &axis, diagram, f),
+            diagram
+        );
+        assert_eq!(
+            super::merge(&mut pool, &controller, &axis, f, diagram),
+            diagram
+        );
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the merge of roots at different
+    /// levels descends the deeper side, on both argument orders.
+    #[test]
+    fn the_merge_across_levels_pin() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let controller = test_controller();
+        let shallow = map_diagram(&mut pool, &axis, &[(1, 0)]); // root at presence level 2
+        let deep = map_diagram(&mut pool, &axis, &[(0, 1), (1, 0)]); // root at level 0
+        for union in [
+            super::merge(&mut pool, &controller, &axis, shallow, deep),
+            super::merge(&mut pool, &controller, &axis, deep, shallow),
+        ] {
+            assert_eq!(
+                reads(&pool, &axis, &[(0, Some(1)), (1, Some(0))], union),
+                Some(true)
+            );
+            assert_eq!(
+                reads(&pool, &axis, &[(0, Some(0)), (1, Some(0))], union),
+                Some(true)
+            );
+            assert_eq!(
+                reads(&pool, &axis, &[(0, Some(1)), (1, Some(1))], union),
+                None
+            );
+        }
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the fold counts a child sitting at
+    /// the value level of ANOTHER key with that key's value count, not 1.
+    #[test]
+    fn the_fold_crossed_value_level_pin() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let controller = test_controller();
+        let top = pool.intern(ANCHOR, Form::Terminal(true));
+        // b = 0 fixed at the value level of key 1, reached straight from
+        // the presence level of key 0: the a-value stays free.
+        let value_b = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(3),
+                arcs: BTreeMap::from([(0u8, top)]).into(),
+            },
+        );
+        let root = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(0),
+                arcs: BTreeMap::from([(1u8, value_b)]).into(),
+            },
+        );
+        // a free (2 values), b = 0: two maps.
+        assert_eq!(super::count(&pool, &controller, &axis, root), 2);
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): relabeling a level outside the
+    /// axis is rejected; the entry lookup compares presence AND value.
+    #[test]
+    #[should_panic(expected = "the relabeled level sits on the axis")]
+    fn the_relabel_off_axis_is_rejected() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let first = map_diagram(&mut pool, &axis, &[(0, 0), (1, 0)]);
+        let _ = super::relabel(&mut pool, &axis, Level(4), &[(0u8, 1u8)], first);
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the lookup of a present key on
+    /// the example S extracts the value side; the dead continuation
+    /// reads nothing.
+    #[test]
+    fn the_lookup_extracts_the_present_side_pin() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let controller = test_controller();
+        let mut out = NaivePool::new();
+        let s = spec_s(&mut pool, &axis);
+        let (root, fragment) = super::lookup(&mut pool, &controller, &mut out, &axis, 1, s);
+        // b is fixed to 0 in both maps of S: the fragment carries only 0.
+        assert_eq!(fragment.values, std::collections::BTreeSet::from([0u8]));
+        assert!(!fragment.absent, "every map of S holds b");
+        assert!(super::exists(&pool, &controller, &axis, root));
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the filter reads the dead
+    /// terminal as the dead continuation - filtering to a value the
+    /// diagram never holds yields the empty diagram.
+    #[test]
+    fn the_filter_dead_terminal_pin() {
+        let axis = test_axis();
+        let mut pool = NaivePool::new();
+        let controller = test_controller();
+        // One map with a = 0, b free (two readings).
+        let root = map_diagram(&mut pool, &axis, &[(0, 0)]);
+        let kept = super::filter(&mut pool, &controller, &axis, 0, &[0], false, root);
+        assert_eq!(
+            super::count(&pool, &controller, &axis, kept),
+            3,
+            "b stays free: absent, 0, 1"
+        );
+        // Filtering to a value the diagram never holds yields the dead
+        // continuation: zero maps, not an error.
+        let none = super::filter(&mut pool, &controller, &axis, 0, &[1], false, root);
+        assert_eq!(super::count(&pool, &controller, &axis, none), 0);
+        assert!(!super::exists(&pool, &controller, &axis, none));
+    }
 }

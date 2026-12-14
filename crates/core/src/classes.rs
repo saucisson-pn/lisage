@@ -747,4 +747,281 @@ mod tests {
             assert_eq!(*class, index as u32 + 1);
         }
     }
+
+    /// Ranked test algebra: keys narrow/widen losslessly up to 4.
+    struct SmallKeys;
+
+    impl KeyAlgebra for SmallKeys {
+        type Key = u32;
+
+        fn normal_form(&self, key: &u32) -> u32 {
+            *key
+        }
+
+        fn cardinality(&self, _level: Level) -> u64 {
+            4
+        }
+
+        fn default(&self, _level: Level) -> u32 {
+            0
+        }
+
+        fn rank(&self, _level: Level, key: &u32) -> Option<u64> {
+            Some(u64::from(*key))
+        }
+
+        fn unrank(&self, _level: Level, rank: u64) -> Option<u32> {
+            u32::try_from(rank).ok()
+        }
+
+        fn narrow(&self, _level: Level, key: &u32) -> Option<u32> {
+            Some(*key)
+        }
+
+        fn widen(&self, _level: Level, narrowed: u32) -> Option<u32> {
+            Some(narrowed)
+        }
+    }
+
+    fn node_form(arcs: &[(u32, u32)]) -> Form<u32, bool> {
+        Form::Node {
+            level: Level(0),
+            arcs: ArcRun::from_pairs(arcs.iter().map(|(k, t)| (*k, NodeId(*t)))),
+        }
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): `class_of_degree` maps the
+    /// terminal class 0, the exact classes 1..=2^b-2 and the catch-all
+    /// beyond the window.
+    #[test]
+    fn test_pins_class_of_degree_window() {
+        let map = ClassMap {
+            class_bits: 3,
+            catch_all: 7,
+            exact_max: 6,
+        };
+        assert_eq!(map.class_of_degree(0), 0, "terminals are class 0");
+        assert_eq!(map.class_of_degree(1), 1);
+        assert_eq!(map.class_of_degree(6), 6, "the widest exact degree");
+        assert_eq!(map.class_of_degree(7), 7, "beyond: the catch-all");
+        assert_eq!(map.class_of_degree(300), 7, "far beyond: still catch-all");
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the `NodeEntry` entry
+    /// operations - liveness, tombstone, target walk, semantic equality
+    /// and the compaction remap (terminals preserved).
+    #[test]
+    fn test_pins_node_entry_operations() {
+        let keys = SmallKeys;
+        let form = node_form(&[(0, 10), (1, 11)]);
+        let mut entry: NodeEntry<u32, bool> = NodeEntry {
+            plan: Plan::Principal,
+            form: Some(form.clone()),
+        };
+        assert!(entry.is_live());
+        assert_eq!(
+            <NodeEntry<u32, bool> as EntrySpec<SmallKeys, bool>>::targets(&entry),
+            vec![NodeId(10), NodeId(11)]
+        );
+        assert!(
+            <NodeEntry<u32, bool> as EntrySpec<SmallKeys, bool>>::same_form(&entry, &form, &keys)
+        );
+        assert!(
+            !<NodeEntry<u32, bool> as EntrySpec<SmallKeys, bool>>::same_form(
+                &entry,
+                &node_form(&[(0, 10), (1, 12)]),
+                &keys
+            )
+        );
+        assert!(
+            !<NodeEntry<u32, bool> as EntrySpec<SmallKeys, bool>>::same_form(
+                &entry,
+                &Form::Terminal(true),
+                &keys
+            )
+        );
+        // The remap rewrites the arc targets and keeps the node form.
+        <NodeEntry<u32, bool> as EntrySpec<SmallKeys, bool>>::remap_targets(&mut entry, &|node| {
+            NodeId(node.0 + 100)
+        });
+        assert_eq!(
+            <NodeEntry<u32, bool> as EntrySpec<SmallKeys, bool>>::targets(&entry),
+            vec![NodeId(110), NodeId(111)]
+        );
+        assert!(
+            <NodeEntry<u32, bool> as EntrySpec<SmallKeys, bool>>::same_form(
+                &entry,
+                &node_form(&[(0, 110), (1, 111)]),
+                &keys
+            )
+        );
+        // A terminal entry survives the remap unchanged.
+        let mut terminal: NodeEntry<u32, bool> = NodeEntry {
+            plan: Plan::Principal,
+            form: Some(Form::Terminal(false)),
+        };
+        <NodeEntry<u32, bool> as EntrySpec<SmallKeys, bool>>::remap_targets(
+            &mut terminal,
+            &|node| NodeId(node.0 + 100),
+        );
+        assert_eq!(
+            <NodeEntry<u32, bool> as EntrySpec<SmallKeys, bool>>::to_form(&terminal, &keys),
+            Some(Form::Terminal(false))
+        );
+        // The tombstone kills the entry but keeps the slot.
+        entry.tombstone();
+        assert!(!entry.is_live());
+        assert_eq!(
+            <NodeEntry<u32, bool> as EntrySpec<SmallKeys, bool>>::targets(&entry),
+            Vec::<NodeId>::new()
+        );
+        assert!(
+            !<NodeEntry<u32, bool> as EntrySpec<SmallKeys, bool>>::same_form(
+                &entry,
+                &node_form(&[(0, 110), (1, 111)]),
+                &keys
+            )
+        );
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the inline entry of an exact
+    /// class - construction narrows the keys, `same_form` compares
+    /// level, degree, targets and widened keys, the remap rewrites the
+    /// stored targets, `set_plan` moves the plane.
+    #[test]
+    fn test_pins_inline_entry_operations() {
+        let keys = SmallKeys;
+        let form = node_form(&[(0, 10), (2, 12)]);
+        let mut entry: InlineEntry<2> = <InlineEntry<2> as EntrySpec<SmallKeys, bool>>::from_form(
+            Plan::Principal,
+            form.clone(),
+            &keys,
+        )
+        .expect("degree 2 fits the exact class");
+        type ISpec = InlineEntry<2>;
+        assert!(entry.is_live());
+        assert_eq!(
+            <ISpec as EntrySpec<SmallKeys, bool>>::plan(&entry),
+            Plan::Principal
+        );
+        assert!(<ISpec as EntrySpec<SmallKeys, bool>>::same_form(
+            &entry, &form, &keys
+        ));
+        // Every mismatch is rejected: degree, target, key, level.
+        assert!(
+            !<ISpec as EntrySpec<SmallKeys, bool>>::same_form(
+                &entry,
+                &node_form(&[(0, 10)]),
+                &keys
+            ),
+            "degree"
+        );
+        assert!(
+            !<ISpec as EntrySpec<SmallKeys, bool>>::same_form(
+                &entry,
+                &node_form(&[(0, 10), (2, 13)]),
+                &keys
+            ),
+            "target"
+        );
+        assert!(
+            !<ISpec as EntrySpec<SmallKeys, bool>>::same_form(
+                &entry,
+                &node_form(&[(1, 10), (2, 12)]),
+                &keys
+            ),
+            "key"
+        );
+        let other_level = Form::Node {
+            level: Level(1),
+            arcs: ArcRun::from_pairs([(0u32, NodeId(10)), (2, NodeId(12))]),
+        };
+        assert!(
+            !<ISpec as EntrySpec<SmallKeys, bool>>::same_form(&entry, &other_level, &keys),
+            "level"
+        );
+        assert!(
+            !<ISpec as EntrySpec<SmallKeys, bool>>::same_form(&entry, &Form::Terminal(true), &keys),
+            "terminal"
+        );
+        // The remap rewrites the stored targets.
+        <ISpec as EntrySpec<SmallKeys, bool>>::remap_targets(&mut entry, &|node| {
+            NodeId(node.0 + 100)
+        });
+        assert!(<ISpec as EntrySpec<SmallKeys, bool>>::same_form(
+            &entry,
+            &node_form(&[(0, 110), (2, 112)]),
+            &keys
+        ));
+        // set_plan moves the entry to the shadow plane.
+        <ISpec as EntrySpec<SmallKeys, bool>>::set_plan(&mut entry, Plan::Shadow);
+        assert_eq!(
+            <ISpec as EntrySpec<SmallKeys, bool>>::plan(&entry),
+            Plan::Shadow
+        );
+        // The tombstone flips the live flag.
+        entry.tombstone();
+        assert!(!entry.is_live());
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): a swept inline entry keeps its
+    /// arcs but is dead, and `ClassArena::same_form` must stay a
+    /// conjunction - `is_live() && entry.same_form(..)` - otherwise a
+    /// tombstoned exact-class slot answers probes meant for later keys.
+    #[test]
+    fn test_pins_same_form_rejects_dead_inline_entries() {
+        let keys = SmallKeys;
+        let mut arena: ClassArena<InlineEntry<2>> = ClassArena::new();
+        let form = node_form(&[(0, 10), (2, 12)]);
+        let entry: InlineEntry<2> = <InlineEntry<2> as EntrySpec<SmallKeys, bool>>::from_form(
+            Plan::Principal,
+            form.clone(),
+            &keys,
+        )
+        .expect("degree 2 fits the exact class");
+        arena.push(entry);
+        assert!(arena.same_form(0, &form, &keys));
+        arena.sweep(&arena.empty_marks());
+        assert!(
+            !arena.same_form(0, &form, &keys),
+            "a dead entry never matches, even with the stored arcs intact"
+        );
+    }
+
+    /// Tier-1 mutation pin (ADR-0112): the arena counters - `bytes` is
+    /// slots x entry size, `empty_marks` is one zeroed word per 64
+    /// slots, `release_pages` frees the slabs and the live count.
+    #[test]
+    fn test_pins_class_arena_counters() {
+        let mut arena: ClassArena<NodeEntry<u32, bool>> = ClassArena::new();
+        assert_eq!(arena.bytes(), 0);
+        assert_eq!(
+            arena.empty_marks(),
+            vec![0u64; 1],
+            "one word covers 0 slots"
+        );
+        let entry = NodeEntry {
+            plan: Plan::Principal,
+            form: Some(Form::Terminal(true)),
+        };
+        arena.push(entry.clone());
+        arena.push(entry.clone());
+        assert_eq!(arena.bytes(), 2 * size_of::<NodeEntry<u32, bool>>());
+        assert_eq!(arena.live_count(), 2);
+        assert_eq!(arena.empty_marks(), vec![0u64; 1]);
+        // One bitmap word covers 64 slots: 65 slots need two words.
+        for _ in 3..=65 {
+            arena.push(entry.clone());
+        }
+        assert_eq!(arena.empty_marks().len(), 2, "one word per 64 slots");
+        assert_eq!(arena.bytes(), 65 * size_of::<NodeEntry<u32, bool>>());
+        arena.release_pages();
+        assert_eq!(arena.live_count(), 0);
+        assert_eq!(arena.get(0), None, "the pages are freed");
+        assert_eq!(
+            arena.bytes(),
+            65 * size_of::<NodeEntry<u32, bool>>(),
+            "slots stay as high-water mark"
+        );
+    }
 }
