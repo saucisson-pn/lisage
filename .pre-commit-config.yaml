@@ -14,7 +14,10 @@ repos:
     rev: v2.4.1
     hooks:
       - id: mypy
-        args: ["tools/gabarit/src", "tools/gabarit/tests"]
+        # The template typed its drivers at tools/gabarit; lisage consumes
+        # them as the pinned saucisson-gabarit package (ADR-0018), so the
+        # hook checks the instance's own Python tooling instead.
+        args: ["tools"]
         pass_filenames: false
         additional_dependencies:
           - pytest>=8.0

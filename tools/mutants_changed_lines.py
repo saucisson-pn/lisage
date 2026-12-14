@@ -8,6 +8,7 @@ mutant whose line is NOT inside a changed hunk of `git diff -U0
 the changed lines when the wall-clock budget is exceeded (ADR-0112:
 narrow the scope rather than raise the budget).
 """
+
 import re
 import subprocess
 import sys
@@ -19,14 +20,24 @@ HUNK_HEADER = "@@"
 def changed_hunks(*, base: str, head: str) -> dict[str, list[tuple[int, int]]]:
     """Map each changed file to its changed new-side line ranges."""
     out = subprocess.run(
-        ["git", "diff", "-U0", "--diff-filter=ACMR", f"{base}...{head}", "--", "crates/*.rs"],
-        capture_output=True, text=True, check=True,
+        [
+            "git",
+            "diff",
+            "-U0",
+            "--diff-filter=ACMR",
+            f"{base}...{head}",
+            "--",
+            "crates/*.rs",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
     hunks: dict[str, list[tuple[int, int]]] = {}
     current = None
     for line in out.splitlines():
         if line.startswith(FILE_HEADER):
-            current = line[len(FILE_HEADER):]
+            current = line[len(FILE_HEADER) :]
         elif line.startswith(HUNK_HEADER) and current:
             match = re.search(r"\+(\d+)(?:,(\d+))? ", line)
             if match:
