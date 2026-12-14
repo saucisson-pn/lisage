@@ -20,6 +20,14 @@ set -euo pipefail
 # developer box).
 readonly SHARD_JOBS=4
 
+# Per-mutant timeout in seconds: hanging mutants are killed, not
+# survived, so they cannot eat the shard budget.
+readonly PER_MUTANT_TIMEOUT_SECONDS=60
+
+# cargo-mutants exit code meaning 'timeouts present' (a run can exit 3
+# alongside MISSED mutants; the verdict is read off the MISSED list).
+readonly CARGO_MUTANTS_TIMEOUT_EXIT=3
+
 cd "$(git rev-parse --show-toplevel)"
 
 changed_rust_files() {
@@ -64,8 +72,9 @@ cmd_diff() {
     # jobs (--shard/--shards) and with in-job cargo parallelism, so a
     # shard is never a single-core run. Four jobs matches the 4-vCPU
     # CI runners and keeps local runs within memory (a full nproc run
-    # OOMs a developer box).
-    local args=(mutants --no-times --jobs "$SHARD_JOBS")
+    # OOMs a developer box). The per-mutant timeout is capped at 60s
+    # so hanging mutants (killed, not survived) cannot eat the budget.
+    local args=(mutants --no-times --jobs "$SHARD_JOBS" -t "$PER_MUTANT_TIMEOUT_SECONDS")
     local file
     for file in "${selected[@]}"; do
         args+=(-f "$file")
@@ -80,18 +89,40 @@ cmd_diff() {
             args+=(--exclude-re "$pattern")
         done < tools/mutants-diff-exclusions.txt
     fi
-    # ADR-0112 budget rule: with --changed-lines, narrow the scope to the
-    # changed hunks of the diff (mutants in untouched lines are excluded).
-    if [ "$changed_lines" -eq 1 ]; then
-        local list_file="mutants-diff-shard-${shard}.list"
+    # ADR-0112: shard at the mutant level, not the file level, so one
+    # large changed file cannot unbalance the CI jobs; the survivor
+    # lists of the shards merge by concatenation.
+    local list_file="mutants-diff-shard-${shard}.list"
+    if [ "$shards" -gt 1 ]; then
         if ! cargo "${args[@]}" --list > "$list_file" 2>/dev/null; then
             echo "mutants-diff: FAIL, cargo-mutants --list exited nonzero in shard ${shard}/${shards}" >&2
             return 1
         fi
+        shard_patterns=$(mktemp)
+        trap 'rm -f "$shard_patterns"' RETURN
+        python3 tools/mutants_shard_list.py "$shard" "$shards" < "$list_file" > "$shard_patterns"
         while IFS= read -r pattern; do
             [ -n "$pattern" ] || continue
             args+=(--exclude-re "$pattern")
-        done < <(python3 tools/mutants_changed_lines.py "$base" "$head" < "$list_file")
+        done < "$shard_patterns"
+        echo "mutants-diff: shard ${shard}/${shards} holds its share of $(wc -l < "$list_file") diff mutants"
+    fi
+    # ADR-0112 budget rule: with --changed-lines, narrow the scope to the
+    # changed hunks of the diff (mutants in untouched lines are excluded).
+    if [ "$changed_lines" -eq 1 ]; then
+        if [ ! -s "$list_file" ]; then
+            cargo "${args[@]}" --list > "$list_file" 2>/dev/null || {
+                echo "mutants-diff: FAIL, cargo-mutants --list exited nonzero in shard ${shard}/${shards}" >&2
+                return 1
+            }
+        fi
+        changed_patterns=$(mktemp)
+        trap 'rm -f "$changed_patterns"' RETURN
+        python3 tools/mutants_changed_lines.py "$base" "$head" < "$list_file" > "$changed_patterns"
+        while IFS= read -r pattern; do
+            [ -n "$pattern" ] || continue
+            args+=(--exclude-re "$pattern")
+        done < "$changed_patterns"
         echo "mutants-diff: shard ${shard}/${shards} narrowed to changed lines of ${base}...${head}"
     fi
     echo "mutants-diff: shard ${shard}/${shards} mutates ${#selected[@]} file(s) of ${base}...${head}"
@@ -110,20 +141,27 @@ cmd_diff() {
         echo "mutants-diff: FAIL, shard ${shard}/${shards} exceeded the ${budget_seconds}s budget even narrowed (${elapsed}s) (see $log):" >&2
         return 1
     fi
-    # Fail closed: a run that errored before emitting a summary line
-    # (build failure, killed process, timeout) is a gate failure, never
-    # a green shard.
-    if [ "$return_code" -ne 0 ]; then
-        echo "mutants-diff: FAIL, cargo-mutants exited ${return_code} in shard ${shard}/${shards} (see $log):" >&2
-        tail -20 "$log" >&2
-        return 1
-    fi
+    # The verdict is the MISSED list, never the exit code alone:
+    # cargo-mutants exits 3 when any mutant TIMED OUT, even alongside
+    # missed ones (mutants.rs/exit-codes.html), and a timeout is a
+    # killed mutant - the suite hung under it, so it is not a survivor.
+    # Fail closed on any MISSED line and on any other nonzero exit
+    # (build failure, killed process): never a green shard.
     if grep -q '^MISSED' "$log"; then
         echo "mutants-diff: FAIL, surviving mutants in shard ${shard}/${shards} (see $log):" >&2
         grep '^MISSED' "$log" >&2
         return 1
     fi
-    echo "mutants-diff: OK, zero surviving mutants in shard ${shard}/${shards} (see $log)"
+    if [ "$return_code" -ne 0 ] && [ "$return_code" -ne "$CARGO_MUTANTS_TIMEOUT_EXIT" ]; then
+        echo "mutants-diff: FAIL, cargo-mutants exited ${return_code} in shard ${shard}/${shards} (see $log):" >&2
+        tail -20 "$log" >&2
+        return 1
+    fi
+    # awk always exits 0 on a readable log, so a grep failure can no
+    # longer hide behind an `|| true` (D5): only a real read error fails.
+    local timeouts
+    timeouts=$(awk '/^TIMEOUT/ { count += 1 } END { print count + 0 }' "$log")
+    echo "mutants-diff: OK, zero surviving mutants in shard ${shard}/${shards} (${timeouts} timed-out/killed, see $log)"
 }
 
 cmd_audit() {
@@ -139,7 +177,7 @@ cmd_audit() {
     cargo mutants --workspace --no-times > "$log" 2>&1 || return_code=$?
     local summary survivors
     summary=$(grep -oE '[0-9]+ mutants tested: [0-9]+ caught(, [0-9]+ unviable)?' "$log" | tail -1)
-    survivors=$(grep -c '^MISSED' "$log" || true)
+    survivors=$(awk '/^MISSED/ { count += 1 } END { print count + 0 }' "$log")
     if [ "$return_code" -ne 0 ]; then
         # Never record a false zero-survivor line: a crashed audit is
         # an observable error in the append-only report.

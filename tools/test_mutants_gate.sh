@@ -44,7 +44,18 @@ empty=$(cargo mutants --list --no-times -f crates/core/src/arena.rs 2>/dev/null 
 total=$(cargo mutants --list --no-times -f crates/core/src/arena.rs 2>/dev/null | wc -l)
 check "empty diff excludes everything" "$total" "$empty"
 
-# 5. Unknown arguments are rejected.
+# 5. Mutant-level sharding: the shard helper partitions a mutant list
+#    into disjoint, complete shares.
+synthetic=$(seq 1 10 | sed 's/.*/crates\/core\/src\/arena.rs:1:1: mutant &/')
+# Each shard excludes every mutant outside its share: 10 mutants over
+# 3 shards keep 4/3/3, so the exclusions sum to 30 - 10 = 20.
+kept=$(for s in 0 1 2; do printf '%s\n' "$synthetic" | python3 tools/mutants_shard_list.py "$s" 3 | wc -l; done | paste -sd+ | bc)
+check "shard exclusions sum to total*shards - total" "20" "$kept"
+s0=$(printf '%s\n' "$synthetic" | python3 tools/mutants_shard_list.py 0 3 | wc -l)
+s1=$(printf '%s\n' "$synthetic" | python3 tools/mutants_shard_list.py 1 3 | wc -l)
+check "shard shares of a 10-mutant list over 3 shards" "6 7" "$s0 $s1"
+
+# 6. Unknown arguments are rejected.
 if bash "$script" diff --bogus 2>/dev/null; then
     check "unknown argument rejected" "rejected" "accepted"
 else
