@@ -22,6 +22,11 @@
 //! Amended at M2-12 (issue #24): the relative forms of the anchors
 //! (re-exported as [`relative`]) - the pool stays blind, the reading
 //! stays on the algebra side.
+//!
+//! Amended at M2-14 (issue #26): the workshop kernel ([`workshop`]) -
+//! the typed request over the real pool, the measured triptych
+//! (shared, paths, unfolded), no phantom control; the pool does not
+//! change.
 
 pub mod arena;
 pub mod biplan;
@@ -33,6 +38,7 @@ pub mod saturate;
 pub mod step;
 pub mod trace;
 pub(crate) mod unique;
+pub mod workshop;
 
 pub use lisage_algebra::interface;
 pub use lisage_algebra::reduction;
