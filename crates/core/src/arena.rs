@@ -1259,4 +1259,204 @@ mod tests {
         let canonical = arena.intern(Anchor(1), node_form(&[(1, 1)]));
         assert_eq!(spelled, canonical);
     }
+
+    #[test]
+    fn the_section_merges_the_orbit() {
+        let mut arena = conventional_arena();
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let first = arena.intern(Anchor(1), node_form(&[(1, 1)]));
+        let second = arena.intern(Anchor(1), node_form(&[(2, 1)]));
+        assert_eq!(first, second);
+        assert_eq!(
+            arena.resolve(first),
+            Ok(node_form(&[(0, 1)])),
+            "the stored form is the canonical representative, key 0"
+        );
+    }
+
+    #[test]
+    fn the_skeleton_section_merges_across_the_absorption() {
+        let mut arena = conventional_arena();
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let plain = arena.intern(Anchor(1), node_form(&[(1, 1)]));
+        let with_default_edge = arena.intern(Anchor(1), node_form(&[(0, 0), (1, 1)]));
+        assert_eq!(plain, with_default_edge);
+        let other_default_edge = arena.intern(Anchor(1), node_form(&[(2, 0), (1, 1)]));
+        assert_eq!(plain, other_default_edge);
+    }
+
+    #[test]
+    fn the_absorbed_form_collapses_to_the_default_terminal() {
+        let mut arena = conventional_arena();
+        arena.intern(Anchor(0), Form::Terminal(true));
+        // Whatever the label, an edge to D^def disappears; the empty
+        // form is the input of transparency (restoration by target).
+        let absorbed = arena.intern(Anchor(1), node_form(&[(2, 0)]));
+        assert_eq!(absorbed, NodeId(0));
+    }
+
+    #[test]
+    fn the_value_side_absorption_keeps_the_labeled_default_edges() {
+        let mut controller = TestController::conventional();
+        controller.generalized = false;
+        let mut arena = Arena::new(ControllerId(0), controller, Box::new(NoOperationObserver));
+        arena.intern(Anchor(0), Form::Terminal(true));
+        // By value, only the edge at the designated key 0 disappears:
+        // the default edge at another label survives (restoration by
+        // value, the R-default spelling).
+        let absorbed = arena.intern(Anchor(1), node_form(&[(0, 1), (1, 0)]));
+        assert_eq!(arena.resolve(absorbed), Ok(node_form(&[(0, 1), (1, 0)])));
+    }
+
+    #[test]
+    fn the_empty_form_collapses_to_the_default_terminal() {
+        let mut arena = conventional_arena();
+        let empty = arena.intern(Anchor(1), node_form(&[]));
+        assert_eq!(empty, NodeId(0));
+    }
+
+    #[test]
+    fn the_covered_unanimous_form_collapses_to_its_target() {
+        let mut arena = conventional_arena();
+        let eating = arena.intern(Anchor(0), Form::Terminal(true));
+        let unanimous = arena.intern(Anchor(1), node_form(&[(0, 1), (1, 1), (2, 1)]));
+        assert_eq!(unanimous, eating);
+    }
+
+    #[test]
+    fn the_unanimous_form_that_covers_nothing_survives() {
+        let mut arena = conventional_arena();
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let partial = arena.intern(Anchor(1), node_form(&[(0, 1), (1, 1)]));
+        assert_eq!(arena.resolve(partial), Ok(node_form(&[(0, 1), (1, 1)])));
+    }
+
+    #[test]
+    fn the_transparent_toggle_keeps_the_unanimous_forms() {
+        let mut controller = TestController::conventional();
+        controller.transparent = false;
+        let mut arena = Arena::new(ControllerId(0), controller, Box::new(NoOperationObserver));
+        let empty = arena.intern(Anchor(1), node_form(&[]));
+        assert_eq!(
+            arena.resolve(empty),
+            Ok(node_form(&[])),
+            "R-transparent off keeps the empty form"
+        );
+    }
+
+    #[test]
+    fn the_absorb_toggle_keeps_the_default_edges() {
+        let mut controller = TestController::conventional();
+        controller.absorb = false;
+        let mut arena = Arena::new(ControllerId(0), controller, Box::new(NoOperationObserver));
+        arena.intern(Anchor(0), Form::Terminal(true));
+        // A mixed form: the R-transparent guards do not fire, so the
+        // default edge survives only because R-absorb is off.
+        let kept = arena.intern(Anchor(1), node_form(&[(0, 1), (2, 0)]));
+        assert_eq!(
+            arena.resolve(kept),
+            Ok(node_form(&[(0, 1), (2, 0)])),
+            "R-absorb off keeps the edges to D^def"
+        );
+    }
+
+    #[test]
+    fn without_a_group_the_form_is_its_own_section() {
+        let controller = TestController::bare();
+        let mut arena = Arena::new(ControllerId(0), controller, Box::new(NoOperationObserver));
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let first = arena.intern(Anchor(1), node_form(&[(1, 1)]));
+        let second = arena.intern(Anchor(1), node_form(&[(2, 1)]));
+        assert_ne!(
+            first, second,
+            "without a group, R-share is the trivial orbit"
+        );
+    }
+
+    #[test]
+    fn create_composes_the_section_base_onto_the_history() {
+        let mut arena = conventional_arena();
+        arena.intern(Anchor(0), Form::Terminal(true));
+        // The skeleton with key 1 rebases through the winning argument
+        // 2 (1 + 2 = 0 mod 3), so the base is -2 and the edge argument
+        // composes the history onto it.
+        let (handle, argument) = arena.create(&2, Anchor(1), node_form(&[(1, 1)]));
+        assert_eq!(argument, 0);
+        let stored = arena.resolve(handle.node).expect("the node is interned");
+        let reading = TestGroup.section_arcs(&argument, &stored_arcs(&stored));
+        let mut expected = BTreeMap::new();
+        expected.insert(0u8, NodeId(1));
+        assert_eq!(
+            reading, expected,
+            "the reading through the edge argument restitutes the submitted keys in the frame"
+        );
+    }
+
+    #[test]
+    fn create_lands_a_collapse_on_the_target_base() {
+        let mut arena = conventional_arena();
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let (child, child_base) = arena.create(&0, Anchor(1), node_form(&[(1, 1)]));
+        // A unanimous full-coverage form collapses onto its target:
+        // the caller lands on the child, whose stored form reads
+        // through the child's own base.
+        let (handle, argument) = arena.create(
+            &1,
+            Anchor(1),
+            node_form(&[(0, child.node.0), (1, child.node.0), (2, child.node.0)]),
+        );
+        assert_eq!(handle.node, child.node);
+        assert_eq!(argument, 1 + child_base);
+    }
+
+    #[test]
+    fn create_is_deterministic_and_idempotent() {
+        let mut arena = conventional_arena();
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let forms = [
+            node_form(&[(1, 1)]),
+            node_form(&[(0, 0), (1, 1)]),
+            node_form(&[(1, 1), (2, 1)]),
+            node_form(&[(0, 1), (2, 0)]),
+            node_form(&[]),
+        ];
+        for form in &forms {
+            for history in [0i64, 2, -3] {
+                let first = arena.create(&history, Anchor(1), form.clone());
+                let second = arena.create(&history, Anchor(1), form.clone());
+                assert_eq!(first, second, "the chain is deterministic");
+                // The chain result is a fixed point: the stored form
+                // resubmitted through its own edge argument lands on
+                // the same node with the same history.
+                let stored = arena.resolve(first.0.node).expect("the node is interned");
+                let again = arena.create(&first.1, Anchor(1), stored);
+                assert_eq!(again, first, "reduce after reduce is reduce");
+            }
+        }
+    }
+
+    #[test]
+    fn create_refuses_a_fixing_policy_at_this_grain() {
+        let mut controller = TestController::conventional();
+        controller.fixing = FixingPolicy::PositionFixing;
+        let mut arena = Arena::new(ControllerId(0), controller, Box::new(NoOperationObserver));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            arena.create(&0, Anchor(1), node_form(&[(1, 1)]))
+        }));
+        assert!(
+            result.is_err(),
+            "the fixing faces land with the channel terms"
+        );
+    }
+
+    #[test]
+    fn handles_carry_the_controller_and_the_anchor() {
+        let controller = TestController::bare();
+        let mut arena = Arena::new(ControllerId(7), controller, Box::new(NoOperationObserver));
+        let node = arena.intern(Anchor(3), Form::Terminal(true));
+        let handle = arena.handle(node, Anchor(3));
+        assert_eq!(handle.controller, ControllerId(7));
+        assert_eq!(handle.anchor, Anchor(3));
+        assert_eq!(handle.node, node);
+    }
 }
