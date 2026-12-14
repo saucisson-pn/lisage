@@ -1025,4 +1025,39 @@ mod tests {
             "slots stay as high-water mark"
         );
     }
+    /// Tier-1 mutation pin (ADR-0112): `release_pages` reached through
+    /// the object-safe `ClassArenaDyn` trait - the only path the pool
+    /// uses - must reset the live count and free every slot.
+    #[test]
+    fn test_pins_release_pages_through_the_dyn_trait() {
+        struct U32Keys;
+        impl KeyAlgebra for U32Keys {
+            type Key = u32;
+            fn normal_form(&self, key: &u32) -> u32 {
+                *key
+            }
+            fn cardinality(&self, _level: Level) -> u64 {
+                3
+            }
+            fn default(&self, _level: Level) -> u32 {
+                0
+            }
+        }
+        let keys = U32Keys;
+        let map = ClassMap::new(&keys, 1);
+        let mut arena = new_arena::<U32Keys, bool>(0, &map);
+        assert!(
+            arena
+                .push_form(Plan::Principal, Form::Terminal(true), &keys)
+                .is_some()
+        );
+        assert_eq!(arena.live_count(), 1);
+        arena.release_pages();
+        assert_eq!(
+            arena.live_count(),
+            0,
+            "the dyn release_pages resets the live count"
+        );
+        assert!(!arena.is_live(0), "the slot is freed through the dyn trait");
+    }
 }
