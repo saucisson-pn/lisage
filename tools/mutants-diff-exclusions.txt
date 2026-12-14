@@ -12,12 +12,14 @@ Controller::fixing_policy -> FixingPolicy with Default::default\(\)
 # The `|` -> `&` mutant is NOT equivalent (disjoint nonzero fields AND to 0)
 # and stays in the gate.
 class_bits\.rs:111.*replace \| with \^
-# reduction.rs:76 lexicographically_before: the `<` comparisons sit behind
-# `!=` guards, so `<` and `<=` agree on every input that reaches them -
-# the `<` -> `<=` mutants are observationally equivalent.
-reduction\.rs:.*replace < with <= in lexicographically_before
-# biplan.rs:98 threshold_reached: `total * THRESHOLD_COMPACTION_NUM` with
-# NUM = 1 (crates/core/src/biplan.rs:27), so `*` -> `/` divides by 1 -
+# reduction.rs:86,89 lexicographically_before: each `<` comparison sits
+# behind an `!=` guard on the same operands, so `<` and `<=` agree on
+# every input that reaches them - the `<` -> `<=` mutants at those two
+# sites are observationally equivalent.
+reduction\.rs:86:.*replace < with <=
+reduction\.rs:89:.*replace < with <=
+# biplan.rs:98 threshold_reached: `total * THRESHOLD_COMPACTION_NUMERATOR` with
+# NUMERATOR = 1 (crates/core/src/biplan.rs:27), so `*` -> `/` divides by 1 -
 # observationally equivalent.
 replace \* with \/ in threshold_reached
 # unique.rs:149:57 `slots.len() * LOAD_NUMERATOR` with LOAD_NUMERATOR = 1
@@ -34,20 +36,11 @@ unique\.rs:96:40: replace \/ with \*
 # semantically through `same_form`, and linear probing terminates for any
 # hash - every write* replacement is observationally equivalent.
 FastHasher>::write
-# interface.rs ArcRunIter `front < back` -> `<=` in next/next_back:
-# at front == back the extra iteration indexes one past the storage,
-# `get` returns None and the loop still ends with None -
-# observationally equivalent.
-replace < with <= in <impl (Iterator|DoubleEndedIterator) for ArcRunIter
 # unique.rs:149:38 `>` -> `>=` in the grow threshold: when
 # 2*(len+1) == cap, grow() recomputes next_power_of_two(cap) == cap, so
 # the early grow is a no-op rehash - capacities, bytes and contents are
 # identical at every step. Observationally equivalent.
 unique\.rs:149:38: replace > with >=
-# classes.rs:34 SLAB_SIZE `64 * 1024` -> `64 + 1024`: the slab size is
-# only compared against entry sizes in test_slab_exact_stride, which
-# pins the stride, not the constant's value - observationally equivalent.
-classes\.rs:34:33: replace \* with \+
 # classes.rs:37 EXACT_MAX_DEGREE `(1 << CLASS_BITS_MAX) - 2` with +/- 2:
 # EXACT_CLASSES is sized by and only read by its own table test.
 classes\.rs:37:57: replace - with [+\/]

@@ -1025,6 +1025,19 @@ mod tests {
             "slots stay as high-water mark"
         );
     }
+    /// Tier-1 mutation pin (ADR-0112): the slab capacity derives from
+    /// SLAB_SIZE (`SLAB_SIZE / entry size`), so a SLAB_SIZE operator
+    /// mutant changes the observable slot layout.
+    #[test]
+    fn test_pins_slab_capacity_from_slab_size() {
+        let arena: ClassArena<NodeEntry<u32, bool>> = ClassArena::new();
+        assert_eq!(
+            arena.slab_capacity(),
+            SLAB_SIZE / size_of::<NodeEntry<u32, bool>>(),
+            "one slab holds SLAB_SIZE bytes of entries"
+        );
+    }
+
     /// Tier-1 mutation pin (ADR-0112): `release_pages` reached through
     /// the object-safe `ClassArenaDyn` trait - the only path the pool
     /// uses - must reset the live count and free every slot.

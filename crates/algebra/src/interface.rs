@@ -1687,6 +1687,24 @@ mod tests {
     /// Tier-1 mutation pin (ADR-0112): `size_hint` reports the exact
     /// remaining scan window as the upper bound, forward and backward,
     /// on the sorted family and on the dense family with holes.
+    /// Tier-1 mutation pin (ADR-0112): `front < back` -> `<=` in
+    /// next/next_back would yield an already-consumed slot once
+    /// `front == back < len`; the iteration must end exactly there.
+    #[test]
+    fn test_pins_arc_run_iter_ends_at_the_consumed_window() {
+        let run = ArcRun::from_pairs([(0u32, NodeId(1)), (1, NodeId(2)), (2, NodeId(3))]);
+        let mut iter = run.iter();
+        assert_eq!(iter.next_back().map(|(_, target)| target), Some(&NodeId(3)));
+        assert_eq!(iter.next().map(|(_, target)| target), Some(&NodeId(1)));
+        assert_eq!(iter.next().map(|(_, target)| target), Some(&NodeId(2)));
+        assert_eq!(iter.next(), None, "front == back ends the forward scan");
+        assert_eq!(
+            iter.next_back(),
+            None,
+            "back == front ends the backward scan"
+        );
+    }
+
     #[test]
     fn test_pins_arc_run_iter_size_hint() {
         let run = ArcRun::from_pairs([(0u32, NodeId(1)), (1, NodeId(2)), (2, NodeId(3))]);
