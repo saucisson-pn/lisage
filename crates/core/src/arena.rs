@@ -769,3 +769,494 @@ where
         self.class_map.class_bits
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::interface::{CycleGroup, Fingerprint, FixingPolicy, KeyAlgebra};
+    use crate::observer::NoOperationObserver;
+    use std::sync::Arc;
+    use std::sync::Mutex;
+
+    /// Key algebra of the test universe: three keys, default 0. No
+    /// rank (M2-11): this universe stays on the catch-all path, the
+    /// M2-5 pins ride on it.
+    struct TestKeys;
+
+    impl KeyAlgebra for TestKeys {
+        type Key = u8;
+
+        fn normal_form(&self, key: &u8) -> u8 {
+            *key % 3
+        }
+
+        fn cardinality(&self, _level: Level) -> u64 {
+            3
+        }
+
+        fn default(&self, _level: Level) -> u8 {
+            0
+        }
+    }
+
+    /// Ranked key algebra over the card-3 universe (M2-11): every key
+    /// narrows, so the degrees route into the exact classes.
+    struct RankedKeys;
+
+    impl KeyAlgebra for RankedKeys {
+        type Key = u8;
+
+        fn normal_form(&self, key: &u8) -> u8 {
+            *key % 3
+        }
+
+        fn cardinality(&self, _level: Level) -> u64 {
+            3
+        }
+
+        fn default(&self, _level: Level) -> u8 {
+            0
+        }
+
+        fn rank(&self, _level: Level, key: &u8) -> Option<u64> {
+            Some(u64::from(*key))
+        }
+
+        fn unrank(&self, _level: Level, rank: u64) -> Option<u8> {
+            (rank < 3).then_some(rank as u8)
+        }
+    }
+
+    /// Ranked key algebra over the card-5 cell universe of the gc
+    /// corpus (M2-11): the five legal cells spell their own rank.
+    struct CellKeys;
+
+    impl KeyAlgebra for CellKeys {
+        type Key = u8;
+
+        fn normal_form(&self, key: &u8) -> u8 {
+            *key % 5
+        }
+
+        fn cardinality(&self, _level: Level) -> u64 {
+            5
+        }
+
+        fn default(&self, _level: Level) -> u8 {
+            0
+        }
+
+        fn rank(&self, _level: Level, key: &u8) -> Option<u64> {
+            Some(u64::from(*key))
+        }
+
+        fn unrank(&self, _level: Level, rank: u64) -> Option<u8> {
+            (rank < 5).then_some(rank as u8)
+        }
+    }
+
+    /// Open-domain key algebra (M2-11): the cardinality of the
+    /// continuum, no rank, no lossless narrowing - the catch-all path
+    /// without loss.
+    struct OpenTestKeys;
+
+    impl KeyAlgebra for OpenTestKeys {
+        type Key = u8;
+
+        fn normal_form(&self, key: &u8) -> u8 {
+            *key
+        }
+
+        fn cardinality(&self, _level: Level) -> u64 {
+            u64::MAX
+        }
+
+        fn default(&self, _level: Level) -> u8 {
+            0
+        }
+    }
+
+    /// Shift group of the test universe: Z_3 acting on the keys.
+    struct TestGroup;
+
+    impl CycleGroup for TestGroup {
+        type Key = u8;
+        type Argument = i64;
+
+        fn identity(&self) -> u64 {
+            0x5445_5354
+        }
+
+        fn apply(&self, argument: &i64, key: &u8) -> u8 {
+            ((i64::from(*key) + *argument).rem_euclid(3)) as u8
+        }
+
+        fn compose(&self, left: &i64, right: &i64) -> i64 {
+            left + right
+        }
+
+        fn neutral(&self) -> i64 {
+            0
+        }
+
+        fn invert(&self, argument: &i64) -> Option<i64> {
+            Some(-*argument)
+        }
+
+        fn section_arcs(
+            &self,
+            argument: &i64,
+            arcs: &BTreeMap<u8, NodeId>,
+        ) -> BTreeMap<u8, NodeId> {
+            arcs.iter()
+                .map(|(key, target)| (self.apply(argument, key), *target))
+                .collect()
+        }
+
+        fn rebase(&self, arcs: &BTreeMap<u8, NodeId>) -> (i64, BTreeMap<u8, NodeId>) {
+            reduction::rebase_over(self, &[0, 1, 2], arcs)
+        }
+    }
+
+    /// Reading controller of the test instances: the designated-group
+    /// axis, the three reduction flags, the fixing policy.
+    struct TestController {
+        designated: bool,
+        transparent: bool,
+        absorb: bool,
+        generalized: bool,
+        fixing: FixingPolicy,
+        keys: TestKeys,
+    }
+
+    impl TestController {
+        fn conventional() -> Self {
+            TestController {
+                designated: true,
+                transparent: true,
+                absorb: true,
+                generalized: true,
+                fixing: FixingPolicy::Off,
+                keys: TestKeys,
+            }
+        }
+
+        fn bare() -> Self {
+            TestController {
+                designated: false,
+                transparent: true,
+                absorb: true,
+                generalized: true,
+                fixing: FixingPolicy::Off,
+                keys: TestKeys,
+            }
+        }
+    }
+
+    impl Controller for TestController {
+        type Key = u8;
+        type Payload = bool;
+        type Argument = i64;
+        type Keys = TestKeys;
+
+        fn fingerprint(&self) -> Fingerprint {
+            let group = if self.designated {
+                Some(TestGroup.identity())
+            } else {
+                None
+            };
+            let fixing_term = match self.fixing {
+                FixingPolicy::Off => None,
+                _ => Some(0),
+            };
+            Fingerprint::compose(
+                self.transparent,
+                self.absorb,
+                self.generalized,
+                group,
+                0,
+                fixing_term,
+            )
+        }
+
+        fn keys(&self) -> &TestKeys {
+            &self.keys
+        }
+
+        fn default_payload(&self) -> bool {
+            false
+        }
+
+        fn collapse_active(&self) -> bool {
+            self.transparent
+        }
+
+        fn default_active(&self) -> bool {
+            self.absorb
+        }
+
+        fn generalized_absorption(&self) -> bool {
+            self.generalized
+        }
+
+        fn cycle_group(&self) -> Option<&dyn CycleGroup<Key = u8, Argument = i64>> {
+            if self.designated {
+                Some(&TestGroup)
+            } else {
+                None
+            }
+        }
+
+        fn fixing_policy(&self) -> FixingPolicy {
+            self.fixing
+        }
+    }
+
+    /// Reading controller over the ranked card-3 universe (M2-11):
+    /// the conventional chain, the designated group on demand - the
+    /// exact classes and the sections exercised on the same universe.
+    struct RankedReading {
+        designated: bool,
+        keys: RankedKeys,
+    }
+
+    impl Controller for RankedReading {
+        type Key = u8;
+        type Payload = bool;
+        type Argument = i64;
+        type Keys = RankedKeys;
+
+        fn fingerprint(&self) -> Fingerprint {
+            let group = if self.designated {
+                Some(TestGroup.identity())
+            } else {
+                None
+            };
+            Fingerprint::compose(true, true, true, group, 0, None)
+        }
+
+        fn keys(&self) -> &RankedKeys {
+            &self.keys
+        }
+
+        fn default_payload(&self) -> bool {
+            false
+        }
+
+        fn cycle_group(&self) -> Option<&dyn CycleGroup<Key = u8, Argument = i64>> {
+            self.designated.then_some(&TestGroup)
+        }
+    }
+
+    /// Groupless reading over the card-5 cell universe (M2-11): the
+    /// gc corpus of the two-plane pool - no designated group, so no
+    /// section bases, the corpus is all storage.
+    struct CorpusReading {
+        keys: CellKeys,
+    }
+
+    impl Controller for CorpusReading {
+        type Key = u8;
+        type Payload = bool;
+        type Argument = ();
+        type Keys = CellKeys;
+
+        fn fingerprint(&self) -> Fingerprint {
+            Fingerprint::compose(true, true, true, None, 0, None)
+        }
+
+        fn keys(&self) -> &CellKeys {
+            &self.keys
+        }
+
+        fn default_payload(&self) -> bool {
+            false
+        }
+    }
+
+    /// Groupless reading over the open domain (M2-11): the catch-all
+    /// path without loss.
+    struct OpenReading {
+        keys: OpenTestKeys,
+    }
+
+    impl Controller for OpenReading {
+        type Key = u8;
+        type Payload = bool;
+        type Argument = ();
+        type Keys = OpenTestKeys;
+
+        fn fingerprint(&self) -> Fingerprint {
+            Fingerprint::compose(true, true, true, None, 0, None)
+        }
+
+        fn keys(&self) -> &OpenTestKeys {
+            &self.keys
+        }
+
+        fn default_payload(&self) -> bool {
+            false
+        }
+    }
+
+    /// Observer recording the event names behind a shared mirror, so
+    /// the test reads the sequence while the arena owns the observer.
+    #[derive(Clone, Default)]
+    struct RecordingObserver {
+        seen: Arc<Mutex<Vec<&'static str>>>,
+    }
+
+    impl Observer for RecordingObserver {
+        fn on_event(&self, event: &CoreEvent) {
+            let name = match event {
+                CoreEvent::Intern { .. } => "intern",
+                CoreEvent::Share { .. } => "share",
+                CoreEvent::Reduce {
+                    rule: ReductionRule::Share,
+                    ..
+                } => "reduce-share",
+                CoreEvent::Reduce {
+                    rule: ReductionRule::Transparent,
+                    ..
+                } => "reduce-transparent",
+                CoreEvent::Reduce {
+                    rule: ReductionRule::Absorb,
+                    ..
+                } => "reduce-absorb",
+            };
+            self.seen.lock().expect("observer lock poisoned").push(name);
+        }
+    }
+
+    fn conventional_arena() -> Arena<TestController> {
+        Arena::new(
+            ControllerId(0),
+            TestController::conventional(),
+            Box::new(NoOperationObserver),
+        )
+    }
+
+    fn ranked_arena(designated: bool) -> Arena<RankedReading> {
+        Arena::new(
+            ControllerId(0),
+            RankedReading {
+                designated,
+                keys: RankedKeys,
+            },
+            Box::new(NoOperationObserver),
+        )
+    }
+
+    fn corpus_arena() -> Arena<CorpusReading> {
+        Arena::new(
+            ControllerId(0),
+            CorpusReading { keys: CellKeys },
+            Box::new(NoOperationObserver),
+        )
+    }
+
+    fn node_form(pairs: &[(u8, u32)]) -> Form<u8, bool> {
+        Form::Node {
+            level: Level(0),
+            arcs: pairs.iter().map(|(k, t)| (*k, NodeId(*t))).collect(),
+        }
+    }
+
+    fn stored_arcs(form: &Form<u8, bool>) -> BTreeMap<u8, NodeId> {
+        match form {
+            Form::Node { arcs, .. } => arcs.iter().map(|(key, target)| (*key, *target)).collect(),
+            Form::Terminal(_) => BTreeMap::new(),
+        }
+    }
+
+    /// Semantic pairs of a form, family-agnostic (the dense ordinal
+    /// family iterates the same pairs as the sorted run).
+    fn pairs_of(form: &Form<u8, bool>) -> Vec<(u8, NodeId)> {
+        match form {
+            Form::Node { arcs, .. } => arcs.iter().map(|(key, target)| (*key, *target)).collect(),
+            Form::Terminal(_) => Vec::new(),
+        }
+    }
+
+    /// The map corpus of the gc tests (M2-11): two positions over
+    /// the five cells, one presence level and one value level per
+    /// position, built bottom-up like the ring corpus of the bench.
+    fn build_map(arena: &mut Arena<CorpusReading>, cells: [u8; 2]) -> NodeId {
+        let mut current = arena.intern(Anchor(0), Form::Terminal(true));
+        for index in [1usize, 0] {
+            let value_level = Level(2 * index as u32 + 1);
+            let presence_level = Level(2 * index as u32);
+            let value = arena.intern(
+                Anchor(0),
+                Form::Node {
+                    level: value_level,
+                    arcs: ArcRun::from_pairs([(cells[index], current)]),
+                },
+            );
+            current = arena.intern(
+                Anchor(0),
+                Form::Node {
+                    level: presence_level,
+                    arcs: ArcRun::from_pairs([(1, value)]),
+                },
+            );
+        }
+        current
+    }
+
+    #[test]
+    fn new_interns_the_default_terminal_first() {
+        let arena = conventional_arena();
+        assert_eq!(arena.node_count(), 1);
+        assert_eq!(arena.default_terminal(), NodeId(0));
+        assert_eq!(arena.resolve(NodeId(0)), Ok(Form::Terminal(false)));
+        assert_eq!(
+            arena.metrics().terminals,
+            1,
+            "the default terminal is counted"
+        );
+    }
+
+    #[test]
+    fn terminals_are_pool_wide_singletons() {
+        let mut arena = conventional_arena();
+        let first = arena.intern(Anchor(1), Form::Terminal(true));
+        let second = arena.intern(Anchor(9), Form::Terminal(true));
+        assert_eq!(first, NodeId(1));
+        assert_eq!(first, second);
+        assert_eq!(arena.node_count(), 2);
+        assert_eq!(arena.metrics().terminals, 2);
+    }
+
+    #[test]
+    fn the_same_reduced_form_interns_to_one_node() {
+        let mut arena = conventional_arena();
+        let first = arena.intern(Anchor(1), node_form(&[(1, 1)]));
+        let count = arena.node_count();
+        let second = arena.intern(Anchor(1), node_form(&[(1, 1)]));
+        assert_eq!(first, second);
+        assert_eq!(arena.node_count(), count);
+        assert_eq!(arena.unique_len(), 1);
+        assert_eq!(arena.metrics().shared, 1, "the share hit is counted");
+    }
+
+    #[test]
+    fn canonicity_is_relative_to_the_anchor() {
+        let mut arena = conventional_arena();
+        let first = arena.intern(Anchor(1), node_form(&[(0, 1)]));
+        let second = arena.intern(Anchor(2), node_form(&[(0, 1)]));
+        assert_ne!(first, second);
+        let third = arena.intern(Anchor(2), node_form(&[(0, 1)]));
+        assert_eq!(second, third);
+    }
+
+    #[test]
+    fn two_spellings_share_one_writing() {
+        let mut arena = conventional_arena();
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let spelled = arena.intern(Anchor(1), node_form(&[(4, 1)]));
+        let canonical = arena.intern(Anchor(1), node_form(&[(1, 1)]));
+        assert_eq!(spelled, canonical);
+    }
+}
