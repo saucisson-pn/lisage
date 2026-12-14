@@ -40,17 +40,29 @@ If you are unsure which role this session assigns you, stop and ask.
 - `main` is merged by the **human only**. `daily` receives agent work:
   the developer agent merges each reviewed pull request into `daily`
   via the merge driver (`make merge-pr`). There is no other agent merge
-  path. The single auto-merge exception is the platform pin sync
+  path. The auto-merge exceptions are the platform pin sync
   (ADR-0010): a pull request touching only the pin, the lock globs
   and the blob manifest merges without review once the driver has
   verified every changed blob against the platform registry at the
-  pin - the human arbitrated upstream, propagation is mechanical.
+  pin - the human arbitrated upstream, propagation is mechanical -
+  and the bot pull requests (ADR-0005 amendment, owner directive
+  2026-12-11): Dependabot and gabarit template-update pull requests
+  merge on green CI without a review report.
 - One issue at a time, one branch per issue (`feat/<issue>` or
   `fix/<issue>` from `daily`), pull requests under ~500 lines.
+  Commits are the review grain: one reviewer session per commit, so a
+  big squashed commit is split into several meaningful smaller ones
+  before review - never excused as one oversized commit. Test files
+  (`tests/` trees) do not count toward the line budgets: the reviewer
+  never sees them (R8).
 - The open Dependabot pull requests are items like any other
   (ADR-0013): there is no auto-discovery anymore, so a reference on
   the control issue is the human's explicit decision to work one -
-  oldest first is the sensible default.
+  oldest first is the sensible default. Bot pull requests (Dependabot,
+  gabarit template updates) are the review-free merge class of the
+  ADR-0005 amendment (owner directive 2026-12-11): they merge on
+  green CI without a review report - their change surface is
+  mechanical (lockfile, pin).
 - One session context per pull request: after each item, clear the
   session (`/clear` in the Vibe Code CLI, a new session elsewhere);
   the loop's process boundary does it by construction. The residue
@@ -111,7 +123,9 @@ Merging a pull request into `daily` (you do it, via `make merge-pr`)
 requires ALL of:
 
 1. CI green on the PR head,
-2. the review report contains **zero BLOCKING findings**,
+2. the review report contains **zero BLOCKING findings** (bot pull
+   requests - Dependabot, gabarit template updates - are exempt per
+   the ADR-0005 amendment of 2026-12-11: green CI suffices for them),
 3. the change is not on the escalation list - with the one sanctioned
    exception stated where it applies: a new draft ADR numbered from
    0100, drafted inside the pull request with its index entry, is not
@@ -167,8 +181,13 @@ Never decide alone, at any severity - comment the structured request
 and label `needs-human` first:
 
 - anything security-relevant; any secret;
-- new dependencies and major version bumps, except a dependency on
-  the versioned allowlist of `docs/engineering-rules.md` (N2);
+- a NEW dependency, except one on the versioned allowlist of
+  `docs/engineering-rules.md` (N2). Upgrading an EXISTING dependency
+  is normal agent work at any bump size - patch, minor or major
+  (owner directive 2026-12-11, issue #202) - gated by the mechanical
+  checks CI runs on every pull request: the license gate over the
+  locked graph, `pip-audit --strict` on the exported graph, the
+  committed `uv.lock`, green CI;
 - architecture changes, schema or data migrations;
 - any shared-platform domain while its registry decision is pending
   (ADR-0010): only an adapter boundary behind an existing interface
