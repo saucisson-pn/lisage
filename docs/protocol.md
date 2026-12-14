@@ -171,6 +171,11 @@ rework session's act alone (ADR-0025), never a loop session's;
 - Keep the pull request under ~500 changed lines; split earlier
   rather than larger. Commits are ordinary sequential commits, one
   idea each: your session produces content, not history surgery.
+  A big squashed commit is never sent to review as one unit - split
+  it into several meaningful smaller commits first (R8): the
+  reviewer runs one session per commit, and a huge squashed diff
+  defeats it. Test files do not count toward the line budget: the
+  reviewer never sees them.
 - A session carries no work budget (owner directive of 2026-12-09,
   chat, issue #183): no turn count, no wall-clock limit, no attempt
   count - run the item to its natural end. When the work genuinely
@@ -456,7 +461,12 @@ These changes are **never** decided by agents, at any severity - they
 are `needs-human` escalations at minimum, before any code is written:
 
 - anything security-relevant (auth, secrets handling, permissions),
-- a new dependency, or a major version bump of an existing one,
+- a new dependency (N2 argued evidence / the versioned allowlist).
+  Upgrading an existing dependency - patch, minor or major - is
+  normal agent work (owner directive 2026-12-11, issue #202),
+  gated by the checks CI runs on every pull request: the license
+  gate over the locked graph, `pip-audit --strict`, the committed
+  `uv.lock`, green CI,
 - an architecture change (layer boundaries, new layers, ports reshuffle),
 - a schema or data migration,
 - any constitutional file: `AGENTS.md`, `docs/protocol.md`,

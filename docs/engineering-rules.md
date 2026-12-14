@@ -72,14 +72,21 @@ ports-and-adapters ceremony.
 - **A2.** Codified merge criteria, not vibes: CI green on the PR head,
   zero BLOCKING findings in the review report, change not on the
   escalation list. The merge driver refuses everything else. No
-  platform auto-merge - with one exception, the platform pin sync
+  platform auto-merge - with two exceptions, both review-free merge
+  classes that still require green CI, an open mergeable PR on
+  `daily`, and a fast-forward of `daily`: the platform pin sync
   (ADR-0010): a pull request touching only the platform pin, the
   lock globs and the blob manifest, in which every changed blob is
   verified byte-identical to the platform registry at the pin,
   merges without review once CI is green and flags are off. The
   human arbitrated upstream, in the platform registry; propagation
   is mechanical. Any divergence from that shape (local drift, an
-  instance exception, unverifiable bytes) is needs-human.
+  instance exception, unverifiable bytes) is needs-human. And bot
+  pull requests (ADR-0005 amendment, owner directive 2026-12-11:
+  Dependabot dependency maintenance, gabarit template updates) merge
+  without a review report - their change surface is mechanical
+  (lockfile, pin); detection is fail-closed, an unreadable payload
+  gets the full review.
 - **A3.** One issue at a time, one branch per issue (`feat/<issue>`,
   `fix/<issue>`), PRs under the size budget of R8, one fresh session
   per PR. Session residue rationalizes the next issue; the repository
@@ -395,6 +402,11 @@ ports-and-adapters ceremony.
   invalidates the reviewed head (issue #41) - and a commit that
   genuinely cannot split declares a `Size-Exception: <reason>` trailer
   in its message, which the reviewer judges like any other claim.
+  The exception covers one genuinely indivisible idea only: a big
+  SQUASHED commit - a diary of several ideas squashed into one - is
+  never excused, it is split into several meaningful smaller commits
+  before any review runs, because one reviewer session over a huge
+  squashed diff is exactly the failure the budget exists to prevent.
   Test files (`tests/` trees) do not count toward either budget: the
   review covers code and documents only, never tests, so anchor tests
   never inflate the size of the commit that carries them, and the
