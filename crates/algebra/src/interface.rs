@@ -728,13 +728,13 @@ pub enum KeyWidth {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Fingerprint(pub u64);
 
-/// Presence tags of the optional axes in the fingerprint encoding:
-/// without the tag, `None` and `Some(0)` would hash identically.
 /// MEM-12 dense-family fill policy: the dense run is chosen when
 /// 4 * |Val(level)| <= 12 * arcs_len (the one-third fill threshold).
 const DENSE_CARDINALITY_FACTOR: u64 = 4;
 const DENSE_ARCS_FACTOR: u64 = 12;
 
+/// Presence tags of the optional axes in the fingerprint encoding:
+/// without the tag, `None` and `Some(0)` would hash identically.
 const OPTION_PRESENT: u8 = 1;
 const OPTION_ABSENT: u8 = 0;
 /// Key-width boundaries (MEM-16): a level narrows to `U8` up to
