@@ -278,3 +278,141 @@ fn test_regions_the_default_edges_are_absorbed_whatever_the_spelling() {
         "[5, 7] alone does not cover the domain"
     );
 }
+/// The integral fold over a region diagram (the fold as an integral,
+/// question 9): an accept terminal with `remaining` levels unread
+/// weighs the whole domain measure of the suffix, an arc weighs its
+/// region's measure times its target's integral - the counting
+/// semiring of the discrete points, the same total as the naive
+/// enumeration.
+fn region_integral(
+    pool: &Arena<RegionReading>,
+    node: NodeId,
+    remaining: u32,
+    keys: &RegionKeys,
+) -> u64 {
+    match pool.resolve(node) {
+        Ok(Form::Terminal(payload)) => {
+            if payload {
+                keys.cardinality(Level(0)).pow(remaining)
+            } else {
+                0
+            }
+        }
+        Ok(Form::Node { arcs, .. }) => arcs
+            .iter()
+            .map(|(key, target)| {
+                let weight = keys.measure(Level(0), key);
+                let below = region_integral(pool, *target, remaining.saturating_sub(1), keys);
+                weight.saturating_mul(below)
+            })
+            .sum(),
+        Err(error) => panic!("the fold stays inside the pool: {error}"),
+    }
+}
+/// The fold is the integral of the regions: the hole weighs its
+/// measures (2 + 1 = 3, the naive count of the accepted points), and
+/// the D-trans collapse preserved the integral - the covering form
+/// and its collapsed terminal read the same total, the whole domain.
+#[test]
+fn test_regions_the_fold_is_the_integral_of_the_regions() {
+    let mut pool = region_arena();
+    let keys = RegionKeys { domain: 8 };
+    let accept = pool.create(&(), ANCHOR, Form::Terminal(true)).0.node;
+    let hole = pool
+        .create(
+            &(),
+            ANCHOR,
+            region_node(
+                BTreeMap::from([
+                    (Region1::Segment { start: 0, end: 1 }, accept),
+                    (Region1::Segment { start: 3, end: 3 }, accept),
+                ]),
+                0,
+            ),
+        )
+        .0
+        .node;
+    let naive = (0..8u32).filter(|point| *point <= 1 || *point == 3).count() as u64;
+    assert_eq!(naive, 3);
+    assert_eq!(region_integral(&pool, hole, 1, &keys), naive);
+    // The covering collapse: the same total through the accept
+    // terminal, the integral survives D-trans.
+    let covered = pool
+        .create(
+            &(),
+            ANCHOR,
+            region_node(
+                BTreeMap::from([
+                    (Region1::Segment { start: 0, end: 3 }, accept),
+                    (Region1::Segment { start: 4, end: 7 }, accept),
+                ]),
+                0,
+            ),
+        )
+        .0
+        .node;
+    assert_eq!(covered, accept);
+    assert_eq!(region_integral(&pool, covered, 1, &keys), 8);
+}
+
+/// The pinned linear congruential generator of the property rounds
+/// (lesson 346: no unseeded randomness) - the constants and the
+/// seed are part of the test.
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        self.0
+    }
+
+    fn below(&mut self, bound: u64) -> u64 {
+        self.next() % bound
+    }
+}
+
+/// The property rounds pin the region axes against the naive
+/// enumeration over the domain [0, 16): the canonical writing is
+/// idempotent, the measure counts the points, the intersection reads
+/// the overlap, the coverage closes the union - 256 pinned rounds.
+#[test]
+fn test_regions_the_property_rounds_pin_the_axes() {
+    let keys = RegionKeys { domain: 16 };
+    let mut lcg = Lcg(20261207);
+    for _ in 0..256 {
+        let first = Region1::Segment {
+            start: lcg.below(20) as u32,
+            end: lcg.below(20) as u32,
+        };
+        let second = Region1::Segment {
+            start: lcg.below(20) as u32,
+            end: lcg.below(20) as u32,
+        };
+        let canonical_first = keys.normal_form(&first);
+        let canonical_second = keys.normal_form(&second);
+        // The canonical writing is idempotent.
+        assert_eq!(keys.normal_form(&canonical_first), canonical_first);
+        // The measure counts the points of the region.
+        let counted = (0..16u32)
+            .filter(|point| canonical_first.contains(*point))
+            .count() as u64;
+        assert_eq!(keys.measure(Level(0), &canonical_first), counted);
+        // The intersection reads the overlap.
+        let overlap = (0..16u32)
+            .any(|point| canonical_first.contains(point) && canonical_second.contains(point));
+        assert_eq!(
+            keys.intersects(&canonical_first, &canonical_second),
+            overlap
+        );
+        // The coverage closes the union of the two regions.
+        let covered = (0..16u32)
+            .all(|point| canonical_first.contains(point) || canonical_second.contains(point));
+        assert_eq!(
+            keys.covers(Level(0), &[canonical_first, canonical_second]),
+            covered
+        );
+    }
+}
