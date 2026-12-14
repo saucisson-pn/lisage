@@ -7,12 +7,13 @@
 
 UV := uv
 GABARIT := $(UV) run gabarit
+PARENT ?= ..
 DAY_TAG := daily-$(shell date +%F)
 
 .DEFAULT_GOAL := help
 .PHONY: help install fmt clippy nextest cov deny bench-smoke web-lint web-test web-build web-i18n \
         english-only adr-sequence audit-cards labels check check-fast tools-test day-start \
-        review merge-pr sync-main verify-protection probe-merge night day clean
+        review merge-pr sync-main verify-protection probe-merge loop loop-pool clean
 
 help: ## List available targets with their description.
 	@grep --extended-regexp '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -114,13 +115,13 @@ verify-protection: ## Verify the GitHub merge settings and branch protections (A
 probe-merge: ## Replay this branch onto BASE=origin/daily, probe each commit (ADR-0008 N5/H5).
 	$(GABARIT) probe-merge --base-ref "$(BASE)"
 
-night: ## Run the unattended loop: ISSUES="12,13,14", MILESTONES="3,4", or auto-discovery when empty (ADR-0007).
-	$(GABARIT) night --issues "$(ISSUES)" --milestones "$(MILESTONES)"
+loop: ## Run the unattended loop: poll the loop-control issue (ADR-0015, ADR-0025).
+	$(GABARIT) loop
 
-day: ## Run the attended day loop: poll the day-control issue, one session per reference (ADR-0015).
-	$(GABARIT) day
+loop-pool: ## Run ONE loop agent across the sibling instances under PARENT (rotation, once mode).
+	$(GABARIT) loop-pool --parent "$(PARENT)"
 
 clean: ## Remove caches and build outputs.
 	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov lcov.info \
-		build dist .review .night .day target web/dist
+		build dist .review .loop target web/dist
 	find . -name __pycache__ -type d -prune -exec rm -rf {} +
