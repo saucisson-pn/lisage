@@ -1796,6 +1796,7 @@ mod tests {
         );
     }
 
+    #[test]
     fn the_gc_compacts_remaps_and_rebuilds_the_unique_table() {
         let mut arena = corpus_arena();
         let root = build_map(&mut arena, [4, 4]);
@@ -1844,7 +1845,7 @@ mod tests {
         for ((old_key, old_target), (key, target)) in old_arcs.iter().zip(arcs.iter()) {
             assert_eq!(key, old_key);
             assert_eq!(
-                remap.get(&old_target).copied().flatten(),
+                remap.get(old_target).copied().flatten(),
                 Some(*target),
                 "the stored target went through the remap"
             );
