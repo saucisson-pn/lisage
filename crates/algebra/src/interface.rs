@@ -168,9 +168,23 @@ where
 pub struct DenseRun<Key> {
     /// Shared enumeration of the level's domain in rank order, one
     /// `Arc` per level cloned per node (no per-node allocation).
-    pub keys: Arc<[Key]>,
+    keys: Arc<[Key]>,
     /// Targets by rank; `None` = hole = default not stored.
-    pub slots: Box<[Option<NodeId>]>,
+    slots: Box<[Option<NodeId>]>,
+}
+
+impl<Key> DenseRun<Key> {
+    /// Build a dense run. The domain is total: exactly one slot per
+    /// key, enforced here so no externally built value can break the
+    /// indexing invariants (D1).
+    pub fn new(keys: Arc<[Key]>, slots: Box<[Option<NodeId>]>) -> Self {
+        assert_eq!(
+            slots.len(),
+            keys.len(),
+            "a dense run carries exactly one slot per key"
+        );
+        Self { keys, slots }
+    }
 }
 
 /// Arc storage of a node (MEM-5 sorted run, MEM-12 dense ordinal,
@@ -260,10 +274,7 @@ where
                 _ => return arcs,
             }
         }
-        ArcRun::Dense(Box::new(DenseRun {
-            keys: table,
-            slots: slots.into_boxed_slice(),
-        }))
+        ArcRun::Dense(Box::new(DenseRun::new(table, slots.into_boxed_slice())))
     }
 
     /// Is this the dense ordinal family (MEM-12)?
