@@ -3,7 +3,7 @@
 //! co-location, the locality of the shared storage. The pool of
 //! M2-11 implements it: the split NodeId routes each node to the
 //! arena of its exact class (the degree-1 nodes inline at the
-//! stride), the shadow plane carries the level index, the gc keeps
+//! stride), the shadow plane carries the level index, the garbage collection keeps
 //! the corpus inside the declared locality budget and the profiled
 //! compaction preserves the handles - the ids move, the diagram does
 //! not. The physical conversion of the diagram stores across the
@@ -18,7 +18,7 @@ use common::map_diagram;
 use common::ring_axis;
 use lisage_core::arena::Arena;
 use lisage_core::biplan::Plan;
-use lisage_core::biplan::StatsGc;
+use lisage_core::biplan::StatsCollection;
 use lisage_core::interface::ControllerId;
 use lisage_core::interface::Form;
 use lisage_core::interface::Level;
@@ -30,7 +30,7 @@ use lisage_core::transduction::ANCHOR;
 /// C5, green: the planes stay local. The 25 total maps of the
 /// two-position ring axis live in one pool: the whole corpus sits
 /// inside the locality budget, the shadow plane indexes the levels,
-/// and the gc from one root fires the profiled compaction - the
+/// and the garbage collection from one root fires the profiled compaction - the
 /// remap covers every slot, the live chain keeps its keys and walks
 /// to its terminal, the rebuilt unique table lands the re-interned
 /// map on the remapped root (C1 across the compaction), and the
@@ -84,20 +84,20 @@ fn test_c5_colocation_keeps_the_planes_local() {
     assert_eq!(pool.index_level(Level(2)).len(), 5);
     assert_eq!(pool.index_level(Level(3)).len(), 5);
 
-    // The gc from one root: the rest of the corpus dies, the dead
+    // The garbage collection from one root: the rest of the corpus dies, the dead
     // threshold (one quarter of the slots) fires the compaction.
     let root = maps[4 * 5 + 4];
     let root_form = pool.resolve(root).expect("the root resolves");
-    let stats = pool.gc(&[root, pool.default_terminal()]);
+    let stats = pool.collect_garbage(&[root, pool.default_terminal()]);
     assert_eq!(
         stats,
-        StatsGc {
+        StatsCollection {
             live: 6,
             collected: 56,
             compaction: true,
             mark_bytes: 16
         },
-        "the gc counts its live set, its dead slots and its bitmap"
+        "the garbage collection counts its live set, its dead slots and its bitmap"
     );
     assert_eq!(pool.metrics().compactions, 1, "the profiled compaction ran");
     // The remap covers every slot of the pool; the live ids and only
@@ -121,7 +121,7 @@ fn test_c5_colocation_keeps_the_planes_local() {
         arcs: old_arcs,
     } = &root_form
     else {
-        panic!("the root was a node before the gc");
+        panic!("the root was a node before the garbage collection");
     };
     assert_eq!(level, *old_level, "the level survives the compaction");
     for ((old_key, old_target), (key, target)) in old_arcs.iter().zip(arcs.iter()) {
@@ -190,10 +190,10 @@ fn test_c5_colocation_keeps_the_planes_local() {
         12,
         "the three chains and the two terminals"
     );
-    let stats = pool.gc(&[root, second_live, pool.default_terminal()]);
+    let stats = pool.collect_garbage(&[root, second_live, pool.default_terminal()]);
     assert_eq!(
         stats,
-        StatsGc {
+        StatsCollection {
             live: 10,
             collected: 2,
             compaction: false,

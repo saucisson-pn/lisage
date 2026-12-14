@@ -13,7 +13,7 @@
 //! contract of `classes` (the exact degrees inline at the stride
 //! `8·d + header`, ADR-0106 proposed), the unique table without form
 //! clone (`unique`, MEM-14) and the shadow-plane level index. The
-//! mark-and-sweep GC and the profiled compaction with its remap
+//! mark-and-sweep garbage collection and the profiled compaction with its remap
 //! (`biplan`) land in the next commit. The pool stays blind: the accumulated channel history
 //! never enters storage, it lives on the edges, carried by the
 //! caller. The section base of each node - the reading convention of
@@ -23,7 +23,7 @@
 //! channel-history term.
 //!
 //! The trace vocabulary of M2-9 is frozen (ten events, ADR-0104,
-//! draft), so the gc narrates nothing: it returns its `StatsGc`.
+//! draft), so it narrates nothing: it returns its `StatsCollection`.
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -38,7 +38,7 @@ use lisage_algebra::interface::{
 };
 use lisage_algebra::reduction::{self, Reduced};
 
-use crate::biplan::{IndexLevels, MetricsPool, Plan, StatsGc, threshold_reached};
+use crate::biplan::{IndexLevels, MetricsPool, Plan, StatsCollection, threshold_reached};
 use crate::classes::{ClassArenaDyn, ClassMap, ClassMetrics, mark_of, new_arena, set_mark};
 use crate::observer::{CoreEvent, Observer, ReductionRule};
 use crate::unique::{TableUnique, hash_key};
@@ -80,7 +80,7 @@ pub struct Arena<C: Controller> {
     bases: BTreeMap<NodeId, Option<C::Argument>>,
     /// Shadow-plane index: the live nodes of each level.
     index_levels: IndexLevels,
-    /// Interning and GC counters.
+    /// Interning and garbage-collection counters.
     metrics: MetricsPool,
     /// Remapping table of the last compaction, keyed by the old
     /// `NodeId`: `remap[old] = Some(new)`, `None` for a collected slot.
@@ -177,7 +177,7 @@ where
             .sum()
     }
 
-    /// Pool metrics: the interning counters and the GC counters.
+    /// Pool metrics: the interning counters and the garbage-collection counters.
     pub fn metrics(&self) -> MetricsPool {
         self.metrics
     }
@@ -213,7 +213,7 @@ where
 
     /// Remapping table of the last compaction, keyed by the old
     /// `NodeId`: `remap[old] = Some(new)`, `None` for a collected
-    /// slot. Empty when the last GC did not compact.
+    /// slot. Empty when the last garbage collection did not compact.
     pub fn last_remap(&self) -> &BTreeMap<NodeId, Option<NodeId>> {
         &self.remap
     }
@@ -259,13 +259,13 @@ where
         node
     }
 
-    /// Mark-and-sweep GC from the given roots: the unreachable nodes
+    /// Mark-and-sweep garbage collection from the given roots: the unreachable nodes
     /// become tombstones (removed from the unique table and the
     /// shadow index); when the dead threshold is reached, the
     /// profiled compaction runs and fills the remap table. Silent by
     /// construction: the trace vocabulary of M2-9 is frozen, the
-    /// statistics travel in the returned `StatsGc`.
-    pub fn gc(&mut self, roots: &[NodeId]) -> StatsGc {
+    /// statistics travel in the returned `StatsCollection`.
+    pub fn collect_garbage(&mut self, roots: &[NodeId]) -> StatsCollection {
         let class_bits = self.class_map.class_bits;
         // Marking: one bitmap per class arena, one bit per slot
         // (MEM-10); the children read through the arena contract - the
@@ -340,13 +340,13 @@ where
                 }
             }
         }
-        self.metrics.gc += 1;
+        self.metrics.collections += 1;
         self.metrics.live = live;
         self.metrics.dead += collected;
         if compaction {
             self.metrics.compactions += 1;
         }
-        StatsGc {
+        StatsCollection {
             live,
             collected,
             compaction,
@@ -361,7 +361,7 @@ where
     /// rebuilt from its records - the hash-consing key embeds the arc
     /// targets, which the remap just rewrote, so the stale hash tags
     /// would send a re-intern to the wrong bucket, duplicate the
-    /// node and break C1. Reserved for the `gc` path, which has
+    /// node and break C1. Reserved for the `collect_garbage` path, which has
     /// already dropped the dead records.
     fn compacter(&mut self) -> BTreeMap<NodeId, Option<NodeId>> {
         let class_bits = self.class_map.class_bits;
@@ -828,7 +828,8 @@ mod tests {
         }
     }
 
-    /// Ranked key algebra over the card-5 cell universe of the gc
+    /// Ranked key algebra over the card-5 cell universe of the
+    /// garbage-collection
     /// corpus (M2-11): the five legal cells spell their own rank.
     struct CellKeys;
 
@@ -1050,7 +1051,7 @@ mod tests {
     }
 
     /// Groupless reading over the card-5 cell universe (M2-11): the
-    /// gc corpus of the two-plane pool - no designated group, so no
+    /// garbage-collection corpus of the two-plane pool - no designated group, so no
     /// section bases, the corpus is all storage.
     struct CorpusReading {
         keys: CellKeys,
@@ -1179,7 +1180,7 @@ mod tests {
         }
     }
 
-    /// The map corpus of the gc tests (M2-11): two positions over
+    /// The map corpus of the garbage-collection tests (M2-11): two positions over
     /// the five cells, one presence level and one value level per
     /// position, built bottom-up like the ring corpus of the bench.
     fn build_map(arena: &mut Arena<CorpusReading>, cells: [u8; 2]) -> NodeId {
@@ -1693,10 +1694,10 @@ mod tests {
         let second_live = build_map(&mut arena, [4, 0]);
         let garbage = build_map(&mut arena, [0, 4]);
         assert_eq!(arena.node_count(), 12, "the corpus holds 12 slots");
-        let stats = arena.gc(&[root, second_live, arena.default_terminal()]);
+        let stats = arena.collect_garbage(&[root, second_live, arena.default_terminal()]);
         assert_eq!(
             stats,
-            StatsGc {
+            StatsCollection {
                 live: 10,
                 collected: 2,
                 compaction: false,
@@ -1716,7 +1717,7 @@ mod tests {
         );
         assert_eq!(arena.unique_len(), 8, "the two live chains of 4 nodes");
         assert_eq!(arena.last_remap().len(), 0, "the remap stays empty");
-        assert_eq!(arena.metrics().gc, 1);
+        assert_eq!(arena.metrics().collections, 1);
         assert_eq!(arena.metrics().dead, 2);
         assert_eq!(arena.metrics().live, 10);
     }
@@ -1783,11 +1784,11 @@ mod tests {
             "every intern counts a creation, got {}",
             arena.metrics().creations
         );
-        assert_eq!(arena.metrics().compactions, 0, "no gc yet");
+        assert_eq!(arena.metrics().compactions, 0, "no garbage collection yet");
         build_map(&mut arena, [0, 3]);
         build_map(&mut arena, [1, 2]);
         build_map(&mut arena, [3, 0]);
-        let stats = arena.gc(&[root, arena.default_terminal()]);
+        let stats = arena.collect_garbage(&[root, arena.default_terminal()]);
         assert!(stats.compaction, "the profiled compaction fires");
         assert_eq!(
             arena.metrics().compactions,
@@ -1806,10 +1807,10 @@ mod tests {
         build_map(&mut arena, [3, 0]);
         let total = arena.node_count();
         assert_eq!(total, 18, "2 terminals + 4 maps of 4 disjoint nodes");
-        let stats = arena.gc(&[root, arena.default_terminal()]);
+        let stats = arena.collect_garbage(&[root, arena.default_terminal()]);
         assert_eq!(
             stats,
-            StatsGc {
+            StatsCollection {
                 live: 6,
                 collected: 12,
                 compaction: true,
@@ -1882,7 +1883,7 @@ mod tests {
         }
         let (handle, _) = arena.create(&0, Anchor(1), node_form(&[(1, 1)]));
         let live = handle.node;
-        let stats = arena.gc(&[live, arena.default_terminal()]);
+        let stats = arena.collect_garbage(&[live, arena.default_terminal()]);
         assert!(stats.compaction, "the dead threshold fires the compaction");
         let new_live = arena
             .last_remap()

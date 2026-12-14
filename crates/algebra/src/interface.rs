@@ -726,7 +726,6 @@ const DENSE_ARCS_FACTOR: u64 = 12;
 
 const OPTION_PRESENT: u8 = 1;
 const OPTION_ABSENT: u8 = 0;
-
 /// Key-width boundaries (MEM-16): a level narrows to `U8` up to
 /// 8 bits of cardinality, to `U16` up to 16 bits.
 const KEY_WIDTH_U8_BOUND: u64 = 1 << 8;

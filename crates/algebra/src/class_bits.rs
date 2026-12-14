@@ -37,6 +37,9 @@ pub const TERMINAL_CLASS: u32 = 0;
 /// nibble of M4-2.
 pub const TAG_BITS: u32 = 4;
 
+/// Total bit width of the `NodeId` identifier.
+pub const NODE_ID_BITS: u32 = 32;
+
 /// Complement bit of the tag field (bit 0, CUDD-style edge
 /// transformer).
 pub const TAG_COMPLEMENT: u32 = 0b0001;
@@ -78,21 +81,21 @@ where
 impl NodeId {
     /// Number of index bits for a class field of `class_bits` bits:
     /// the tag field ([`TAG_BITS`]) sits on top of the identifier, so
-    /// the index gets `32 − TAG_BITS − class_bits` low bits.
+    /// the index gets `NODE_ID_BITS − TAG_BITS − class_bits` low bits.
     pub fn index_bits(class_bits: u32) -> u32 {
         assert!(
-            class_bits + TAG_BITS <= 32,
-            "class field wider than the 32-bit identifier"
+            class_bits + TAG_BITS <= NODE_ID_BITS,
+            "class field wider than the NODE_ID_BITS-wide identifier"
         );
-        32 - TAG_BITS - class_bits
+        NODE_ID_BITS - TAG_BITS - class_bits
     }
 
     /// Catch-all class value for a class field of `class_bits` bits
     /// (`2^b − 1`): degrees beyond the window land here.
     pub fn catch_all_class(class_bits: u32) -> u32 {
         assert!(
-            class_bits <= 32,
-            "class field wider than the 32-bit identifier"
+            class_bits <= NODE_ID_BITS,
+            "class field wider than the NODE_ID_BITS-wide identifier"
         );
         ((1u64 << class_bits) - 1) as u32
     }
@@ -107,7 +110,7 @@ impl NodeId {
 
     /// Encode `(tag, class, index)` into a `NodeId` (MEM-13): tag in
     /// the highest [`TAG_BITS`] bits, class in the next `class_bits`
-    /// bits, index in the low `32 − TAG_BITS − class_bits` bits.
+    /// bits, index in the low `NODE_ID_BITS − TAG_BITS − class_bits` bits.
     pub fn encode_tagged(tag: u32, class: u32, index: u32, class_bits: u32) -> NodeId {
         let index_bits = Self::index_bits(class_bits);
         assert!(
@@ -123,8 +126,9 @@ impl NodeId {
             "index {index} out of the {index_bits}-bit index window"
         );
         NodeId(
-            (((tag as u64) << (32 - TAG_BITS)) | ((class as u64) << index_bits) | index as u64)
-                as u32,
+            (((tag as u64) << (NODE_ID_BITS - TAG_BITS))
+                | ((class as u64) << index_bits)
+                | index as u64) as u32,
         )
     }
 
@@ -140,14 +144,14 @@ impl NodeId {
     /// `(tag, class, index)`.
     pub fn decode_tagged(self, class_bits: u32) -> (u32, u32, u32) {
         let index_bits = Self::index_bits(class_bits);
-        let tag = (self.0 as u64 >> (32 - TAG_BITS)) as u32;
-        let class_mask = if class_bits == 32 {
+        let tag = (self.0 as u64 >> (NODE_ID_BITS - TAG_BITS)) as u32;
+        let class_mask = if class_bits == NODE_ID_BITS {
             u32::MAX
         } else {
             (1u32 << class_bits) - 1
         };
         let class = ((self.0 as u64 >> index_bits) as u32) & class_mask;
-        let index_mask = if index_bits == 32 {
+        let index_mask = if index_bits == NODE_ID_BITS {
             u32::MAX
         } else {
             (1u32 << index_bits) - 1
@@ -274,7 +278,7 @@ mod tests {
         for class_bits in 1..=CLASS_BITS_MAX {
             let index_bits = NodeId::index_bits(class_bits);
             let class = (1u32 << class_bits) - 2;
-            let index = if index_bits == 32 {
+            let index = if index_bits == NODE_ID_BITS {
                 u32::MAX
             } else {
                 (1u32 << index_bits) - 1

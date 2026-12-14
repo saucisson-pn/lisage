@@ -104,7 +104,7 @@ impl ClassMap {
 pub struct ClassMetrics {
     /// Class identifier.
     pub class: u32,
-    /// Live nodes in the class after the last GC.
+    /// Live nodes in the class after the last garbage collection.
     pub live: u64,
     /// Peak of live nodes in the class.
     pub peak: u64,
@@ -160,7 +160,7 @@ where
     /// Move the node to another plane.
     fn set_plan(&mut self, plan: Plan);
 
-    /// Targets of the arcs, for GC marking.
+    /// Targets of the arcs, for garbage-collection marking.
     fn targets(&self) -> Vec<NodeId>;
 
     /// Semantic comparison against a form (unique table): the stored
@@ -370,7 +370,7 @@ where
     /// narrow).
     fn push_form(&mut self, plan: Plan, form: Form<A::Key, Payload>, keys: &A) -> Option<u32>;
 
-    /// Targets of a live slot, for GC marking.
+    /// Targets of a live slot, for garbage-collection marking.
     fn targets(&self, index: u32) -> Vec<NodeId>;
 
     /// Semantic comparison of a live slot against a form (the unique
