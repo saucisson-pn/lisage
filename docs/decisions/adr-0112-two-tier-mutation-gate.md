@@ -38,14 +38,15 @@ catalogued in `docs/gates.md`):
 
 1. **Tier 1, `mutants-diff`, blocking per PR.** Scope: the Rust files
    changed between the merge base of the PR head and `daily`, new code
-   included. The run is sharded round-robin across 4 CI jobs running in
-   parallel with the rest of the quality gate (never sequential, never
-   dependent on the E2E or web gates). Gate criterion: **zero surviving
-   mutants in changed code** - no per-PR baseline arithmetic. Wall-clock
-   budget: under 20 minutes for a mid-size PR; if exceeded, narrow the
-   scope to new functions rather than raise the budget. Driver:
-   `tools/mutants_gate.sh diff` (tested by `tools/test_mutants_gate.sh`,
-   run via `make tools-test`).
+   included. The run is sharded round-robin across 8 CI jobs (widened
+   from 4 by PR #153 after shard 0 of PR #91 exceeded the job timeout)
+   running in parallel with the rest of the quality gate (never
+   sequential, never dependent on the E2E or web gates). Gate
+   criterion: **zero surviving mutants in changed code** - no per-PR
+   baseline arithmetic. Wall-clock budget: under 20 minutes for a
+   mid-size PR; if exceeded, narrow the scope to new functions rather
+   than raise the budget. Driver: `tools/mutants_gate.sh diff` (tested
+   by `tools/test_mutants_gate.sh`, run via `make tools-test`).
 2. **Tier 2, `mutants-audit`, periodic full audit.** Full-workspace
    `cargo mutants` on `daily`, weekly, non-blocking per PR. Each run
    archives its report (score, survivor list) as a CI artifact; the
@@ -89,6 +90,32 @@ equivalent mutant (fixing_policy default) is excluded by name. The
 gate therefore correctly reports PR #91's head as red until the
 remaining survivors in merge/filter/lookup/hasher internals are pinned
 or scoped out - the verdict stays binding, no score arithmetic.
+
+## Local-run policy (2026-12-13 amendment)
+
+Mutation verification runs in CI; locally, the only mutation command
+anyone needs is one capped shard. The policy is mechanical, not
+disciplinary (P6: an agent under a passing constraint adjusts the
+oracle, not its behavior):
+
+- `mutants-audit` (tier 2) is CI-owned: `tools/mutants_gate.sh audit`
+  refuses to run outside CI (the weekly schedule and the artifact
+  upload live in CI; the committed log is updated at closeout). A
+  local full-workspace run replays one cargo build and test run per
+  mutant on a single host, for a verdict CI produces anyway.
+- `mutants-diff` (tier 1) outside CI is capped to one shard
+  (`SHARD=0 SHARDS=1`, the Makefile default) with `--jobs 2` passed to
+  cargo-mutants; a local multi-shard run is refused. Each shard is a
+  CI job on its own runner; replaying the matrix locally is what
+  asphyxiates the workstation.
+- `--print-command` prints the cargo command a shard would run,
+  without running it; it is the sanctioned way to inspect a shard
+  locally.
+- The incident that motivated the amendment: a local attempt to
+  reproduce the CI shard matrix ran parallel cargo-mutants builds
+  until the WSL2 VM exhausted its memory and died mid-run
+  (2026-12-13). The oracle was not wrong; reproducing it locally was.
+  Reproducing CI is what the re-push and `make probe-merge` are for.
 
 ## Options considered
 

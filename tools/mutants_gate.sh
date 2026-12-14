@@ -1,24 +1,37 @@
 #!/usr/bin/env bash
 # Mutation gate driver (ADR-0112, draft).
 #
-#   tools/mutants_gate.sh diff  --base REF --head REF [--shard N] [--shards M] [--list-files]
+#   tools/mutants_gate.sh diff  --base REF --head REF [--shard N] [--shards M] [--list-files] [--print-command]
 #   tools/mutants_gate.sh audit [--report PATH]
 #
 # diff: tier 1, blocking per PR. Mutates only the Rust files changed
 # between the merge base of --base and --head (the PR diff), sharded
 # round-robin across --shards runners. Zero surviving mutants is the
-# gate; any MISSED line fails the shard.
+# gate; any MISSED line fails the shard. --print-command prints the
+# cargo command the shard would run, without running it.
 #
 # audit: tier 2, periodic full-workspace run on daily. Appends one
 # line per run to the append-only report (docs/mutants-audit.log);
 # the workspace floor lives in mutants-baseline.txt and is enforced
 # only at milestone closeout, not per PR.
+#
+# Local-run policy (ADR-0112, 2026-12-13 amendment): mutation
+# verification runs in CI. Outside CI (CI is not "true"), audit mode
+# is refused outright - a full-workspace run replays one cargo build
+# and test run per mutant on a single host - and diff runs are
+# capped to one shard with --jobs 2: shards are CI jobs, one runner
+# each, and replaying the shard matrix on one workstation
+# asphyxiated it (the WSL incident: parallel local shard runs
+# exhausted the VM's memory and killed it mid-run).
 set -euo pipefail
 
 # In-job parallelism of a tier-1 shard: matches the 4-vCPU CI runners
 # and keeps local runs within memory (a full nproc run OOMs a
 # developer box).
 readonly SHARD_JOBS=4
+# Local-run concurrency cap (ADR-0112 local-run policy): a workstation runs
+# one shard at two jobs, never the CI matrix.
+readonly LOCAL_SHARD_JOBS=2
 
 # Per-mutant timeout in seconds: hanging mutants are killed, not
 # survived, so they cannot eat the shard budget.
@@ -36,7 +49,7 @@ changed_rust_files() {
 }
 
 cmd_diff() {
-    local base=origin/daily head=HEAD shard=0 shards=1 list_only=0 budget_seconds=1200 changed_lines=0
+    local base=origin/daily head=HEAD shard=0 shards=1 list_only=0 print_only=0 budget_seconds=1200 changed_lines=0
     local started_at
     started_at=$(date +%s)
     while [ $# -gt 0 ]; do
@@ -46,6 +59,7 @@ cmd_diff() {
             --shard) shard=$2; shift 2 ;;
             --shards) shards=$2; shift 2 ;;
             --list-files) list_only=1; shift ;;
+            --print-command) print_only=1; shift ;;
             --changed-lines) changed_lines=1; shift ;;
             *) echo "unknown argument: $1" >&2; exit 64 ;;
         esac
@@ -79,6 +93,25 @@ cmd_diff() {
     for file in "${selected[@]}"; do
         args+=(-f "$file")
     done
+    # ADR-0112 local-run policy: outside CI, one shard and capped
+    # concurrency - the CI shard matrix is one runner per shard, and a
+    # local replay of it killed the workstation (see the ADR).
+    if [ "${CI:-}" != "true" ]; then
+        args+=(--jobs "$LOCAL_SHARD_JOBS")
+    fi
+    if [ "$print_only" -eq 1 ]; then
+        if [ "${CI:-}" != "true" ] && [ "$shards" -gt 1 ]; then
+            echo "mutants-diff: note: local multi-shard runs are refused (ADR-0112 local-run policy); printing the CI shard command anyway" >&2
+        fi
+        printf 'cargo'
+        printf ' %q' "${args[@]}"
+        printf '\n'
+        return 0
+    fi
+    if [ "${CI:-}" != "true" ] && [ "$shards" -gt 1 ]; then
+        echo "mutants-diff: FAIL, refusing a local ${shards}-way shard run: shards are CI jobs, one runner each; locally run SHARD=0 SHARDS=1 (ADR-0112 local-run policy)" >&2
+        return 1
+    fi
     # Documented equivalent mutants (tools/mutants-diff-exclusions.txt,
     # one regex per line with its evidence reason as a comment): a mutant
     # whose replacement is observationally identical to the original
@@ -165,6 +198,13 @@ cmd_diff() {
 }
 
 cmd_audit() {
+    # ADR-0112 local-run policy: tier 2 is CI-owned (gates.yaml:
+    # schedule=weekly on daily, report=CI artifact). A full-workspace
+    # mutation run is never a local command.
+    if [ "${CI:-}" != "true" ]; then
+        echo "mutants-audit: FAIL, the audit is CI-owned (ADR-0112 local-run policy); read docs/mutants-audit.log and the CI artifacts instead of re-running the full workspace locally" >&2
+        return 1
+    fi
     local report=docs/mutants-audit.log
     while [ $# -gt 0 ]; do
         case "$1" in
