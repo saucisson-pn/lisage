@@ -16,6 +16,7 @@
 
 pub mod arena;
 pub mod biplan;
+pub mod classes;
 pub mod error;
 pub mod inplace;
 pub mod observer;
