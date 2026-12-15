@@ -292,6 +292,19 @@ fn test_pnml_the_name_annotation_is_optional() {
     assert_eq!(network.places[1].name, None);
 }
 
+/// The name text must sit in a `text` sub-element: a `name` wrapping an
+/// unexpected element reads `None` (pins the `name == ELEMENT_TEXT`
+/// guard in `text_direct_or_in_text` against the always-true mutant).
+#[test]
+fn test_pnml_name_with_unexpected_sub_element_reads_none() {
+    let document = PnmlDocument(
+        r#"<?xml version="1.0"?><pnml><net id="t"><page id="page"><place id="p0"><name><unexpected>hello</unexpected></name></place></page></net></pnml>"#
+            .to_string(),
+    );
+    let network = NetworkPetri::from_pnml(&document).expect("net parsed");
+    assert_eq!(network.places[0].name, None);
+}
+
 /// The binary's exit status is observable: no arguments is a usage
 /// error (exit code 2), pinning `main -> ExitCode` against the
 /// `Default::default()` mutant, which would always exit 0.
