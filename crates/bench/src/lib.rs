@@ -12,6 +12,7 @@ pub mod philosophers;
 pub mod pnml;
 pub mod triptych;
 pub mod window;
+pub mod witness_bdd;
 pub mod xml;
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
