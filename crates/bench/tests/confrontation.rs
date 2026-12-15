@@ -307,6 +307,31 @@ fn test_pnml_name_with_unexpected_sub_element_reads_none() {
     assert_eq!(network.places[0].name, None);
 }
 
+/// The `measure-charge` subcommand is dispatched to its own handler:
+/// a small LCG charge measures successfully (exit code 0, one JSON
+/// line on stdout). Pins the `Some("measure-charge")` match arm of
+/// `main` against the delete-arm mutant (which would fall through to
+/// the usage error) and the `number_variables == 0` guard of
+/// `charge_table` against the `!=` mutant (which would refuse every
+/// valid count).
+#[test]
+fn test_the_binary_measures_an_lcg_charge() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_confrontation"))
+        .args(["measure-charge", "alea-lcg", "4"])
+        .output()
+        .expect("the confrontation binary runs");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).expect("stdout is utf-8");
+    assert!(
+        stdout.contains("\"tool\":\"lisage\""),
+        "the lisage lane reports itself: {stdout}"
+    );
+    assert!(
+        stdout.contains("\"nodes\":"),
+        "the measurement line carries the node count: {stdout}"
+    );
+}
+
 /// The binary's exit status is observable: no arguments is a usage
 /// error (exit code 2), pinning `main -> ExitCode` against the
 /// `Default::default()` mutant, which would always exit 0.

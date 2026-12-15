@@ -306,6 +306,18 @@ mod tests {
     use lisage_core::interface::ArcRun;
     use lisage_core::transduction::ANCHOR;
 
+    /// The rank of a key is its own value below the presence
+    /// cardinality and absent at or above it (pins the
+    /// `< CARDINALITY_PRESENCE` guard of `rank` against the `==`
+    /// mutant, which would read key 0 as absent).
+    #[test]
+    fn the_rank_of_a_key_is_its_value_below_the_cardinality() {
+        let keys = PresenceKeys;
+        assert_eq!(keys.rank(Level(0), &0), Some(0));
+        assert_eq!(keys.rank(Level(0), &1), Some(1));
+        assert_eq!(keys.rank(Level(0), &2), None);
+    }
+
     #[test]
     fn the_dont_care_profile_absorbs_the_designated_edge_by_value() {
         let mut pool = pool_dont_care();

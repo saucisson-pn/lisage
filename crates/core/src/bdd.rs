@@ -295,6 +295,18 @@ where
 mod tests {
     use super::*;
     use crate::arena::Arena;
+
+    /// The rank of a key is its own value below the cardinality and
+    /// absent at or above it (pins the `< CARDINALITY_BDD` guard of
+    /// `rank` against the `>` mutant, which would read key 0 as absent).
+    #[test]
+    fn the_rank_of_a_key_is_its_value_below_the_cardinality() {
+        let keys = BddKeys::new(2);
+        assert_eq!(keys.rank(Level(0), &0), Some(0));
+        assert_eq!(keys.rank(Level(0), &1), Some(1));
+        assert_eq!(keys.rank(Level(0), &2), None);
+    }
+
     use crate::observer::NoOperationObserver;
     use crate::transduction::ANCHOR;
     use lisage_algebra::interface::ControllerId;
