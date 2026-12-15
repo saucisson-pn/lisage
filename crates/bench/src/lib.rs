@@ -13,7 +13,9 @@
 //! ([`witness_bdd`]) that pins the cross-check constants in CI. The
 //! instance installations of M2-16 (issue #28) sit over the pool: the
 //! sentential installation through the vtree ([`sdd`]) is the C6
-//! completeness test - no ad hoc extension of the kernel.
+//! completeness test - no ad hoc extension of the kernel; the ZDD
+//! instance ([`zdd`]) pins the presence triples of the instance
+//! table and the A8 restorations.
 
 pub mod charges;
 pub mod confrontation;
@@ -25,6 +27,7 @@ pub mod triptych;
 pub mod window;
 pub mod witness_bdd;
 pub mod xml;
+pub mod zdd;
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
 pub fn crate_name() -> &'static str {
