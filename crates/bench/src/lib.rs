@@ -11,6 +11,7 @@ pub mod forms;
 pub mod philosophers;
 pub mod triptych;
 pub mod window;
+pub mod xml;
 
 /// The crate name, pinned so the skeleton test asserts crate behavior.
 pub fn crate_name() -> &'static str {
