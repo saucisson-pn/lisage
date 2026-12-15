@@ -12,6 +12,7 @@
 //! (ADR-0107), and the independent mini-BDD witness
 //! ([`witness_bdd`]) that pins the cross-check constants in CI.
 
+pub mod charges;
 pub mod confrontation;
 pub mod forms;
 pub mod philosophers;
