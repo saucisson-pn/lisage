@@ -15,11 +15,13 @@
 //! sentential installation through the vtree ([`sdd`]) is the C6
 //! completeness test - no ad hoc extension of the kernel; the ZDD
 //! instance ([`zdd`]) pins the presence triples of the instance
-//! table and the A8 restorations.
+//! table and the A8 restorations; the HSDD tower ([`hsdd`]) benches
+//! the storage and fold core of the hierarchical spike.
 
 pub mod charges;
 pub mod confrontation;
 pub mod forms;
+pub mod hsdd;
 pub mod philosophers;
 pub mod pnml;
 pub mod sdd;
