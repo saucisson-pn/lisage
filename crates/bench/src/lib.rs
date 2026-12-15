@@ -10,13 +10,17 @@
 //! #27): the truth tables of the LCG, CNF and PNML charges, their
 //! standard stdin serialization for the containerized witnesses
 //! (ADR-0107), and the independent mini-BDD witness
-//! ([`witness_bdd`]) that pins the cross-check constants in CI.
+//! ([`witness_bdd`]) that pins the cross-check constants in CI. The
+//! instance installations of M2-16 (issue #28) sit over the pool: the
+//! sentential installation through the vtree ([`sdd`]) is the C6
+//! completeness test - no ad hoc extension of the kernel.
 
 pub mod charges;
 pub mod confrontation;
 pub mod forms;
 pub mod philosophers;
 pub mod pnml;
+pub mod sdd;
 pub mod triptych;
 pub mod window;
 pub mod witness_bdd;
