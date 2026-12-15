@@ -14,10 +14,14 @@ pair. The witnesses receive the exact charge serialized by the
 repository's own dumper (confrontation dump-charge, crates/bench),
 and nodes / satisfactions must be identical across tools for the
 same charge - any divergence invalidates the campaign (exit 1).
-The lisage measurement lane lands with M2-16 (issue #28): lisage
-is accepted in --tools and fails staged until then.
+The lisage measurement lane (M2-16, issue #28): lisage in --tools
+runs the repository's own classic BDD instance (confrontation
+measure-charge, crates/bench) as a fresh host process per
+measurement - no container; the process reports its own peak and
+the campaign enforces the same 1 GB rule on that report.
 
-Local only, never run in CI (ADR-0107); Docker required.
+Local only, never run in CI (ADR-0107); Docker required for the
+witnesses (the lisage lane runs on the host).
 """
 
 from __future__ import annotations
@@ -67,6 +71,7 @@ DEFAULT_REGISTER = Path("bench-results") / "machines.md"
 MEMORY_LIMIT = "1g"
 PATH_SEGMENT_PATTERN = re.compile(r"[0-9A-Za-z][0-9A-Za-z_-]*")
 RUN_IDENTIFIER_TIMESTAMP_FORMAT = "%Y%m%dT%H%M%SZ"
+MEMORY_LIMIT_KIB = 1 << 20
 
 # Containerized witnesses (ADR-0107, local only): image and stdin command
 # of each external tool. oxidd_environment carries per-charge environment
@@ -221,16 +226,19 @@ CHARGES: tuple[Charge, ...] = (
         label=ChargeLabel("cnf-uf20-01"),
         kind="cnf",
         path=Path("crates/bench/models/uf20-01.cnf"),
+        tools=(*DEFAULT_TOOLS, "lisage"),
     ),
     Charge(
         label=ChargeLabel("pnml-swimmingpool-1"),
         kind="pnml",
         path=Path("crates/bench/models/SwimmingPool-1.pnml"),
+        tools=(*DEFAULT_TOOLS, "lisage"),
     ),
     Charge(
         label=ChargeLabel("pnml-erk-000001"),
         kind="pnml",
         path=Path("crates/bench/models/erk-000001.pnml"),
+        tools=(*DEFAULT_TOOLS, "lisage"),
     ),
 )
 
@@ -242,12 +250,23 @@ CHARGES: tuple[Charge, ...] = (
 # campaign report; the default image stays the reference).
 OXIDD_CAPACITY_CROSSOVER: int = 1 << 23
 CROSSOVER_CHARGES: tuple[Charge, ...] = (
-    Charge(label=ChargeLabel("alea-lcg-20"), kind="alea-lcg", parameters=("20",)),
-    Charge(label=ChargeLabel("alea-lcg-22"), kind="alea-lcg", parameters=("22",)),
+    Charge(
+        label=ChargeLabel("alea-lcg-20"),
+        kind="alea-lcg",
+        parameters=("20",),
+        tools=(*DEFAULT_TOOLS, "lisage"),
+    ),
+    Charge(
+        label=ChargeLabel("alea-lcg-22"),
+        kind="alea-lcg",
+        parameters=("22",),
+        tools=(*DEFAULT_TOOLS, "lisage"),
+    ),
     Charge(
         label=ChargeLabel("alea-lcg-24"),
         kind="alea-lcg",
         parameters=("24",),
+        tools=(*DEFAULT_TOOLS, "lisage"),
         oxidd_environment=(
             ("OXIDD_INNER_CAPACITY", str(OXIDD_CAPACITY_CROSSOVER)),
             ("OXIDD_APPLY_CACHE_CAPACITY", str(OXIDD_CAPACITY_CROSSOVER)),
@@ -257,11 +276,13 @@ CROSSOVER_CHARGES: tuple[Charge, ...] = (
         label=ChargeLabel("cnf-uf20-01"),
         kind="cnf",
         path=Path("crates/bench/models/uf20-01.cnf"),
+        tools=(*DEFAULT_TOOLS, "lisage"),
     ),
     Charge(
         label=ChargeLabel("pnml-swimmingpool-1"),
         kind="pnml",
         path=Path("crates/bench/models/SwimmingPool-1.pnml"),
+        tools=(*DEFAULT_TOOLS, "lisage"),
     ),
 )
 
@@ -397,6 +418,35 @@ def run_witness_measurement(
     return parse_measure_line(line=completed.stdout.strip())
 
 
+def run_lisage_measurement(*, binary: Path, charge: Charge) -> dict[str, object]:
+    """One lisage measurement: a fresh host process per measurement.
+
+    The lane runs the repository's own binary (measure-charge): the
+    charge generator is the same code the dump-charge lane
+    serializes, so the diagram is built from the same table the
+    witnesses receive. The process reports its own peak RSS; the
+    campaign enforces the 1 GB rule on that report - the host process
+    carries no container cap, the asymmetry is the disclosed price of
+    the in-tree lane (the witnesses stay container-capped).
+    """
+    completed = subprocess.run(
+        [str(binary), "measure-charge", charge.kind, *charge_parameters(charge=charge)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != EXIT_CODE_SUCCESS:
+        raise RuntimeError(f"lisage measurement failed: {completed.stderr.strip()}")
+    measure = parse_measure_line(line=completed.stdout.strip())
+    peak = measure["rss_max_kib"]
+    if peak > MEMORY_LIMIT_KIB:
+        raise RuntimeError(
+            f"lisage peak {peak} KiB exceeds the 1 GB cap "
+            f"({MEMORY_LIMIT_KIB} KiB): failed measurement, never a silent one"
+        )
+    return measure
+
+
 def write_run_readme(
     *,
     run_directory: Path,
@@ -459,18 +509,21 @@ def run_campaign(
         for tool in [selected for selected in tools if selected in charge.tools]:
             measures: list[MeasureLine] = []
             for _ in range(repetitions):
-                if not is_witness_tool(tool):
-                    raise ValueError(f"tool has no witness container: {tool}")
-                if charge_stdin is None:
-                    charge_stdin = dump_charge(binary=binary, charge=charge)
-                measure = run_witness_measurement(
-                    tool=tool,
-                    charge_stdin=charge_stdin,
-                    label=charge.label,
-                    oxidd_environment=charge.oxidd_environment
-                    if tool == "oxidd"
-                    else (),
-                )
+                if tool == "lisage":
+                    measure = run_lisage_measurement(binary=binary, charge=charge)
+                elif tool in WITNESS_IMAGES:
+                    if charge_stdin is None:
+                        charge_stdin = dump_charge(binary=binary, charge=charge)
+                    measure = run_witness_measurement(
+                        tool=tool,
+                        charge_stdin=charge_stdin,
+                        label=charge.label,
+                        oxidd_environment=charge.oxidd_environment
+                        if tool == "oxidd"
+                        else (),
+                    )
+                else:
+                    raise ValueError(f"unknown tool: {tool}")
                 # The witness reports its own charge label; the campaign
                 # identifies the charge by the campaign label, uniformly
                 # across tools.
@@ -540,7 +593,7 @@ def register(
         "--tools",
         type=str,
         default=",".join(DEFAULT_TOOLS),
-        help="Comma-separated tools: oxidd,cudd,libddd,sylvan,lisage (staged).",
+        help="Comma-separated tools: oxidd,cudd,libddd,sylvan,lisage (the host lane of M2-16).",
     )
     subparser.add_argument(
         "--charges",
@@ -611,8 +664,6 @@ def resolve_selection(
         for token in arguments.tools.split(",")
         if token.strip()
     ]
-    if "lisage" in tools:
-        raise ValueError("the lisage measurement lane lands with M2-16 (issue #28)")
     return charges, tools, parse_run_identifier(raw=arguments.run_id)
 
 

@@ -34,9 +34,12 @@ default, `--run-id` to override), created by
   wall-clock or RSS values from two different machines are never
   compared; a ratio read on one machine against its own witness
   baseline is.
-- The lisage measurement lane lands with M2-16 (issue #28): the
-  orchestrator accepts `lisage` in `--tools` and fails staged with
-  an explicit message until then.
+- The lisage measurement lane (M2-16, issue #28): `lisage` in
+  `--tools` runs the repository's own classic BDD instance
+  (confrontation measure-charge, crates/bench) as a fresh host
+  process per measurement - no container; the process reports its
+  own peak and the campaign enforces the same 1 GB rule on that
+  report (the witnesses stay container-capped).
 
 ## The machine register
 
