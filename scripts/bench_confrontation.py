@@ -1,0 +1,279 @@
+"""Confrontation orchestrator (M2-15, issue #27, ADR-0107 protocol).
+
+Runs the charges against each containerized witness - CUDD, Sylvan,
+OxiDD, libDDD - with **one fresh container per measurement** (the
+peak RSS is a whole-process measurement, it does not divide into
+in-process repetitions), each capped at 1 GB of memory. Raw JSONL
+lines are deposited in bench-results/<run-id>/<charge>-<tool>.jsonl,
+the aggregates (median, min, max) in
+bench-results/<run-id>/aggregates.json, and the run README carries
+the mandatory machine header and fingerprint.
+
+Fairness (protocol): same input, same object built, same cross-check
+pair. The witnesses receive the exact charge serialized by the
+repository's own dumper (confrontation dump-charge, crates/bench),
+and nodes / satisfactions must be identical across tools for the
+same charge - any divergence invalidates the campaign (exit 1).
+The lisage measurement lane lands with M2-16 (issue #28): lisage
+is accepted in --tools and fails staged until then.
+
+Local only, never run in CI (ADR-0107); Docker required.
+"""
+
+import json
+import re
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Literal, NewType, TypedDict, TypeGuard
+
+# The witness tool set is closed (checklist section 3): a literal union
+# carries it at the type level, the parser narrows CLI tokens into it.
+Tool = Literal["oxidd", "cudd", "libddd", "sylvan", "lisage"]
+WitnessTool = Literal["oxidd", "cudd", "libddd", "sylvan"]
+# The charge kinds of the repository's own dumper
+# (crates/bench/src/confrontation.rs), a closed set.
+ChargeKind = Literal["alea-lcg", "cnf", "pnml"]
+# A run identifier is one safe path segment under bench-results/.
+RunIdentifier = NewType("RunIdentifier", str)
+# A charge label is one safe path segment too: it names the deposit
+# files bench-results/<run-id>/<charge>-<tool>.jsonl (no '../evil').
+ChargeLabel = NewType("ChargeLabel", str)
+# The engine variants of the witness protocol (all witnesses are BDD).
+Variant = Literal["bdd"]
+
+WITNESS_TOOLS: tuple[Tool, ...] = ("oxidd", "cudd", "libddd", "sylvan")
+DEFAULT_TOOLS: tuple[Tool, ...] = WITNESS_TOOLS
+ACCEPTED_TOOLS: tuple[Tool, ...] = (*WITNESS_TOOLS, "lisage")
+VARIANTS: tuple[Variant, ...] = ("bdd",)
+DEFAULT_REPETITIONS = 5
+DEFAULT_OUTPUT_DIRECTORY = Path("bench-results")
+DEFAULT_BINARY = Path("target/release/confrontation")
+DEFAULT_REGISTER = Path("bench-results") / "machines.md"
+MEMORY_LIMIT = "1g"
+PATH_SEGMENT_PATTERN = re.compile(r"[0-9A-Za-z][0-9A-Za-z_-]*")
+RUN_IDENTIFIER_TIMESTAMP_FORMAT = "%Y%m%dT%H%M%SZ"
+
+# Containerized witnesses (ADR-0107, local only): image and stdin command
+# of each external tool. oxidd_environment carries per-charge environment
+# overrides for the OxiDD witness (capacities of the unique table / apply
+# cache).
+WITNESS_IMAGES: dict[WitnessTool, str] = {
+    "oxidd": "lisage-oxidd:latest",
+    "cudd": "lisage-cudd:latest",
+    "libddd": "lisage-libddd:latest",
+    "sylvan": "lisage-sylvan:latest",
+}
+WITNESS_COMMANDS: dict[WitnessTool, list[str]] = {
+    "oxidd": ["oxidd_count"],
+    "cudd": ["cudd_measure"],
+    "libddd": ["libddd_measure"],
+    "sylvan": ["sylvan_measure"],
+}
+
+MEASURE_KEYS = (
+    "tool",
+    "variant",
+    "charge",
+    "parameters",
+    "time_ms",
+    "rss_max_kib",
+    "nodes",
+    "satisfactions",
+)
+
+
+class MeasureLine(TypedDict):
+    """One parsed measurement line of the confrontation protocol.
+
+    parse_measure_line narrows every field at the boundary, so the
+    consumers read typed values and never cast: tool, variant and charge
+    are narrowed to their closed types, time_ms is a number, rss_max_kib /
+    nodes / satisfactions are integers (booleans excluded) and parameters
+    an object.
+    """
+
+    tool: Tool
+    variant: Variant
+    charge: ChargeLabel
+    parameters: dict[str, object]
+    time_ms: float
+    rss_max_kib: int
+    nodes: int
+    satisfactions: int
+
+
+def require_string(*, raw: dict[str, object], key: str, line: str) -> str:
+    """Narrow one witness-supplied field to a string."""
+    value = raw[key]
+    if not isinstance(value, str):
+        raise TypeError(f"measurement field {key} is not a string: {line!r}")
+    return value
+
+
+def require_int(*, raw: dict[str, object], key: str, line: str) -> int:
+    """Narrow one witness-supplied field to an integer (booleans excluded)."""
+    value = raw[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"measurement field {key} is not an integer: {line!r}")
+    return value
+
+
+def require_number(*, raw: dict[str, object], key: str, line: str) -> float:
+    """Narrow one witness-supplied field to a number (booleans excluded)."""
+    value = raw[key]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"measurement field {key} is not a number: {line!r}")
+    return float(value)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Charge:
+    """One confrontation charge: label, kind, parameters, optional input.
+
+    kind is the charge name of the dumper (alea-lcg, cnf, pnml);
+    parameters are the dumper arguments after the kind name
+    (alea-lcg <n>, cnf <path>, pnml <path>); when empty, the charge is
+    file-based and the single parameter is the input path. tools
+    restricts the witnesses measured for this charge. oxidd_environment
+    overrides the environment of the OxiDD witness for this charge
+    (unique-table / apply-cache capacities).
+    """
+
+    label: ChargeLabel
+    kind: ChargeKind
+    path: Path | None = None
+    parameters: tuple[str, ...] = ()
+    tools: tuple[Tool, ...] = DEFAULT_TOOLS
+    oxidd_environment: tuple[tuple[str, str], ...] = ()
+
+
+def parse_tool(raw: str) -> Tool:
+    """Narrow one CLI token to the closed tool set (parse, don't validate)."""
+    for tool in ACCEPTED_TOOLS:
+        if tool == raw:
+            return tool
+    raise ValueError(f"unknown tool: {raw}")
+
+
+def is_witness_tool(tool: Tool) -> TypeGuard[WitnessTool]:
+    """Narrow a tool to the containerized witnesses (lisage is staged)."""
+    return tool in WITNESS_TOOLS
+
+
+def parse_run_identifier(*, raw: str | None) -> RunIdentifier:
+    """Narrow the CLI run id to one safe path segment under bench-results/.
+
+    A bare string would allow path traversal (--run-id '../outside'), so
+    the boundary validates the format; the default is the UTC timestamp.
+    """
+    if raw is None:
+        return RunIdentifier(
+            datetime.now(UTC).strftime(RUN_IDENTIFIER_TIMESTAMP_FORMAT)
+        )
+    if PATH_SEGMENT_PATTERN.fullmatch(raw) is None:
+        raise ValueError(f"run id must match /{PATH_SEGMENT_PATTERN.pattern}/: {raw!r}")
+    return RunIdentifier(raw)
+
+
+def parse_charge_label(*, raw: str) -> ChargeLabel:
+    """Narrow a charge label to one safe path segment (it names deposit files)."""
+    if PATH_SEGMENT_PATTERN.fullmatch(raw) is None:
+        raise ValueError(
+            f"charge label must match /{PATH_SEGMENT_PATTERN.pattern}/: {raw!r}"
+        )
+    return ChargeLabel(raw)
+
+
+def parse_variant(raw: str) -> Variant:
+    """Narrow one protocol token to the closed variant set (parse, don't validate)."""
+    for variant in VARIANTS:
+        if variant == raw:
+            return variant
+    raise ValueError(f"unknown variant: {raw}")
+
+
+def charge_parameters(*, charge: Charge) -> tuple[str, ...]:
+    """Dumper arguments of a charge (default: the input path alone)."""
+    if charge.parameters:
+        return charge.parameters
+    if charge.path is not None:
+        return (str(charge.path),)
+    return ()
+
+
+CHARGES: tuple[Charge, ...] = (
+    Charge(
+        label=ChargeLabel("cnf-uf20-01"),
+        kind="cnf",
+        path=Path("crates/bench/models/uf20-01.cnf"),
+    ),
+    Charge(
+        label=ChargeLabel("pnml-swimmingpool-1"),
+        kind="pnml",
+        path=Path("crates/bench/models/SwimmingPool-1.pnml"),
+    ),
+    Charge(
+        label=ChargeLabel("pnml-erk-000001"),
+        kind="pnml",
+        path=Path("crates/bench/models/erk-000001.pnml"),
+    ),
+)
+
+# Crossover charges (M2-15, issue #27): alea-lcg at several n to track
+# time and RSS against the node count, plus two real charges - all
+# measured against every witness. alea-lcg-24 reaches ~1.4M nodes,
+# beyond the default 2^20 unique-table capacity of the OxiDD witness:
+# its capacities are raised via the environment (documented in the
+# campaign report; the default image stays the reference).
+OXIDD_CAPACITY_CROSSOVER: int = 1 << 23
+CROSSOVER_CHARGES: tuple[Charge, ...] = (
+    Charge(label=ChargeLabel("alea-lcg-20"), kind="alea-lcg", parameters=("20",)),
+    Charge(label=ChargeLabel("alea-lcg-22"), kind="alea-lcg", parameters=("22",)),
+    Charge(
+        label=ChargeLabel("alea-lcg-24"),
+        kind="alea-lcg",
+        parameters=("24",),
+        oxidd_environment=(
+            ("OXIDD_INNER_CAPACITY", str(OXIDD_CAPACITY_CROSSOVER)),
+            ("OXIDD_APPLY_CACHE_CAPACITY", str(OXIDD_CAPACITY_CROSSOVER)),
+        ),
+    ),
+    Charge(
+        label=ChargeLabel("cnf-uf20-01"),
+        kind="cnf",
+        path=Path("crates/bench/models/uf20-01.cnf"),
+    ),
+    Charge(
+        label=ChargeLabel("pnml-swimmingpool-1"),
+        kind="pnml",
+        path=Path("crates/bench/models/SwimmingPool-1.pnml"),
+    ),
+)
+
+
+def parse_measure_line(*, line: str) -> MeasureLine:
+    """Parse one JSONL measurement line, validating keys and value types.
+
+    The boundary is the only place witness-supplied values are trusted:
+    every field is narrowed here, so the consumers never cast.
+    """
+    raw = json.loads(line)
+    if not isinstance(raw, dict):
+        raise TypeError(f"measurement line is not an object: {line!r}")
+    missing = [key for key in MEASURE_KEYS if key not in raw]
+    if missing:
+        raise ValueError(f"measurement line misses keys {missing}: {line!r}")
+    parameters = raw["parameters"]
+    if not isinstance(parameters, dict):
+        raise TypeError(f"measurement field parameters is not an object: {line!r}")
+    return MeasureLine(
+        tool=parse_tool(raw=require_string(raw=raw, key="tool", line=line)),
+        variant=parse_variant(raw=require_string(raw=raw, key="variant", line=line)),
+        charge=parse_charge_label(raw=require_string(raw=raw, key="charge", line=line)),
+        parameters=parameters,
+        time_ms=require_number(raw=raw, key="time_ms", line=line),
+        rss_max_kib=require_int(raw=raw, key="rss_max_kib", line=line),
+        nodes=require_int(raw=raw, key="nodes", line=line),
+        satisfactions=require_int(raw=raw, key="satisfactions", line=line),
+    )
