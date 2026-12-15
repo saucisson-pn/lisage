@@ -13,7 +13,7 @@ DAY_TAG := daily-$(shell date +%F)
 .DEFAULT_GOAL := help
 .PHONY: help install fmt clippy nextest cov cov-pure deny bench-smoke web-lint web-test web-build web-i18n \
         english-only adr-sequence audit-cards labels check check-fast tools-test day-start \
-        review merge-pr sync-main verify-protection probe-merge loop loop-pool bench-confrontation machine-fingerprint clean
+        review merge-pr sync-main verify-protection probe-merge loop loop-pool bench-confrontation bench-positioning machine-fingerprint clean
 
 help: ## List available targets with their description.
 	@grep --extended-regexp '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -76,6 +76,20 @@ web-i18n: ## i18n completeness gate over the locale dictionaries (M1-7).
 
 bench-confrontation: ## Run the local witness confrontation campaign (M2-15, issue #27).
 	$(UV) run python -m scripts bench-confrontation
+
+# Positioning suite (M11-6, issue #165): one instance per workload family
+# (the crossover set: alea-lcg 20/22/24, cnf-uf20-01, pnml-swimmingpool-1),
+# every tool including the lisage host lane, 3 repetitions. Worst case by
+# construction: 5 charges x 5 tools x 3 repetitions x 40s bound = 50
+# minutes plus container overhead - under the one-hour budget of the
+# issue. The bound is CONFRONTATION_MEASUREMENT_TIMEOUT_SECONDS of the
+# orchestrator; the exhaustive campaign is bench-confrontation above, a
+# separate human act on a registered machine, never in CI (ADR-0107).
+bench-positioning: ## Run the positioning suite (M11-6, issue #165): bounded, worst case under one hour.
+	CONFRONTATION_MEASUREMENT_TIMEOUT_SECONDS=40 \
+	$(UV) run python -m scripts bench-confrontation --crossover \
+	  --tools oxidd,cudd,libddd,sylvan,lisage --repetitions 3 \
+	  --run-id positioning-$(shell date +%Y%m%dT%H%M%SZ)
 
 machine-fingerprint: ## Emit one JSON line fingerprinting this machine (M2-15, issue #27).
 	$(UV) run python -m scripts machine-fingerprint

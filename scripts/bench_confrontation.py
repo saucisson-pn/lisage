@@ -561,6 +561,14 @@ def write_run_readme(
             " (CONFRONTATION_CPUS); the lisage lane stays"
             " single-threaded on the host."
         ),
+        (
+            "- Witness usage disclosures (M11-1 audit, issue #160): "
+            "libddd runs as a raw DDD node store without homomorphisms, "
+            "automatic saturation or the SDD hierarchy - a floor of usage, "
+            "not its claim; oxidd workers, sylvan Lace workers and CUDD "
+            "slots come from the axis environment, the values this README "
+            "lists; the lisage lane is single-threaded (until #161)."
+        ),
         "- Cross-machine comparisons stay ratio-only (issue #27).",
         "",
         "## Machine (mandatory header)",
