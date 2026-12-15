@@ -560,6 +560,24 @@ mod tests {
     const BEACON_VALUES: &[u8] = &[0, 1];
 
     #[test]
+    fn unrank_stops_at_the_presence_cardinality() {
+        let keys = WorkshopKeys {
+            values: BEACON_VALUES.to_vec(),
+        };
+        // Presence axis (level 0, a multiple of LEVEL_STRIDE): the
+        // ranks below the cardinality unrank, the cardinality itself
+        // and beyond read None.
+        assert_eq!(keys.unrank(Level(0), 0), Some(ABSENT));
+        assert_eq!(keys.unrank(Level(0), 1), Some(PRESENT));
+        assert_eq!(keys.unrank(Level(0), PRESENCE_CARDINALITY), None);
+        assert_eq!(keys.unrank(Level(0), PRESENCE_CARDINALITY + 1), None);
+        // Value axis (level 1): the declared universe bounds the rank.
+        assert_eq!(keys.unrank(Level(1), 0), Some(0));
+        assert_eq!(keys.unrank(Level(1), 1), Some(1));
+        assert_eq!(keys.unrank(Level(1), 2), None);
+    }
+
+    #[test]
     fn the_empty_universe_crosses_typed() {
         let request = beacon_request();
         let error = validate(&request, &[]).unwrap_err();
