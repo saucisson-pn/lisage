@@ -18,16 +18,20 @@ The lisage measurement lane (M2-16, issue #28): lisage in --tools
 runs the repository's own classic BDD instance (confrontation
 measure-charge, crates/bench) as a fresh host process per
 measurement - no container; the process reports its own peak and
-the campaign enforces the same 1 GB rule on that report.
+the campaign enforces the same campaign-class cap
+(CONFRONTATION_MEMORY_LIMIT, default 1 GB) on that report.
 
 Local only, never run in CI (ADR-0107); Docker required for the
-witnesses (the lisage lane runs on the host).
+witnesses (the lisage lane runs on the host). Each measurement is
+optionally bounded by CONFRONTATION_MEASUREMENT_TIMEOUT_SECONDS: a
+timeout is a failed measurement, never a silent one (M11-4, #163).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import statistics
 import subprocess
@@ -68,10 +72,34 @@ DEFAULT_REPETITIONS = 5
 DEFAULT_OUTPUT_DIRECTORY = Path("bench-results")
 DEFAULT_BINARY = Path("target/release/confrontation")
 DEFAULT_REGISTER = Path("bench-results") / "machines.md"
-MEMORY_LIMIT = "1g"
+
+
+def memory_limit_kib(limit: str) -> int:
+    """Parse a campaign-class memory limit (<number>[k|m|g], default m) to KiB."""
+    digits = limit[:-1] if limit[-1].isalpha() else limit
+    unit = limit[-1].lower() if limit[-1].isalpha() else "m"
+    if not digits.isdigit() or unit not in {"k", "m", "g"}:
+        raise ValueError(f"memory limit must be <number>[k|m|g]: {limit!r}")
+    factor = {"k": 1, "m": 1 << 10, "g": 1 << 20}[unit]
+    return int(digits) * factor
+
+
+# Campaign-class memory cap (M11-4, issue #163): from
+# CONFRONTATION_MEMORY_LIMIT, default 1g, parsed once to the KiB the
+# host lane enforces - the witnesses take that same parsed KiB through
+# docker --memory, so every lane enforces the identical cap for any
+# class spelling (a bare number is MiB here, never docker's bytes).
+MEMORY_LIMIT = os.environ.get("CONFRONTATION_MEMORY_LIMIT", "1g")
 PATH_SEGMENT_PATTERN = re.compile(r"[0-9A-Za-z][0-9A-Za-z_-]*")
 RUN_IDENTIFIER_TIMESTAMP_FORMAT = "%Y%m%dT%H%M%SZ"
-MEMORY_LIMIT_KIB = 1 << 20
+MEMORY_LIMIT_KIB = memory_limit_kib(MEMORY_LIMIT)
+# Measurement bound (M11-4, issue #163): from
+# CONFRONTATION_MEASUREMENT_TIMEOUT_SECONDS, none when unset - a bound
+# is what keeps a bounded suite bounded (M11-6); a timeout is a failed
+# measurement, never a silent one.
+MEASUREMENT_TIMEOUT_SECONDS: float | None = None
+if _raw_timeout := os.environ.get("CONFRONTATION_MEASUREMENT_TIMEOUT_SECONDS", ""):
+    MEASUREMENT_TIMEOUT_SECONDS = float(_raw_timeout)
 
 # Containerized witnesses (ADR-0107, local only): image and stdin command
 # of each external tool. oxidd_environment carries per-charge environment
@@ -399,20 +427,45 @@ def run_witness_measurement(
 ) -> MeasureLine:
     """One external-witness measurement: a fresh container, charge on stdin.
 
-    The container is capped at 1 GB of memory (issue #27): a breach is a
-    failed measurement, never a silent one.
+    The container is capped at the campaign-class memory limit
+    (CONFRONTATION_MEMORY_LIMIT, default 1 GB, issue #27): a breach is
+    a failed measurement, never a silent one. A named container and
+    the measurement bound (CONFRONTATION_MEASUREMENT_TIMEOUT_SECONDS)
+    make a hung witness a killed, failed measurement (M11-4, #163).
     """
-    command = ["docker", "run", "--rm", "-i", "--memory", MEMORY_LIMIT]
+    container = f"confrontation-{label}-{tool}"
+    command = [
+        "docker",
+        "run",
+        "--rm",
+        "-i",
+        "--name",
+        container,
+        "--memory",
+        f"{MEMORY_LIMIT_KIB}k",
+    ]
     for key, value in oxidd_environment:
         command += ["-e", f"{key}={value}"]
     command += [WITNESS_IMAGES[tool], *WITNESS_COMMANDS[tool], label]
-    completed = subprocess.run(
-        command,
-        input=charge_stdin,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        completed = subprocess.run(
+            command,
+            input=charge_stdin,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=MEASUREMENT_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as timeout:
+        subprocess.run(
+            ["docker", "kill", container],
+            capture_output=True,
+            check=False,
+        )
+        raise RuntimeError(
+            f"{tool} measurement exceeded the bound of "
+            f"{MEASUREMENT_TIMEOUT_SECONDS}s: failed measurement, never a silent one"
+        ) from timeout
     if completed.returncode != EXIT_CODE_SUCCESS:
         raise RuntimeError(f"{tool} measurement failed: {completed.stderr.strip()}")
     return parse_measure_line(line=completed.stdout.strip())
@@ -429,19 +482,31 @@ def run_lisage_measurement(*, binary: Path, charge: Charge) -> dict[str, object]
     carries no container cap, the asymmetry is the disclosed price of
     the in-tree lane (the witnesses stay container-capped).
     """
-    completed = subprocess.run(
-        [str(binary), "measure-charge", charge.kind, *charge_parameters(charge=charge)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        completed = subprocess.run(
+            [
+                str(binary),
+                "measure-charge",
+                charge.kind,
+                *charge_parameters(charge=charge),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=MEASUREMENT_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as timeout:
+        raise RuntimeError(
+            "lisage measurement exceeded the bound of "
+            f"{MEASUREMENT_TIMEOUT_SECONDS}s: failed measurement, never a silent one"
+        ) from timeout
     if completed.returncode != EXIT_CODE_SUCCESS:
         raise RuntimeError(f"lisage measurement failed: {completed.stderr.strip()}")
     measure = parse_measure_line(line=completed.stdout.strip())
     peak = measure["rss_max_kib"]
     if peak > MEMORY_LIMIT_KIB:
         raise RuntimeError(
-            f"lisage peak {peak} KiB exceeds the 1 GB cap "
+            f"lisage peak {peak} KiB exceeds the campaign cap "
             f"({MEMORY_LIMIT_KIB} KiB): failed measurement, never a silent one"
         )
     return measure
@@ -469,7 +534,15 @@ def write_run_readme(
         f"- Charges: {', '.join(charge.label for charge in charges)}",
         f"- Tools: {', '.join(tools)}",
         f"- Repetitions per charge and tool: {repetitions}",
-        f"- Memory cap per measurement: {MEMORY_LIMIT} (docker run --memory {MEMORY_LIMIT})",
+        (
+            f"- Memory cap per measurement: campaign class {MEMORY_LIMIT} = {MEMORY_LIMIT_KIB} KiB"
+            f" on every lane (docker run --memory {MEMORY_LIMIT_KIB}k)"
+        ),
+        (
+            "- Measurement bound: "
+            f"{MEASUREMENT_TIMEOUT_SECONDS}s per measurement"
+            " (CONFRONTATION_MEASUREMENT_TIMEOUT_SECONDS; none when unset)."
+        ),
         "- Cross-machine comparisons stay ratio-only (issue #27).",
         "",
         "## Machine (mandatory header)",

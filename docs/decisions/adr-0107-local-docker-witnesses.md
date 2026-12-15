@@ -53,8 +53,13 @@ driver) and `bench-results/` (the deposits), both claimed in
    dump-charge`, `crates/bench`): same input, same object built, and
    the protocol keys anglicized (tool, variant, charge, parameters,
    time_ms, rss_max_kib, nodes, satisfactions).
-3. **Memory cap 1 GB, hard rule** (absorbed from the original
-   adr-0108, rule 7): `docker run --rm -i --memory 1g`;
+3. **Memory cap, campaign class, hard rule** (absorbed from the
+   original adr-0108, rule 7; parametrized at M11-4, issue #163):
+   `docker run --rm -i --memory <KiB>k`, the class read from
+   `CONFRONTATION_MEMORY_LIMIT` (default `1g`) and parsed once to KiB
+   - the same value the host lane enforces, passed to docker in that
+   same KiB form so every lane caps identically for any class
+   spelling (a bare number is MiB, never docker's bytes);
    `rss_max_kib` always reported; a breach is a failed measurement,
    never a silent one.
 4. **The machine fingerprint is part of the publication**:
@@ -70,7 +75,7 @@ driver) and `bench-results/` (the deposits), both claimed in
    instance (`confrontation measure-charge`, `crates/bench`) as one
    fresh host process per measurement, outside Docker (M2-16, issue
    #28); the process reports its own peak RSS and the campaign
-   enforces the same 1 GB rule on that report. The asymmetry with
+   enforces the same campaign-class cap on that report. The asymmetry with
    the container-capped witnesses is the disclosed price of keeping
    the lane in-tree.
 7. **The deposits live in the repository**: `bench-results/<run-id>/`
@@ -78,6 +83,12 @@ driver) and `bench-results/` (the deposits), both claimed in
    arriving by pull request like everything else; a divergence in
    the cross-check pair (nodes, satisfactions) across tools
    invalidates the campaign - it is recorded, never repaired.
+8. **The measurement bound (M11-4, issue #163)**:
+   `CONFRONTATION_MEASUREMENT_TIMEOUT_SECONDS` bounds each measurement
+   on every lane; a timeout is a failed measurement - the named
+   container is killed, the host process terminated by the runtime -
+   never a silent one. The bound is what keeps a bounded suite
+   bounded (M11-6, issue #165).
 
 ## Consequences
 
