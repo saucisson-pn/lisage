@@ -22,10 +22,15 @@ Local only, never run in CI (ADR-0107); Docker required.
 
 import json
 import re
+import statistics
+import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, NewType, TypedDict, TypeGuard
+
+from scripts._shared import EXIT_CODE_SUCCESS
 
 # The witness tool set is closed (checklist section 3): a literal union
 # carries it at the type level, the parser narrows CLI tokens into it.
@@ -277,3 +282,107 @@ def parse_measure_line(*, line: str) -> MeasureLine:
         nodes=require_int(raw=raw, key="nodes", line=line),
         satisfactions=require_int(raw=raw, key="satisfactions", line=line),
     )
+
+
+def aggregate_measures(*, measures: Sequence[MeasureLine]) -> dict[str, object]:
+    """Aggregate one charge x one tool.
+
+    Median/min/max of the time and memory, plus the constant cross-check
+    values (nodes, satisfactions).
+    """
+    if not measures:
+        raise ValueError("no measurement to aggregate")
+    nodes_values = {measure["nodes"] for measure in measures}
+    if len(nodes_values) != 1:
+        raise ValueError(f"non-constant nodes across repetitions: {nodes_values}")
+    satisfactions_values = {measure["satisfactions"] for measure in measures}
+    if len(satisfactions_values) != 1:
+        raise ValueError(
+            f"non-constant satisfactions across repetitions: {satisfactions_values}"
+        )
+    times = [measure["time_ms"] for measure in measures]
+    memory = [measure["rss_max_kib"] for measure in measures]
+    return {
+        "tool": measures[0]["tool"],
+        "charge": measures[0]["charge"],
+        "repetitions": len(measures),
+        "time_ms": {
+            "median": statistics.median(times),
+            "min": min(times),
+            "max": max(times),
+        },
+        "rss_max_kib": {
+            "median": statistics.median(memory),
+            "min": min(memory),
+            "max": max(memory),
+        },
+        "nodes": measures[0]["nodes"],
+        "satisfactions": measures[0]["satisfactions"],
+    }
+
+
+def cross_check_aggregates(*, aggregates: Sequence[dict[str, object]]) -> list[str]:
+    """Cross-tool check: one charge, one constant cross-check pair.
+
+    For one charge, nodes and satisfactions must be identical across
+    tools. Returns the list of divergences.
+    """
+    by_charge: dict[str, list[dict[str, object]]] = {}
+    for aggregate in aggregates:
+        by_charge.setdefault(str(aggregate["charge"]), []).append(aggregate)
+    divergences: list[str] = []
+    for charge, group in sorted(by_charge.items()):
+        for key in ("nodes", "satisfactions"):
+            values = {(str(aggregate["tool"]), aggregate[key]) for aggregate in group}
+            distinct = {value for _, value in values}
+            if len(distinct) != 1:
+                divergences.append(
+                    f"charge {charge}: {key} diverges across tools: {sorted(values)}"
+                )
+    return divergences
+
+
+def dump_charge(*, binary: Path, charge: Charge) -> str:
+    """Serialize the charge in the standard stdin protocol of the witnesses.
+
+    The witnesses receive the exact input serialized by the repository's
+    own dumper (crates/bench/src/confrontation.rs), the same truth table
+    the CI tests pin their constants against.
+    """
+    completed = subprocess.run(
+        [str(binary), "dump-charge", charge.kind, *charge_parameters(charge=charge)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != EXIT_CODE_SUCCESS:
+        raise RuntimeError(f"dump-charge failed: {completed.stderr.strip()}")
+    return completed.stdout
+
+
+def run_witness_measurement(
+    *,
+    tool: WitnessTool,
+    charge_stdin: str,
+    label: str,
+    oxidd_environment: tuple[tuple[str, str], ...] = (),
+) -> MeasureLine:
+    """One external-witness measurement: a fresh container, charge on stdin.
+
+    The container is capped at 1 GB of memory (issue #27): a breach is a
+    failed measurement, never a silent one.
+    """
+    command = ["docker", "run", "--rm", "-i", "--memory", MEMORY_LIMIT]
+    for key, value in oxidd_environment:
+        command += ["-e", f"{key}={value}"]
+    command += [WITNESS_IMAGES[tool], *WITNESS_COMMANDS[tool], label]
+    completed = subprocess.run(
+        command,
+        input=charge_stdin,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != EXIT_CODE_SUCCESS:
+        raise RuntimeError(f"{tool} measurement failed: {completed.stderr.strip()}")
+    return parse_measure_line(line=completed.stdout.strip())
