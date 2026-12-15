@@ -26,5 +26,6 @@ license-allowlist.txt
 mutants-baseline.txt
 pyproject.toml
 tools
+scripts
 uv.lock
 web
