@@ -65,9 +65,14 @@ driver) and `bench-results/` (the deposits), both claimed in
 5. **Cross-machine reading stays ratio-only** (issue #27): raw
    wall-clock and RSS values from two machines are never compared; a
    ratio read on one machine against its own witness baseline is.
-6. **The lisage lane is staged, not faked**: the orchestrator accepts
-   lisage in --tools and fails closed with an explicit message until
-   the measurement lane lands with M2-16 (issue #28).
+6. **The lisage lane runs on the host**: the orchestrator accepts
+   lisage in --tools and runs the repository's own classic BDD
+   instance (`confrontation measure-charge`, `crates/bench`) as one
+   fresh host process per measurement, outside Docker (M2-16, issue
+   #28); the process reports its own peak RSS and the campaign
+   enforces the same 1 GB rule on that report. The asymmetry with
+   the container-capped witnesses is the disclosed price of keeping
+   the lane in-tree.
 7. **The deposits live in the repository**: `bench-results/<run-id>/`
    carries the raw JSONL lines, `aggregates.json` and the run README,
    arriving by pull request like everything else; a divergence in
@@ -83,5 +88,8 @@ driver) and `bench-results/` (the deposits), both claimed in
   themselves reproducible.
 - The external confrontation is a local act with committed evidence;
   the internal mini-BDD stays the in-CI witness (degraded mode).
+- The lisage lane is a host measurement with a self-reported peak
+  RSS, capped after the fact by the campaign; the results directory
+  documents the asymmetry.
 - A new witness follows the same pattern: one subdirectory under
   `docker/`, pinned by SHA, local only.
