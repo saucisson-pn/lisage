@@ -249,3 +249,120 @@ impl KeyAlgebra for DbmKeys {
         !left.intersect(right).is_empty()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The box of the tests: the closed region [0, 3]^2 of the two
+    /// free variables, x_0 = 0 the null clock.
+    fn box_dbm() -> Dbm {
+        Dbm::unconstrained(3)
+            .with(1, 0, 3)
+            .with(2, 0, 3)
+            .with(0, 1, 0)
+            .with(0, 2, 0)
+    }
+
+    #[test]
+    #[allow(clippy::identity_op)] // the literal i * dim + j index arithmetic is intentional
+    fn the_closure_tightens_the_implied_bounds() {
+        let closed = box_dbm().with(1, 2, 1).closure();
+        // x - y <= 1 implies y - x <= 3 through the box (x <= 3,
+        // y >= 0); the diagonal stays zero, the closure is
+        // idempotent.
+        assert_eq!(closed.bounds[2 * 3 + 1], 3);
+        assert_eq!(closed.bounds[1 * 3 + 2], 1);
+        assert_eq!(closed.bounds[1 * 3 + 1], 0);
+        assert_eq!(closed.closure(), closed);
+        assert!(!closed.is_empty());
+    }
+
+    #[test]
+    fn the_redundant_spelling_changes_nothing() {
+        // x - y <= 3 is implied by the box: the closure absorbs the
+        // redundant bound, the spellings share one canonical matrix.
+        assert_eq!(box_dbm().with(1, 2, 3).closure(), box_dbm().closure());
+    }
+
+    #[test]
+    fn the_inconsistent_spellings_share_the_canonical_empty() {
+        let keys = DbmKeys {
+            variables: 3,
+            ceiling: 4,
+        };
+        assert_eq!(keys.normal_form(&box_dbm().with(1, 2, -99)), Dbm::empty(3));
+        assert_eq!(
+            keys.normal_form(&box_dbm().with(1, 2, -5).with(2, 1, -5)),
+            Dbm::empty(3)
+        );
+        assert_eq!(keys.default(Level(0)), Dbm::empty(3));
+        // The canonical empty is idempotent under the closure and
+        // holds no point.
+        assert_eq!(Dbm::empty(3).closure(), Dbm::empty(3));
+        assert!(Dbm::empty(3).is_empty());
+        assert!(!Dbm::empty(3).contains(&[0, 0, 0]));
+    }
+
+    #[test]
+    fn the_membership_reads_the_bounds() {
+        let r_le1 = box_dbm().with(1, 2, 1).closure();
+        assert!(r_le1.contains(&[0, 0, 1]));
+        assert!(r_le1.contains(&[0, 1, 0]));
+        assert!(!r_le1.contains(&[0, 2, 0]));
+        // Outside the box: y = 4 breaks x_2 - x_0 <= 3.
+        assert!(!r_le1.contains(&[0, 0, 4]));
+        // The box holds every point of [0, 3]^2.
+        let closed_box = box_dbm().closure();
+        for x in 0..4 {
+            for y in 0..4 {
+                assert!(closed_box.contains(&[0, x, y]));
+            }
+        }
+    }
+
+    #[test]
+    fn the_axes_weigh_the_box() {
+        let keys = DbmKeys {
+            variables: 3,
+            ceiling: 4,
+        };
+        assert_eq!(keys.cardinality(Level(0)), 16);
+        assert_eq!(keys.measure(Level(0), &box_dbm().closure()), 16);
+        assert_eq!(
+            keys.measure(Level(0), &box_dbm().with(1, 2, 1).closure()),
+            13
+        );
+        assert_eq!(keys.measure(Level(0), &Dbm::empty(3)), 0);
+        // The level partitions: x - y <= 1 or x - y >= 2, disjoint.
+        assert!(keys.covers(
+            Level(0),
+            &[
+                box_dbm().with(1, 2, 1).closure(),
+                box_dbm().with(2, 1, -2).closure()
+            ]
+        ));
+        assert!(!keys.covers(Level(0), &[box_dbm().with(1, 2, 1).closure()]));
+        assert!(!keys.covers(Level(0), &[]));
+        assert!(!keys.intersects(
+            &box_dbm().with(1, 2, 1).closure(),
+            &box_dbm().with(2, 1, -2).closure()
+        ));
+        // The continuation level partitions too: y - x <= 2 or
+        // y - x >= 3.
+        assert!(!keys.intersects(
+            &box_dbm().with(2, 1, 2).closure(),
+            &box_dbm().with(1, 2, -3).closure()
+        ));
+        // The two constraints of the golden path overlap on the
+        // twelve-point region.
+        assert!(keys.intersects(
+            &box_dbm().with(1, 2, 1).closure(),
+            &box_dbm().with(2, 1, 2).closure()
+        ));
+        assert_eq!(
+            keys.measure(Level(0), &box_dbm().with(1, 2, 1).with(2, 1, 2).closure()),
+            12
+        );
+    }
+}
