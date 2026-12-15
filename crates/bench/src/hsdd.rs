@@ -30,7 +30,8 @@
 
 use lisage_core::arena::Arena;
 use lisage_core::interface::{
-    Controller, ControllerId, Fingerprint, KeyAlgebra, Level, NodeId, PoolError,
+    Anchor, ArcRun, Controller, ControllerId, Fingerprint, Form, KeyAlgebra, Level, NodeId, Pool,
+    PoolError,
 };
 use lisage_core::observer::NoOperationObserver;
 
@@ -237,4 +238,346 @@ pub fn pool_tower() -> Arena<TowerController> {
         TowerController::new(),
         Box::new(NoOperationObserver),
     )
+}
+
+/// Builds the module once: the philosopher automaton as the set of
+/// its legal cells (0, free), (0, previous), (1, free),
+/// (1, previous), (2, held) - five cells, shared by every position
+/// and every n. Returns the module root.
+pub fn build_module(pool: &mut Arena<TowerController>, anchor: Anchor) -> NodeId {
+    let held = pool.intern(anchor, Form::Terminal(true));
+    let lefts_free_or_previous = pool.intern(
+        anchor,
+        Form::Node {
+            level: Level(LEVEL_LEFT),
+            arcs: ArcRun::from_pairs([(FREE, held), (PREVIOUS, held)]),
+        },
+    );
+    let left_held = pool.intern(
+        anchor,
+        Form::Node {
+            level: Level(LEVEL_LEFT),
+            arcs: ArcRun::from_pairs([(HELD, held)]),
+        },
+    );
+    pool.intern(
+        anchor,
+        Form::Node {
+            level: Level(LEVEL_PC),
+            arcs: ArcRun::from_pairs([
+                (THINK, lefts_free_or_previous),
+                (HUNGRY, lefts_free_or_previous),
+                (EAT, left_held),
+            ]),
+        },
+    )
+}
+
+/// Builds the ring for n positions: one instantiation node whose
+/// single arc key is the set of the n positions (the HSDD in-arc),
+/// target the module root. One node per distinct n; the module is
+/// never duplicated.
+pub fn build_ring(
+    pool: &mut Arena<TowerController>,
+    anchor: Anchor,
+    module: NodeId,
+    n: u64,
+) -> Result<NodeId, ErrorHsdd> {
+    if n == 0 || n > LIMIT_POSITIONS {
+        return Err(ErrorHsdd::RingSizeOutOfRange(n));
+    }
+    let positions = (1u64 << n) - 1;
+    Ok(pool.intern(
+        anchor,
+        Form::Node {
+            level: Level(LEVEL_INSTANCE),
+            arcs: ArcRun::from_pairs([(positions, module)]),
+        },
+    ))
+}
+
+/// Reads the instance level of a ring root: the set of positions
+/// (mask) and the module root it points at.
+pub fn read_ring(pool: &Arena<TowerController>, ring: NodeId) -> Result<(u64, NodeId), ErrorHsdd> {
+    let Form::Node { level, arcs } = pool.resolve(ring)? else {
+        return Err(ErrorHsdd::RootNotInstance(ring));
+    };
+    if level.0 != LEVEL_INSTANCE {
+        return Err(ErrorHsdd::RootNotInstance(ring));
+    }
+    let Some((mask, module)) = arcs.iter().next() else {
+        return Err(ErrorHsdd::RootNotInstance(ring));
+    };
+    Ok((*mask, *module))
+}
+
+/// Reads the cells of the module by path traversal (structural
+/// read, no expansion of the product): the module is a set diagram
+/// over (pc, left), each path is one cell.
+pub fn read_cells(pool: &Arena<TowerController>, module: NodeId) -> Result<Vec<Cell>, ErrorHsdd> {
+    let Form::Node { level, arcs } = pool.resolve(module)? else {
+        return Err(ErrorHsdd::RootNotModule(module));
+    };
+    if level.0 != LEVEL_PC {
+        return Err(ErrorHsdd::RootNotModule(module));
+    }
+    let mut cells = Vec::new();
+    for (pc, left_root) in arcs.iter() {
+        let Form::Node {
+            level: level_left,
+            arcs: arcs_left,
+        } = pool.resolve(*left_root)?
+        else {
+            return Err(ErrorHsdd::UnexpectedTerminal(*left_root));
+        };
+        if level_left.0 != LEVEL_LEFT {
+            return Err(ErrorHsdd::RootNotModule(*left_root));
+        }
+        for (left, _) in arcs_left.iter() {
+            cells.push(Cell {
+                pc: *pc,
+                left: *left,
+            });
+        }
+    }
+    cells.sort();
+    cells.dedup();
+    Ok(cells)
+}
+
+/// Fork rule of the golden thread: the `left` fork of a position,
+/// read from the program counter of the position and of its
+/// predecessor.
+pub fn fork_state(previous_program_counter: u64, current_program_counter: u64) -> u64 {
+    if current_program_counter == EAT {
+        HELD
+    } else if previous_program_counter == EAT {
+        PREVIOUS
+    } else {
+        FREE
+    }
+}
+
+/// Adjacency coupling of consecutive cells over the ring: legal
+/// pairs are the pairs whose `left` state is consistent with the
+/// `pc` pair (and the physical exclusion of two adjacent eaters).
+pub fn coupling(cells: &[Cell]) -> Vec<Vec<u64>> {
+    let mut matrix = vec![vec![0u64; cells.len()]; cells.len()];
+    for (index, previous) in cells.iter().enumerate() {
+        for (position, current) in cells.iter().enumerate() {
+            let consistent = fork_state(previous.pc, current.pc) == current.left;
+            let mutually_eating = previous.pc == EAT && current.pc == EAT;
+            matrix[index][position] = u64::from(consistent && !mutually_eating);
+        }
+    }
+    matrix
+}
+
+/// |Ring_n| by circular trace of the coupling matrix (exponentiation
+/// by squaring): polynomial in n and in the number of cells - the
+/// tower is never expanded into the product.
+pub fn count_ring(matrix: &[Vec<u64>], n: u64) -> u64 {
+    let size = matrix.len();
+    let mut result = identity_matrix(size);
+    let mut base: Vec<Vec<u128>> = matrix
+        .iter()
+        .map(|row| row.iter().map(|value| u128::from(*value)).collect())
+        .collect();
+    let mut exponent = n;
+    while exponent > 0 {
+        if exponent & 1 == 1 {
+            result = multiply_matrix(&result, &base);
+        }
+        base = multiply_matrix(&base, &base);
+        exponent >>= 1;
+    }
+    (0..size).map(|index| result[index][index]).sum::<u128>() as u64
+}
+
+/// Identity matrix of the trace exponentiation.
+fn identity_matrix(size: usize) -> Vec<Vec<u128>> {
+    (0..size)
+        .map(|index| {
+            (0..size)
+                .map(|position| u128::from(index == position))
+                .collect()
+        })
+        .collect()
+}
+
+/// Product of two square matrices over u128.
+fn multiply_matrix(left: &[Vec<u128>], right: &[Vec<u128>]) -> Vec<Vec<u128>> {
+    let size = left.len();
+    let mut product = vec![vec![0u128; size]; size];
+    for (index, row) in left.iter().enumerate() {
+        for (position, _) in row.iter().enumerate() {
+            let mut sum = 0u128;
+            for slot in 0..size {
+                sum += row[slot] * right[slot][position];
+            }
+            product[index][position] = sum;
+        }
+    }
+    product
+}
+
+/// Cardinality of the state alphabet {think, hungry, eat} of the
+/// enumeration oracle.
+const CARDINALITY_STATES: u64 = 3;
+
+/// Reference words of the golden thread (the enumeration oracle):
+/// circular words over {think, hungry, eat} without two adjacent
+/// eaters.
+pub fn words_reference(n: u64) -> Vec<Vec<u64>> {
+    let n = n as usize;
+    let mut words = Vec::new();
+    for packed in 0u64..CARDINALITY_STATES.pow(n as u32) {
+        let mut word = vec![0u64; n];
+        let mut rest = packed;
+        for slot in &mut word {
+            *slot = rest % CARDINALITY_STATES;
+            rest /= CARDINALITY_STATES;
+        }
+        let circular_ok = (0..n).all(|index| !(word[index] == EAT && word[(index + 1) % n] == EAT));
+        if circular_ok {
+            words.push(word);
+        }
+    }
+    words
+}
+
+/// Reference cardinal |R_n| by enumeration (the oracle of the tests).
+pub fn count_words_reference(n: u64) -> u64 {
+    words_reference(n).len() as u64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::philosophers;
+    use lisage_core::bdd::count_nodes;
+    use lisage_core::transduction::ANCHOR;
+
+    #[test]
+    fn the_module_holds_its_five_cells() {
+        let mut pool = pool_tower();
+        let module = build_module(&mut pool, ANCHOR);
+        assert_eq!(
+            count_nodes(&pool, module).expect("the pool resolves its own nodes"),
+            4,
+            "the pc node, the two left nodes, the true terminal"
+        );
+        let cells = read_cells(&pool, module).expect("the module reads back");
+        assert_eq!(cells.len(), 5);
+        assert_eq!(
+            cells[0],
+            Cell {
+                pc: THINK,
+                left: FREE
+            }
+        );
+        assert_eq!(
+            cells[4],
+            Cell {
+                pc: EAT,
+                left: HELD
+            }
+        );
+    }
+
+    #[test]
+    fn the_ring_is_one_semantic_edge_per_size() {
+        let mut pool = pool_tower();
+        let module = build_module(&mut pool, ANCHOR);
+        for n in 3..=7u64 {
+            let ring = build_ring(&mut pool, ANCHOR, module, n).expect("the ring builds");
+            let (mask, target) = read_ring(&pool, ring).expect("the ring reads back");
+            assert_eq!(mask, (1 << n) - 1, "n = {n}");
+            assert_eq!(target, module, "the module is never duplicated");
+            assert_eq!(
+                count_nodes(&pool, ring).expect("the pool resolves its own nodes"),
+                5,
+                "the ring over the four nodes of the module"
+            );
+        }
+    }
+
+    #[test]
+    fn one_pool_holds_the_module_and_five_rings() {
+        let mut pool = pool_tower();
+        let module = build_module(&mut pool, ANCHOR);
+        for n in 3..=7u64 {
+            build_ring(&mut pool, ANCHOR, module, n).expect("the ring builds");
+        }
+        assert_eq!(
+            pool.node_count(),
+            10,
+            "the two terminals, the three module nodes, the five rings"
+        );
+    }
+
+    #[test]
+    fn the_reinterned_module_is_a_hash_hit() {
+        let mut pool = pool_tower();
+        let first = build_module(&mut pool, ANCHOR);
+        let created = pool.node_count();
+        let second = build_module(&mut pool, ANCHOR);
+        assert_eq!(first, second);
+        assert_eq!(pool.node_count(), created, "nothing is interned twice (C1)");
+    }
+
+    #[test]
+    fn a_ring_size_outside_the_bound_is_a_typed_error() {
+        let mut pool = pool_tower();
+        let module = build_module(&mut pool, ANCHOR);
+        assert_eq!(
+            build_ring(&mut pool, ANCHOR, module, 0),
+            Err(ErrorHsdd::RingSizeOutOfRange(0))
+        );
+        assert_eq!(
+            build_ring(&mut pool, ANCHOR, module, 64),
+            Err(ErrorHsdd::RingSizeOutOfRange(64))
+        );
+    }
+
+    #[test]
+    fn the_fork_state_follows_the_pc_pair() {
+        assert_eq!(fork_state(THINK, EAT), HELD);
+        assert_eq!(fork_state(EAT, THINK), PREVIOUS);
+        assert_eq!(fork_state(THINK, THINK), FREE);
+        assert_eq!(fork_state(EAT, HUNGRY), PREVIOUS);
+    }
+
+    #[test]
+    fn the_coupling_trace_reproduces_the_golden_counts() {
+        let mut pool = pool_tower();
+        let module = build_module(&mut pool, ANCHOR);
+        let cells = read_cells(&pool, module).expect("the module reads back");
+        let matrix = coupling(&cells);
+        for (n, expected) in RING_COUNTS {
+            assert_eq!(count_ring(&matrix, *n), *expected, "n = {n}");
+            assert_eq!(
+                count_words_reference(*n),
+                *expected,
+                "the enumeration oracle agrees, n = {n}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_tower_counts_match_the_rebuild_oracle() {
+        let mut pool = pool_tower();
+        let module = build_module(&mut pool, ANCHOR);
+        let cells = read_cells(&pool, module).expect("the module reads back");
+        let matrix = coupling(&cells);
+        for n in 3..=8u32 {
+            let counted = count_ring(&matrix, u64::from(n));
+            assert_eq!(counted, philosophers::fold_count(n), "fold oracle, n = {n}");
+            assert_eq!(
+                counted,
+                philosophers::reachability(n as usize).len() as u64,
+                "reachability oracle, n = {n}"
+            );
+        }
+    }
 }
