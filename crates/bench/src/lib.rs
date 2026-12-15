@@ -9,6 +9,7 @@
 
 pub mod forms;
 pub mod philosophers;
+pub mod pnml;
 pub mod triptych;
 pub mod window;
 pub mod xml;
