@@ -21,6 +21,8 @@
 //! The strict inequalities and the polyhedral measures stay the
 //! ADD/MTBDD candidate (M5-4, roadmap section 9).
 
+use crate::interface::{KeyAlgebra, Level};
+
 /// The infinity bound: every finite constraint stays far below it,
 /// the saturating closure never crosses it.
 const INF: i64 = 1 << 40;
@@ -149,5 +151,101 @@ impl Dbm {
             bounds,
         }
         .closure()
+    }
+}
+
+/// Key algebra of the difference bound matrices (M2-13, issue #25):
+/// the closed matrices over the box [0, ceiling)^(variables - 1) of
+/// the free variables, the null clock x_0 = 0 the reference of every
+/// difference. The canonical empty matrix is the designated default.
+/// The region axes override the point reading at the instance grain:
+/// the coverage enumerates the box (every point read by an explicit
+/// edge), the measure counts the box points inside the region, the
+/// intersection closes the pointwise-min - the O(ceiling^(variables -
+/// 1)) cost of the two first is the instance price of this grain,
+/// disclosed; the polyhedral measures are the ADD/MTBDD candidate
+/// (M5-4).
+pub struct DbmKeys {
+    /// Number of variables, the null clock included.
+    pub variables: usize,
+    /// Exclusive bound of each free variable's box: [0, ceiling).
+    pub ceiling: i64,
+}
+
+impl DbmKeys {
+    /// Every point of the box, the null clock first, in order: the
+    /// enumeration the coverage and the measure walk.
+    fn box_points(&self) -> Vec<Vec<i64>> {
+        let free = self.variables.saturating_sub(1);
+        let mut points = vec![Vec::<i64>::new()];
+        for _ in 0..free {
+            let mut next = Vec::new();
+            for prefix in &points {
+                for value in 0..self.ceiling {
+                    let mut point = prefix.clone();
+                    point.push(value);
+                    next.push(point);
+                }
+            }
+            points = next;
+        }
+        points
+            .into_iter()
+            .map(|values| {
+                let mut point = vec![0i64];
+                point.extend(values);
+                point
+            })
+            .collect()
+    }
+}
+
+impl KeyAlgebra for DbmKeys {
+    type Key = Dbm;
+
+    /// Canonical writing of a spelling: its closure - two spellings
+    /// of one region share one writing, or hash-consing would
+    /// violate C1.
+    fn normal_form(&self, key: &Dbm) -> Dbm {
+        key.closure()
+    }
+
+    /// Measure of the level's whole domain: the box under the
+    /// counting semiring (question 9).
+    fn cardinality(&self, _level: Level) -> u64 {
+        let free = self.variables.saturating_sub(1) as u32;
+        (self.ceiling.max(0) as u64).pow(free)
+    }
+
+    /// The canonical empty matrix is the designated default D^def.
+    fn default(&self, _level: Level) -> Dbm {
+        Dbm::empty(self.variables)
+    }
+
+    /// Coverage of the level's domain by the union of the regions:
+    /// every point of the box read by an explicit edge (the
+    /// R-transparent guard, issue #25). The point reading counts the
+    /// arcs; the region reading enumerates the box.
+    fn covers(&self, _level: Level, keys: &[Dbm]) -> bool {
+        self.box_points()
+            .into_iter()
+            .all(|point| keys.iter().any(|key| key.contains(&point)))
+    }
+
+    /// Measure of a region under the counting semiring: the box
+    /// points it holds (the fold as an integral, question 9).
+    fn measure(&self, _level: Level, key: &Dbm) -> u64 {
+        self.box_points()
+            .into_iter()
+            .filter(|point| key.contains(point))
+            .count() as u64
+    }
+
+    /// Intersection guard of the region well-typedness: the closed
+    /// pointwise-min of the bounds is not the canonical empty - two
+    /// arcs of one node share a point only when their regions
+    /// overlap.
+    fn intersects(&self, left: &Dbm, right: &Dbm) -> bool {
+        !left.intersect(right).is_empty()
     }
 }
