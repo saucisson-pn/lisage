@@ -458,6 +458,34 @@ mod tests {
     use lisage_core::bdd::count_nodes;
     use lisage_core::transduction::ANCHOR;
 
+    /// The pool variant of the error exposes the pool error as its
+    /// source, a plain variant does not (pins the
+    /// `ErrorHsdd::Pool(error)` arm of `Error::source` against the
+    /// delete-arm mutant, which would report no source at all).
+    #[test]
+    fn the_pool_variant_exposes_its_source() {
+        let wrapped = ErrorHsdd::from(PoolError::UnknownNode(NodeId(7)));
+        assert!(
+            std::error::Error::source(&wrapped).is_some(),
+            "the pool error is the source"
+        );
+        let plain = ErrorHsdd::RingSizeOutOfRange(99);
+        assert!(
+            std::error::Error::source(&plain).is_none(),
+            "a plain variant has no source"
+        );
+    }
+
+    /// The tower controller runs with collapse and default reduction
+    /// off (pins `collapse_active` against the always-true mutant,
+    /// which would claim the collapse is active).
+    #[test]
+    fn the_tower_controller_collapses_nothing() {
+        let controller = TowerController::new();
+        assert!(!controller.collapse_active());
+        assert!(!controller.default_active());
+    }
+
     #[test]
     fn the_module_holds_its_five_cells() {
         let mut pool = pool_tower();

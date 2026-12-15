@@ -48,3 +48,9 @@ classes\.rs:37:57: replace - with [+\/]
 # `position_left == position_right` guard two lines up, so equality never
 # reaches the comparison - `<` -> `<=` is observationally equivalent.
 transduction\.rs:503:41: replace < with <=
+# sdd.rs:283:15 pool_for_sdd TooManyVariables guard: the `>` -> `==`
+# mutant differs only at exactly u32::MAX/2 = 2^31-1 variables, and
+# vtree.number_variables() counts the leaves, so the distinguishing
+# input needs a ~32 GB tree - beyond any runner. On every constructible
+# input the mutant is observationally identical.
+sdd\.rs:283:15: replace > with ==
