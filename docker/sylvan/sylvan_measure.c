@@ -225,6 +225,26 @@ VOID_TASK_0(measure_task)
     g_time_ms = now_ms() - start;
 }
 
+/* Configuration axis (M11-1, issue #160): Lace workers from
+ * SYLVAN_WORKERS (0 = autodetect, the compiled default), unique
+ * table and cache sizes from SYLVAN_TABLE_MINIMUM /
+ * SYLVAN_TABLE_MAXIMUM / SYLVAN_CACHE_MINIMUM /
+ * SYLVAN_CACHE_MAXIMUM - the compiled defaults when unset or
+ * malformed. */
+static unsigned int environment_workers(void) {
+    const char *raw = getenv("SYLVAN_WORKERS");
+    if (raw == NULL) return LACE_WORKERS_AUTODETECT;
+    int value = atoi(raw);
+    return value >= 0 ? (unsigned int)value : LACE_WORKERS_AUTODETECT;
+}
+
+static size_t environment_size(const char *name, size_t fallback) {
+    const char *raw = getenv(name);
+    if (raw == NULL) return fallback;
+    long value = atol(raw);
+    return value > 0 ? (size_t)value : fallback;
+}
+
 int main(int argc, char **argv) {
     const char *charge = argc > 1 ? argv[1] : "stdin";
     /* Library initialization, outside the measured block. Lace (the task
@@ -233,8 +253,13 @@ int main(int argc, char **argv) {
      * crossover charges (alea-lcg-24 ~ 1.4M nodes) fit without a resize;
      * GC safety during construction is ensured by sylvan_protect on the
      * live layer. */
-    lace_start(LACE_WORKERS_AUTODETECT, LACE_WORKER_STACK_SIZE);
-    sylvan_set_sizes(TABLE_SIZE_MINIMUM, TABLE_SIZE_MAXIMUM, CACHE_SIZE_MINIMUM, CACHE_SIZE_MAXIMUM);
+    lace_start(environment_workers(), LACE_WORKER_STACK_SIZE);
+    sylvan_set_sizes(
+        environment_size("SYLVAN_TABLE_MINIMUM", TABLE_SIZE_MINIMUM),
+        environment_size("SYLVAN_TABLE_MAXIMUM", TABLE_SIZE_MAXIMUM),
+        environment_size("SYLVAN_CACHE_MINIMUM", CACHE_SIZE_MINIMUM),
+        environment_size("SYLVAN_CACHE_MAXIMUM", CACHE_SIZE_MAXIMUM)
+    );
     sylvan_init_package();
     sylvan_init_bdd();
 

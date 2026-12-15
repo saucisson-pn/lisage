@@ -128,6 +128,17 @@ static double now_ms(void) {
     return ts.tv_sec * 1000.0 + ts.tv_nsec / 1.0e6;
 }
 
+/* Configuration axis (M11-1, issue #160): unique-table and cache
+ * slots from CUDD_UNIQUE_SLOTS / CUDD_CACHE_SLOTS, CUDD's defaults
+ * when unset or malformed - the campaign README carries whatever
+ * class the run used. */
+static int environment_slots(const char *name, int fallback) {
+    const char *raw = getenv(name);
+    if (raw == NULL) return fallback;
+    int value = atoi(raw);
+    return value > 0 ? value : fallback;
+}
+
 int main(int argc, char **argv) {
     const char *charge = argc > 1 ? argv[1] : "stdin";
     /* Library initialization, outside the measured block. */
@@ -137,7 +148,12 @@ int main(int argc, char **argv) {
     /* Peek at n first: the manager needs the variable count at init. The
      * peek is part of input reading (measured block starts after it). */
     if (scanf("%d", &n) != 1) return 1;
-    manager = Cudd_Init(n, 0, CUDD_UNIQUE_SLOTS, CUDD_CACHE_SLOTS, 0);
+    manager = Cudd_Init(
+        n, 0,
+        environment_slots("CUDD_UNIQUE_SLOTS", CUDD_UNIQUE_SLOTS),
+        environment_slots("CUDD_CACHE_SLOTS", CUDD_CACHE_SLOTS),
+        0
+    );
     vars = (DdNode **)malloc(n * sizeof(DdNode *));
     for (int i = 0; i < n; i++) vars[i] = Cudd_bddNewVar(manager);
 

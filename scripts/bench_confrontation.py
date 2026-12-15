@@ -100,11 +100,16 @@ MEMORY_LIMIT_KIB = memory_limit_kib(MEMORY_LIMIT)
 MEASUREMENT_TIMEOUT_SECONDS: float | None = None
 if _raw_timeout := os.environ.get("CONFRONTATION_MEASUREMENT_TIMEOUT_SECONDS", ""):
     MEASUREMENT_TIMEOUT_SECONDS = float(_raw_timeout)
+# CPU class of the witness containers (M11-1, issue #160): from
+# CONFRONTATION_CPUS, unset = the host's whole CPU set - disclosed in
+# the run README either way (the lisage lane is single-threaded until
+# #161 lands).
+CONTAINER_CPUS = os.environ.get("CONFRONTATION_CPUS", "")
 
 # Containerized witnesses (ADR-0107, local only): image and stdin command
-# of each external tool. oxidd_environment carries per-charge environment
-# overrides for the OxiDD witness (capacities of the unique table / apply
-# cache).
+# of each external tool. environment carries per-charge environment
+# overrides for the measurement process of any tool (M11-1, issue #160) -
+# the OxiDD capacities of the crossover charge are one use of it.
 WITNESS_IMAGES: dict[WitnessTool, str] = {
     "oxidd": "lisage-oxidd:latest",
     "cudd": "lisage-cudd:latest",
@@ -182,9 +187,11 @@ class Charge:
     parameters are the dumper arguments after the kind name
     (alea-lcg <n>, cnf <path>, pnml <path>); when empty, the charge is
     file-based and the single parameter is the input path. tools
-    restricts the witnesses measured for this charge. oxidd_environment
-    overrides the environment of the OxiDD witness for this charge
-    (unique-table / apply-cache capacities).
+    restricts the witnesses measured for this charge. environment
+    carries per-charge environment overrides for the measurement
+    process of any tool (M11-1, issue #160): docker -e for the
+    witnesses, the host environment for the lisage lane - the OxiDD
+    capacities of the crossover charge are one use of it.
     """
 
     label: ChargeLabel
@@ -192,7 +199,7 @@ class Charge:
     path: Path | None = None
     parameters: tuple[str, ...] = ()
     tools: tuple[Tool, ...] = DEFAULT_TOOLS
-    oxidd_environment: tuple[tuple[str, str], ...] = ()
+    environment: tuple[tuple[str, str], ...] = ()
 
 
 def parse_tool(raw: str) -> Tool:
@@ -295,7 +302,7 @@ CROSSOVER_CHARGES: tuple[Charge, ...] = (
         kind="alea-lcg",
         parameters=("24",),
         tools=(*DEFAULT_TOOLS, "lisage"),
-        oxidd_environment=(
+        environment=(
             ("OXIDD_INNER_CAPACITY", str(OXIDD_CAPACITY_CROSSOVER)),
             ("OXIDD_APPLY_CACHE_CAPACITY", str(OXIDD_CAPACITY_CROSSOVER)),
         ),
@@ -423,7 +430,7 @@ def run_witness_measurement(
     tool: WitnessTool,
     charge_stdin: str,
     label: str,
-    oxidd_environment: tuple[tuple[str, str], ...] = (),
+    environment: tuple[tuple[str, str], ...] = (),
 ) -> MeasureLine:
     """One external-witness measurement: a fresh container, charge on stdin.
 
@@ -443,8 +450,9 @@ def run_witness_measurement(
         container,
         "--memory",
         f"{MEMORY_LIMIT_KIB}k",
+        *(["--cpus", CONTAINER_CPUS] if CONTAINER_CPUS else []),
     ]
-    for key, value in oxidd_environment:
+    for key, value in environment:
         command += ["-e", f"{key}={value}"]
     command += [WITNESS_IMAGES[tool], *WITNESS_COMMANDS[tool], label]
     try:
@@ -482,6 +490,9 @@ def run_lisage_measurement(*, binary: Path, charge: Charge) -> dict[str, object]
     carries no container cap, the asymmetry is the disclosed price of
     the in-tree lane (the witnesses stay container-capped).
     """
+    process_environment: dict[str, str] | None = (
+        {**os.environ, **dict(charge.environment)} if charge.environment else None
+    )
     try:
         completed = subprocess.run(
             [
@@ -494,6 +505,7 @@ def run_lisage_measurement(*, binary: Path, charge: Charge) -> dict[str, object]
             text=True,
             check=False,
             timeout=MEASUREMENT_TIMEOUT_SECONDS,
+            env=process_environment,
         )
     except subprocess.TimeoutExpired as timeout:
         raise RuntimeError(
@@ -543,6 +555,12 @@ def write_run_readme(
             f"{MEASUREMENT_TIMEOUT_SECONDS}s per measurement"
             " (CONFRONTATION_MEASUREMENT_TIMEOUT_SECONDS; none when unset)."
         ),
+        (
+            "- Witness CPU class: "
+            f"{CONTAINER_CPUS or 'the host CPU set (no --cpus cap)'}"
+            " (CONFRONTATION_CPUS); the lisage lane stays"
+            " single-threaded on the host."
+        ),
         "- Cross-machine comparisons stay ratio-only (issue #27).",
         "",
         "## Machine (mandatory header)",
@@ -591,9 +609,7 @@ def run_campaign(
                         tool=tool,
                         charge_stdin=charge_stdin,
                         label=charge.label,
-                        oxidd_environment=charge.oxidd_environment
-                        if tool == "oxidd"
-                        else (),
+                        environment=charge.environment,
                     )
                 else:
                     raise ValueError(f"unknown tool: {tool}")

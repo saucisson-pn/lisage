@@ -26,6 +26,10 @@ const INNER_NODE_CAPACITY_DEFAULT: usize = 1 << 20;
 /// Default capacity of the manager's apply cache (witness sizing, not a
 /// protocol value). Overridable via `OXIDD_APPLY_CACHE_CAPACITY`.
 const APPLY_CACHE_CAPACITY_DEFAULT: usize = 1 << 20;
+/// Default worker threads: counting is single-threaded, one worker is
+/// enough (the measured protocol today). Overridable via `OXIDD_THREADS`
+/// (M11-1, issue #160).
+const WORKER_THREADS_DEFAULT: u32 = 1;
 
 /// Capacity of the manager's unique table, from the environment if set.
 fn inner_node_capacity() -> usize {
@@ -42,8 +46,15 @@ fn apply_cache_capacity() -> usize {
         .and_then(|value| value.parse().ok())
         .unwrap_or(APPLY_CACHE_CAPACITY_DEFAULT)
 }
-/// Worker threads: counting is single-threaded, one worker is enough.
-const THREADS: u32 = 1;
+/// Worker threads: from OXIDD_THREADS when set, the compiled default
+/// otherwise - the axis turns the multi-threaded capability on when a
+/// campaign asks for it (M11-1, issue #160).
+fn worker_threads() -> u32 {
+    std::env::var("OXIDD_THREADS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(WORKER_THREADS_DEFAULT)
+}
 /// Maximum number of variables pre-declared at init (the `pnml` charges use
 /// 2p <= 24): declaring the variables upfront keeps library initialization
 /// outside the measured block.
@@ -70,7 +81,7 @@ fn rss_max_kib() -> u64 {
 fn main() -> AllocResult<()> {
     let charge = std::env::args().nth(1).unwrap_or_else(|| "stdin".to_string());
     // Library initialization, outside the measured block.
-    let manager_ref = new_manager(inner_node_capacity(), apply_cache_capacity(), THREADS);
+    let manager_ref = new_manager(inner_node_capacity(), apply_cache_capacity(), worker_threads());
     manager_ref.with_manager_exclusive(|manager| {
         manager.add_vars(MAX_VARIABLES);
     });
