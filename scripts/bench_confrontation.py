@@ -20,17 +20,26 @@ is accepted in --tools and fails staged until then.
 Local only, never run in CI (ADR-0107); Docker required.
 """
 
+from __future__ import annotations
+
+import argparse
 import json
 import re
 import statistics
 import subprocess
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, NewType, TypedDict, TypeGuard
 
-from scripts._shared import EXIT_CODE_SUCCESS
+from scripts import machine_fingerprint
+from scripts._shared import (
+    EXIT_CODE_CRITERIA_UNMET,
+    EXIT_CODE_PROTOCOL_FAILURE,
+    EXIT_CODE_SUCCESS,
+)
 
 # The witness tool set is closed (checklist section 3): a literal union
 # carries it at the type level, the parser narrows CLI tokens into it.
@@ -386,3 +395,251 @@ def run_witness_measurement(
     if completed.returncode != EXIT_CODE_SUCCESS:
         raise RuntimeError(f"{tool} measurement failed: {completed.stderr.strip()}")
     return parse_measure_line(line=completed.stdout.strip())
+
+
+def write_run_readme(
+    *,
+    run_directory: Path,
+    run_identifier: RunIdentifier,
+    charges: Sequence[Charge],
+    tools: Sequence[Tool],
+    repetitions: int,
+    register_path: Path,
+) -> None:
+    """Write the run README: the mandatory machine header and fingerprint."""
+    machine = machine_fingerprint.fingerprint(register_path=register_path)
+    machine_line = (
+        f"{machine['machine_id']} (hardware hash {machine['hardware_hash']})"
+        if machine["machine_id"] is not None
+        else f"unregistered machine (hardware hash {machine['hardware_hash']})"
+    )
+    lines = [
+        f"# Confrontation run {run_identifier}",
+        "",
+        f"- Charges: {', '.join(charge.label for charge in charges)}",
+        f"- Tools: {', '.join(tools)}",
+        f"- Repetitions per charge and tool: {repetitions}",
+        f"- Memory cap per measurement: {MEMORY_LIMIT} (docker run --memory {MEMORY_LIMIT})",
+        "- Cross-machine comparisons stay ratio-only (issue #27).",
+        "",
+        "## Machine (mandatory header)",
+        "",
+        f"- Machine: {machine_line}",
+        "- Fingerprint (one normalized JSON line, make machine-fingerprint):",
+        "",
+        "```",
+        json.dumps(machine, sort_keys=True),
+        "```",
+        "",
+    ]
+    (run_directory / "README.md").write_text("\n".join(lines), encoding="utf-8")
+
+
+def run_campaign(
+    *,
+    charges: Sequence[Charge],
+    tools: Sequence[Tool],
+    repetitions: int,
+    binary: Path,
+    output_directory: Path,
+    run_identifier: RunIdentifier,
+    register_path: Path,
+) -> tuple[int, list[str], list[str]]:
+    """Run the campaign and deposit raw lines + aggregates + README.
+
+    Returns (exit code, console lines, divergences): the entry point owns
+    the console, helpers never write to stdout/stderr directly.
+    """
+    run_directory = output_directory / run_identifier
+    run_directory.mkdir(parents=True, exist_ok=True)
+    aggregates: list[dict[str, object]] = []
+    console_lines: list[str] = []
+    for charge in charges:
+        charge_stdin: str | None = None
+        for tool in [selected for selected in tools if selected in charge.tools]:
+            measures: list[MeasureLine] = []
+            for _ in range(repetitions):
+                if not is_witness_tool(tool):
+                    raise ValueError(f"tool has no witness container: {tool}")
+                if charge_stdin is None:
+                    charge_stdin = dump_charge(binary=binary, charge=charge)
+                measure = run_witness_measurement(
+                    tool=tool,
+                    charge_stdin=charge_stdin,
+                    label=charge.label,
+                    oxidd_environment=charge.oxidd_environment
+                    if tool == "oxidd"
+                    else (),
+                )
+                # The witness reports its own charge label; the campaign
+                # identifies the charge by the campaign label, uniformly
+                # across tools.
+                measure["charge"] = charge.label
+                measures.append(measure)
+                line = json.dumps(measure, sort_keys=True)
+                console_lines.append(
+                    f"[{run_identifier}] {charge.label} / {tool}: {line}"
+                )
+            raw_path = run_directory / f"{charge.label}-{tool}.jsonl"
+            raw_path.write_text(
+                "".join(
+                    json.dumps(measure, sort_keys=True) + "\n" for measure in measures
+                ),
+                encoding="utf-8",
+            )
+            aggregates.append(aggregate_measures(measures=measures))
+    divergences = cross_check_aggregates(aggregates=aggregates)
+    aggregates_path = run_directory / "aggregates.json"
+    aggregates_path.write_text(
+        json.dumps(
+            {
+                "run": run_identifier,
+                "aggregates": aggregates,
+                "divergences": divergences,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    write_run_readme(
+        run_directory=run_directory,
+        run_identifier=run_identifier,
+        charges=charges,
+        tools=tools,
+        repetitions=repetitions,
+        register_path=register_path,
+    )
+    console_lines.append(
+        f"[{run_identifier}] raw lines + aggregates deposited in {run_directory}"
+    )
+    if divergences:
+        return EXIT_CODE_CRITERIA_UNMET, console_lines, divergences
+    return EXIT_CODE_SUCCESS, console_lines, divergences
+
+
+def register(
+    *, subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
+) -> None:
+    """Register the bench-confrontation subcommand."""
+    subparser = subparsers.add_parser(
+        "bench-confrontation",
+        help="Run the witness confrontation campaign (local, ADR-0107; never in CI).",
+        description=(
+            "Run the charges against the containerized witnesses, one "
+            "fresh container per measurement (M2-15, issue #27)."
+        ),
+    )
+    subparser.add_argument(
+        "--repetitions",
+        type=int,
+        default=DEFAULT_REPETITIONS,
+        help="Measurements per charge x tool.",
+    )
+    subparser.add_argument(
+        "--tools",
+        type=str,
+        default=",".join(DEFAULT_TOOLS),
+        help="Comma-separated tools: oxidd,cudd,libddd,sylvan,lisage (staged).",
+    )
+    subparser.add_argument(
+        "--charges",
+        type=str,
+        default="",
+        help="Comma-separated charge labels (real + crossover; default: all real charges).",
+    )
+    subparser.add_argument(
+        "--crossover",
+        action="store_true",
+        help="Run the crossover charges (alea-lcg 20/22/24, cnf, pnml; issue #27).",
+    )
+    subparser.add_argument(
+        "--binary",
+        type=Path,
+        default=DEFAULT_BINARY,
+        help="Path of the release dump-charge binary (crates/bench).",
+    )
+    subparser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=DEFAULT_OUTPUT_DIRECTORY,
+        help="Directory of the deposited results.",
+    )
+    subparser.add_argument(
+        "--run-id",
+        type=str,
+        default=None,
+        help="Run identifier (default: UTC timestamp).",
+    )
+    subparser.add_argument(
+        "--register",
+        type=Path,
+        default=DEFAULT_REGISTER,
+        help="Machine register used to deduce the machine identifier.",
+    )
+    subparser.set_defaults(runner=run)
+
+
+def resolve_selection(
+    *, arguments: argparse.Namespace
+) -> tuple[list[Charge], list[Tool], RunIdentifier]:
+    """Validate the CLI selection: narrow charges, tools and the run id.
+
+    Raises ValueError on any usage error (the entry point maps it to the
+    protocol-failure exit code); the lisage lane stays staged (fails
+    closed until M2-16, issue #28).
+    """
+    all_charges = CHARGES + CROSSOVER_CHARGES
+    if arguments.crossover:
+        charges = list(CROSSOVER_CHARGES)
+    else:
+        labels = [
+            label.strip() for label in arguments.charges.split(",") if label.strip()
+        ]
+        charges = [
+            charge for charge in all_charges if not labels or charge.label in labels
+        ]
+        if not labels:
+            charges = list(CHARGES)
+    if not charges:
+        raise ValueError("no charge selected")
+    for charge in charges:
+        if charge.path is not None and not charge.path.is_file():
+            raise ValueError(f"charge input missing: {charge.path}")
+    tools = [
+        parse_tool(raw=token.strip())
+        for token in arguments.tools.split(",")
+        if token.strip()
+    ]
+    if "lisage" in tools:
+        raise ValueError("the lisage measurement lane lands with M2-16 (issue #28)")
+    return charges, tools, parse_run_identifier(raw=arguments.run_id)
+
+
+def run(*, arguments: argparse.Namespace) -> int:
+    """Entry point: run the campaign, deposit results, report divergences."""
+    try:
+        charges, tools, run_identifier = resolve_selection(arguments=arguments)
+        exit_code, console_lines, divergences = run_campaign(
+            charges=charges,
+            tools=tools,
+            repetitions=arguments.repetitions,
+            binary=arguments.binary,
+            output_directory=arguments.output_dir,
+            run_identifier=run_identifier,
+            register_path=arguments.register,
+        )
+    except RuntimeError as error:
+        # A measurement failed: the campaign criteria are unmet (exit 1).
+        print(f"Error: {error}", file=sys.stderr)
+        return EXIT_CODE_CRITERIA_UNMET
+    except (TypeError, ValueError) as error:
+        # Usage/config error or malformed witness output: protocol
+        # failure (exit 2), never an unhandled traceback.
+        print(f"Error: {error}", file=sys.stderr)
+        return EXIT_CODE_PROTOCOL_FAILURE
+    for line in console_lines:
+        print(line)
+    for divergence in divergences:
+        print(f"DIVERGENCE: {divergence}", file=sys.stderr)
+    return exit_code

@@ -13,7 +13,7 @@ DAY_TAG := daily-$(shell date +%F)
 .DEFAULT_GOAL := help
 .PHONY: help install fmt clippy nextest cov deny bench-smoke web-lint web-test web-build web-i18n \
         english-only adr-sequence audit-cards labels check check-fast tools-test day-start \
-        review merge-pr sync-main verify-protection probe-merge loop loop-pool machine-fingerprint clean
+        review merge-pr sync-main verify-protection probe-merge loop loop-pool bench-confrontation machine-fingerprint clean
 
 help: ## List available targets with their description.
 	@grep --extended-regexp '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -70,6 +70,9 @@ web-i18n: ## i18n completeness gate over the locale dictionaries (M1-7).
 	npm run i18n:check --prefix web
 
 # --- Confrontation harness (M2-15, issue #27; local only, never in CI - ADR-0107) ---
+
+bench-confrontation: ## Run the local witness confrontation campaign (M2-15, issue #27).
+	$(UV) run python -m scripts bench-confrontation
 
 machine-fingerprint: ## Emit one JSON line fingerprinting this machine (M2-15, issue #27).
 	$(UV) run python -m scripts machine-fingerprint
