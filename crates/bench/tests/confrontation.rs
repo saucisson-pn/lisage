@@ -278,6 +278,32 @@ fn test_pnml_bound_refused_and_names() {
     assert!(matches!(error, ChargeError::Wrapped { .. }));
 }
 
+/// The name annotation is optional: a named place reads `Some`, a
+/// nameless place reads `None` (pins `optional_name` against the
+/// always-`Some(String::new())` mutant).
+#[test]
+fn test_pnml_the_name_annotation_is_optional() {
+    let document = PnmlDocument(
+        r#"<?xml version="1.0"?><pnml><net id="t"><page id="page"><place id="p0"><name><text>named</text></name></place><place id="p1"/><transition id="t0"/><arc source="p0" target="t0"/><arc source="t0" target="p1"/></page></net></pnml>"#
+            .to_string(),
+    );
+    let network = NetworkPetri::from_pnml(&document).expect("net parsed");
+    assert_eq!(network.places[0].name.as_deref(), Some("named"));
+    assert_eq!(network.places[1].name, None);
+}
+
+/// The binary's exit status is observable: no arguments is a usage
+/// error (exit code 2), pinning `main -> ExitCode` against the
+/// `Default::default()` mutant, which would always exit 0.
+#[test]
+fn test_the_binary_usage_error_exits_with_code_two() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_confrontation"))
+        .output()
+        .expect("the confrontation binary runs");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!output.stderr.is_empty(), "the usage line is written");
+}
+
 /// Property (ADR-0012 property tier): on deterministic pseudo-random
 /// CNF charges, the truth table's satisfaction count equals an
 /// independent brute-force count computed in the test, and the
