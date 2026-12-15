@@ -13,6 +13,7 @@ use lisage_bench::confrontation::{
 };
 use lisage_bench::pnml::{NetworkPetri, PnmlDocument, PnmlError};
 use lisage_bench::witness_bdd::MiniBdd;
+use lisage_bench::xml::parse_xml;
 
 /// Satisfactions of the LCG table for n = 4 (pinned, deterministic).
 const SATISFACTIONS_LCG_N4: u64 = 7;
@@ -253,6 +254,7 @@ fn test_pnml_errors_typed() {
 fn test_pnml_bound_refused_and_names() {
     assert_eq!(Charge::from_name("cnf"), Some(Charge::Cnf));
     assert_eq!(Charge::from_name("pnml"), Some(Charge::Pnml));
+    assert_eq!(Charge::from_name("alea-lcg"), Some(Charge::AleaLcg));
     assert_eq!(Charge::from_name("inexistante"), None);
     let mut content = String::from(r#"<?xml version="1.0"?><pnml><net id="t"><page id="page">"#);
     for index in 0..13 {
@@ -315,6 +317,28 @@ fn test_the_binary_usage_error_exits_with_code_two() {
         .expect("the confrontation binary runs");
     assert_eq!(output.status.code(), Some(2));
     assert!(!output.stderr.is_empty(), "the usage line is written");
+}
+
+/// The literal sign drives the table: a positive literal is satisfied
+/// by the bit set, a negative one by the bit clear (pins the
+/// `literal > 0` branch of `table_cnf` against the `<` mutant).
+#[test]
+fn test_table_cnf_the_literal_sign() {
+    assert_eq!(table_cnf(1, &[vec![1]]), vec![false, true]);
+    assert_eq!(table_cnf(1, &[vec![-1]]), vec![true, false]);
+    // Clause [1, -2]: satisfied unless x0 = 0 and x1 = 1 (index 2).
+    assert_eq!(table_cnf(2, &[vec![1, -2]]), vec![true, true, false, true]);
+}
+
+/// A closing tag needs `>` right after the name: `<a></a x>` fails with
+/// the exact `'>' expected` diagnostic (pins the `found == expected`
+/// guard of `expect_char` against the always-true mutant, which would
+/// misreport the failure as trailing content).
+#[test]
+fn test_xml_closing_tag_requires_the_greater_than() {
+    let error = parse_xml("<a></a x>").expect_err("malformed closing tag rejected");
+    assert_eq!(error.detail, "'>' expected");
+    assert!(parse_xml("<a></a>").is_ok());
 }
 
 /// Property (ADR-0012 property tier): on deterministic pseudo-random
