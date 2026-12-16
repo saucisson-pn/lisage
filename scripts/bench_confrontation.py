@@ -151,6 +151,13 @@ WITNESS_COMMANDS: dict[WitnessTool, list[str]] = {
     "libddd": ["libddd_measure"],
     "sylvan": ["sylvan_measure"],
 }
+# Problem-level binaries (M11-8, issue #167): same stdin PNML model, native
+# reachability per tool. libddd joins with its saturation engine later.
+WITNESS_REACH_COMMANDS: dict[str, list[str]] = {
+    "oxidd": ["oxidd_reach"],
+    "cudd": ["cudd_reach"],
+    "sylvan": ["sylvan_reach"],
+}
 
 MEASURE_KEYS = (
     "tool",
@@ -318,10 +325,10 @@ OXIDD_CAPACITY_CROSSOVER: int = 1 << 23
 # lane for now; the witnesses join with their native reachability engines.
 REACH_CHARGES: tuple[Charge, ...] = (
     Charge(
-        label=ChargeLabel("pnml-reach-swimmingpool-1"),
+        label=ChargeLabel("pnml-reach-erk-000001"),
         kind="pnml-reach",
-        path=Path("crates/bench/models/SwimmingPool-1.pnml"),
-        tools=("lisage",),
+        path=Path("crates/bench/models/erk-000001.pnml"),
+        tools=("oxidd", "cudd", "sylvan", "lisage"),
     ),
 )
 
@@ -478,6 +485,7 @@ def run_witness_measurement(
     charge_stdin: str,
     label: str,
     environment: tuple[tuple[str, str], ...] = (),
+    reach: bool = False,
 ) -> MeasureLine:
     """One external-witness measurement: a fresh container, charge on stdin.
 
@@ -501,7 +509,8 @@ def run_witness_measurement(
     ]
     for key, value in environment:
         command += ["-e", f"{key}={value}"]
-    command += [WITNESS_IMAGES[tool], *WITNESS_COMMANDS[tool], label]
+    witness_command = WITNESS_REACH_COMMANDS[tool] if reach else WITNESS_COMMANDS[tool]
+    command += [WITNESS_IMAGES[tool], *witness_command, label]
     try:
         completed = subprocess.run(
             command,
@@ -688,6 +697,7 @@ def run_campaign(
                         charge_stdin=charge_stdin,
                         label=charge.label,
                         environment=charge.environment,
+                        reach=charge.kind == "pnml-reach",
                     )
                 else:
                     raise ValueError(f"unknown tool: {tool}")
