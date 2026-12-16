@@ -26,6 +26,8 @@
 //! Amended at M2-13 (issue #25): the continuous delta (re-exported
 //! as [`region`] and [`dbm`]) - the region keys and the difference
 //! bound matrices declared on the controller side, the pool does not
+//! change.
+//!
 //! Amended at M2-14 (issue #26): the workshop kernel ([`workshop`]) -
 //! the typed request over the real pool, the measured triptych
 //! (shared, paths, unfolded), no phantom control; the pool does not
@@ -36,6 +38,10 @@
 //!   over the amended contract, the arcs always explicit - and the
 //!   structured orders of the sentential installations (re-exported
 //!   as [`vtree`]).
+//!
+//! Amended at M2-17 (issue #29): the merge of the independent pools
+//! ([`merge`]) - the pool stays single-threaded, the independence is
+//! per pool, the merge is the combination point (ADR-0113, draft).
 
 pub mod arena;
 pub mod bdd;
@@ -43,6 +49,7 @@ pub mod biplan;
 pub mod classes;
 pub mod error;
 pub mod inplace;
+pub mod merge;
 pub mod observer;
 pub mod saturate;
 pub mod step;
