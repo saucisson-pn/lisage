@@ -41,12 +41,13 @@
 //!
 //! Amended at M2-17 (issue #29): the merge of the independent pools
 //! ([`merge`]) - the pool stays single-threaded, the independence is
-//! per pool, the merge is the combination point (ADR-0113, draft).
+//! per pool, the merge is the combination point (ADR-0113, draft), and the counting allocator of the core gates ([`counting`]) with it - the allocation traffic of a deterministic construction becomes a pinned CI threshold, never a flaky timing.
 
 pub mod arena;
 pub mod bdd;
 pub mod biplan;
 pub mod classes;
+pub mod counting;
 pub mod error;
 pub mod inplace;
 pub mod merge;
