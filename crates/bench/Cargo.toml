@@ -16,3 +16,7 @@ serde_json.workspace = true
 [[bench]]
 name = "smoke"
 harness = false
+
+[[bench]]
+name = "merge"
+harness = false
