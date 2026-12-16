@@ -103,16 +103,39 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
     };
     let started = Instant::now();
     if charge == Charge::PnmlReach {
-        let count = match load_pnml_reach(argument) {
-            Ok(counted) => counted,
+        let network = match lisage_bench::confrontation::load_pnml_network(argument) {
+            Ok(parsed) => parsed,
             Err(error) => {
                 eprintln!("confrontation: {error}");
                 return ExitCode::FAILURE;
             }
         };
-        let time_ms = started.elapsed().as_secs_f64() * 1000.0;
         // The reach variant's cross-check constant is the reachable-state
         // count (satisfactions); nodes is tool-specific, not cross-checked.
+        // The lisage lane computes it symbolically (integer-keyed DD over
+        // the pool, M11-8) and cross-checks against the explicit oracle:
+        // a divergence is a protocol failure, never a reported number.
+        let (nodes, states) = match lisage_bench::reach_symbolic::reachable_symbolic(&network) {
+            Ok(measured) => measured,
+            Err(error) => {
+                eprintln!("confrontation: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        match load_pnml_reach(argument) {
+            Ok(oracle) if oracle == states => {}
+            Ok(oracle) => {
+                eprintln!(
+                    "confrontation: symbolic lane counted {states} reachable markings, the explicit oracle counts {oracle}"
+                );
+                return ExitCode::FAILURE;
+            }
+            Err(error) => {
+                eprintln!("confrontation: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+        let time_ms = started.elapsed().as_secs_f64() * 1000.0;
         println!(
             "{{\"tool\":\"lisage\",\"variant\":\"{}\",\"charge\":\"{}\",\"parameters\":{{\"model\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
             charge.variant(),
@@ -120,8 +143,8 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
             argument,
             time_ms,
             peak_rss_kib(),
-            0,
-            count
+            nodes,
+            states
         );
         return ExitCode::SUCCESS;
     }
