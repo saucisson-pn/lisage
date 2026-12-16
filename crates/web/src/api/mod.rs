@@ -16,8 +16,15 @@
 //! sessions and the verdicts at M3. Since M4-3 the budgets (the
 //! request rate middleware and the per-scenario caps) live in
 //! [`budgets`], crossing the same store contract.
+//!
+//! Amended at M5-2 (issue #40): the write route (`POST
+//! /api/workshop-runs`, [`workshop`]) and its scenario lane
+//! ([`scenarios`]) mount here; the typed refusals of the write -
+//! `scenario_unknown`, `budget_exceeded`, `scenario_not_executable`
+//! - join [`ApiError`].
 
 pub mod budgets;
+pub mod scenarios;
 pub mod gallery;
 pub mod runs;
 pub mod workshop;
@@ -27,8 +34,13 @@ pub use budgets::{
     ScenarioBudget, check_scenario_budget, rate_limit_middleware, scenario_budget,
 };
 pub use gallery::{CaseId, gallery_router};
-pub use runs::{AccountId, InMemoryRunRecordSource, RunId, RunRecordSource, RunRecordView};
-pub use workshop::{WORKSHOP_SCHEMA_VERSION, WorkshopRunRequest, workshop_router};
+pub use runs::{
+    AccountId, InMemoryRunRecordSource, PublicationRequest, PublicRunRecordResponse, PublicRunsPage,
+    RunId, RunRecordSource, RunRecordView,
+};
+pub use workshop::{
+    WORKSHOP_SCHEMA_VERSION, WorkshopRunRequest, protected_workshop_router, workshop_router,
+};
 
 use axum::Json;
 use axum::http::{StatusCode, header};
@@ -54,6 +66,16 @@ pub enum ApiError {
     /// The caller exceeded its request budget (M4-3): the surface
     /// refuses before doing the work.
     TooManyRequests(String),
+    /// The payload names a scenario outside the closed set (M5-2,
+    /// issue #40): the enum gate, named.
+    ScenarioUnknown(String),
+    /// The request exceeds its scenario budget (M5-2, issue #40):
+    /// the n cap or the cube guard.
+    BudgetExceeded(String),
+    /// The scenario is declared but not executable yet (M5-2,
+    /// issue #40): the philosophers builder is not exposed; an
+    /// honest absence, never a stub run.
+    NotExecutable(String),
 }
 
 impl std::fmt::Display for ApiError {
@@ -64,6 +86,9 @@ impl std::fmt::Display for ApiError {
             ApiError::Invalid(reason) => write!(f, "invalid request: {reason}"),
             ApiError::Unavailable(reason) => write!(f, "store unavailable: {reason}"),
             ApiError::TooManyRequests(reason) => write!(f, "too many requests: {reason}"),
+            ApiError::ScenarioUnknown(reason) => write!(f, "scenario unknown: {reason}"),
+            ApiError::BudgetExceeded(reason) => write!(f, "budget exceeded: {reason}"),
+            ApiError::NotExecutable(reason) => write!(f, "scenario not executable: {reason}"),
         }
     }
 }
@@ -79,6 +104,9 @@ impl ApiError {
             ApiError::Invalid(_) => "bad_request",
             ApiError::Unavailable(_) => "store_unavailable",
             ApiError::TooManyRequests(_) => "rate_limited",
+            ApiError::ScenarioUnknown(_) => "scenario_unknown",
+            ApiError::BudgetExceeded(_) => "budget_exceeded",
+            ApiError::NotExecutable(_) => "scenario_not_executable",
         }
     }
 
@@ -88,6 +116,8 @@ impl ApiError {
             ApiError::Invalid(_) => StatusCode::BAD_REQUEST,
             ApiError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             ApiError::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
+            ApiError::ScenarioUnknown(_) | ApiError::BudgetExceeded(_) => StatusCode::BAD_REQUEST,
+            ApiError::NotExecutable(_) => StatusCode::NOT_IMPLEMENTED,
         }
     }
 }
@@ -142,6 +172,21 @@ mod tests {
                 ApiError::TooManyRequests("budget".into()),
                 StatusCode::TOO_MANY_REQUESTS,
                 "rate_limited",
+            ),
+            (
+                ApiError::ScenarioUnknown("order_comparison".into()),
+                StatusCode::BAD_REQUEST,
+                "scenario_unknown",
+            ),
+            (
+                ApiError::BudgetExceeded("n".into()),
+                StatusCode::BAD_REQUEST,
+                "budget_exceeded",
+            ),
+            (
+                ApiError::NotExecutable("philosophers".into()),
+                StatusCode::NOT_IMPLEMENTED,
+                "scenario_not_executable",
             ),
         ];
         for (error, status, reason) in cases {

@@ -36,5 +36,13 @@
   "review.login_required": "Connectez-vous pour revue les tests daily proposés.",
   "review.error": "Le panneau n'a pas pu charger - reconnectez-vous.",
   "shell.error.title": "Une erreur est survenue",
-  "shell.error.body": "L'application a planté. Rechargez la page pour continuer."
+  "shell.error.body": "L'application a planté. Rechargez la page pour continuer.",
+  "workshop.title": "Atelier",
+  "workshop.gate.title": "Compte requis",
+  "workshop.login_required": "L'atelier s'ouvre avec un compte - la galerie et la page Reader hors ligne restent ouvertes sans compte.",
+  "workshop.authenticated_note": "Le compte est prêt ; la surface de l'atelier arrive avec M8.",
+  "localfirst.card.title": "Local d'abord",
+  "localfirst.intro": "Chaque fonction locale reste ouverte au visiteur anonyme : la galerie se lit sans compte et la page Reader hors ligne s'ouvre sans infrastructure.",
+  "localfirst.workshop_link": "Ouvrir l'atelier",
+  "localfirst.offline_reader_link": "Ouvrir la page Reader hors ligne"
 }
