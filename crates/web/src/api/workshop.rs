@@ -319,6 +319,9 @@ async fn post_workshop_run(
         owner: AccountId::new(principal.subject.clone()),
         request: body,
         created_at: SystemTime::now(),
+        // Private by default (M5-3, issue #41): sharing is the
+        // owner's explicit act, never the deposit's.
+        published: false,
     })?;
     tracing::debug!(
         subject = %principal.subject,

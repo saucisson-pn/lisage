@@ -64,6 +64,7 @@ fn seeded_run(run_id: &str, owner: &str) -> RunRecordView {
         owner: AccountId::new(owner.to_string()),
         request: "{\"schema_version\":1,\"scenario\":\"philosophers\"}".to_string(),
         created_at: SystemTime::UNIX_EPOCH,
+        published: false,
     }
 }
 
@@ -73,6 +74,7 @@ fn seed_at(run_id: &str, owner: &str, created_at: SystemTime) -> RunRecordView {
         owner: AccountId::new(owner.to_string()),
         request: "{\"schema_version\":1,\"scenario\":\"philosophers\"}".to_string(),
         created_at,
+        published: false,
     }
 }
 
