@@ -154,6 +154,13 @@ fn test_pnml_reach_reference_pinned() {
         13,
         "erk-000001 reachable markings"
     );
+    let philosophers_n6 =
+        load_pnml_network("models/philosophers-n6.pnml").expect("philosophers-n6 parsed");
+    assert_eq!(
+        reachable_count(&philosophers_n6).expect("reachable count"),
+        416,
+        "philosophers-n6 reachable markings (golden |R_6|)"
+    );
 }
 
 /// The pnml charge on the heavy MCC load erk-000001.pnml (22

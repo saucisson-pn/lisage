@@ -109,7 +109,7 @@ int pnml_mini_parse(PnmlNet *net) {
         cursor++;
     }
     free(doc);
-    if (net->place_count == 0 || net->place_count > 24) {
+    if (net->place_count == 0 || net->place_count > 63) {
         fprintf(stderr, "pnml_mini: unsupported place count %zu\n", net->place_count);
         return 2;
     }

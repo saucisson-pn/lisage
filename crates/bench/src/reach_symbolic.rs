@@ -260,7 +260,7 @@ pub fn reachable_symbolic(
             detail: "PNML net without places".to_string(),
         });
     }
-    if places > u32::BITS as usize {
+    if places > 1024 {
         return Err(ChargeError::InvalidInput {
             detail: format!("too many places for the lane (p={places})"),
         });
