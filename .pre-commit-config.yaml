@@ -46,4 +46,8 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
-        stages: [pre-push]
+        # Disabled on explicit human order (2026-12-16, night session):
+        # CI runs the full gate and blocks the merge anyway; the local
+        # pre-push run only added minutes per rework push. Kept defined,
+        # re-enable by restoring `stages: [pre-push]`.
+        stages: [manual]
