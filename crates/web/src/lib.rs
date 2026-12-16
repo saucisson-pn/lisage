@@ -5,9 +5,11 @@
 //! embeds `web/dist`, built from `web/`). Skeleton boundary: depends on
 //! lisage-core and lisage-reader, never on lisage-backend (see
 //! tests/boundary.rs). Since M4-1 the read-only API (gallery, run record
-//! reads, workshop schema) mounts here; writes are born with the M5 write
-//! API. Since M4-2 the hardening (MIME table, cache policy, security
-//! headers) lives in [`http`] and wraps the whole surface.
+//! reads, workshop schema) mounts here; since M5-2 the write API (`POST
+//! /api/workshop-runs`, the one route that executes engine code) mounts
+//! with the auth state. Since M4-2 the hardening (MIME table, cache
+//! policy, security headers) lives in [`http`] and wraps the whole
+//! surface.
 
 use axum::extract::OriginalUri;
 use axum::http::{StatusCode, header};
@@ -104,9 +106,10 @@ async fn healthz() -> &'static str {
 ///
 /// The read-only API of M4-1 mounts in two zones (the directive's zone
 /// contract): the gallery and the workshop schema are public, always
-/// mounted; the run record reads mount with the auth state, behind the
-/// M3 credentials middleware (`401 session_required` without a
-/// principal). The `/auth/*` routes mount only when the ADR-0108 flag
+/// mounted; the run record reads and the M5-2 write route
+/// (`POST /api/workshop-runs`, the one route that executes engine
+/// code) mount with the auth state, behind the M3 credentials
+/// middleware (`401 session_required` without a principal). The `/auth/*` routes mount only when the ADR-0108 flag
 /// is on (`AUTH_ISSUER` set, `AUTH_DISABLED` not `1`): default off
 /// (N1). A misconfiguration (e.g. `AUTH_DISABLED=1` outside dev/test)
 /// aborts startup loudly instead of silently disabling auth. The M4-3
@@ -129,7 +132,8 @@ pub fn app() -> Router {
             tracing::info!(issuer = %state.config.issuer, "auth routes mounted (ADR-0108)");
             router
                 .merge(auth::auth_router(state.clone()))
-                .merge(api::runs::protected_api_router(state))
+                .merge(api::runs::protected_api_router(state.clone()))
+                .merge(api::workshop::protected_workshop_router(state))
         }
         Ok(None) => router,
         Err(error) => panic!("auth configuration: {error}"),
