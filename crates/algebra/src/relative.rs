@@ -10,7 +10,7 @@
 //! anchor (position) lives in the handle, the transformation term
 //! (value) is an argument on the incoming arc, carried by the caller.
 //! The seam is ADR-0103 (draft); the original's M4-2 module (issue
-//! #28) is the traceability reference, re-carried here with the group
+//! #28) is the traceability reference, carried over here with the group
 //! adapted to the [`CycleGroup`] contract of [`crate::interface`]
 //! (M2-5, issue #17) and a test module of its own - the original
 //! carried none.

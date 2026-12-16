@@ -11,7 +11,7 @@ use lisage_bench::confrontation::{
     Charge, ChargeError, LCG_INCREMENT, LCG_MULTIPLIER, SEED_LCG, load_cnf, load_pnml,
     serialize_charge, serialize_charge_stdin, table_cnf, table_lcg, table_relation,
 };
-use lisage_bench::pnml::{NetworkPetri, PnmlDocument, PnmlError};
+use lisage_bench::pnml::{PetriNet, PnmlDocument, PnmlError};
 use lisage_bench::witness_bdd::MiniBdd;
 use lisage_bench::xml::parse_xml;
 
@@ -204,7 +204,7 @@ fn test_cnf_inputs_invalid() {
 /// errors, never swallowed.
 #[test]
 fn test_pnml_errors_typed() {
-    let network = |content: &str| NetworkPetri::from_pnml(&PnmlDocument(content.to_string()));
+    let network = |content: &str| PetriNet::from_pnml(&PnmlDocument(content.to_string()));
     assert!(matches!(
         network(r#"<pnml><net id="t"><place/></net></pnml>"#).unwrap_err(),
         PnmlError::AttributeMissing { .. }
@@ -262,7 +262,7 @@ fn test_pnml_bound_refused_and_names() {
     }
     content.push_str(r#"<transition id="t0"/><arc source="p0" target="t0"/>"#);
     content.push_str(r#"<arc source="t0" target="p1"/></page></net></pnml>"#);
-    let network = NetworkPetri::from_pnml(&PnmlDocument(content)).expect("13-place net parsed");
+    let network = PetriNet::from_pnml(&PnmlDocument(content)).expect("13-place net parsed");
     assert_eq!(network.place_count(), 13);
     assert_eq!(network.transition_count(), 1);
     assert!(
@@ -272,7 +272,7 @@ fn test_pnml_bound_refused_and_names() {
     );
     let error = table_relation(&network).expect_err("guard rejected");
     assert!(matches!(error, ChargeError::GuardViolated { .. }));
-    let empty = NetworkPetri::from_pnml(&PnmlDocument(r#"<pnml><net id="t"/></pnml>"#.to_string()))
+    let empty = PetriNet::from_pnml(&PnmlDocument(r#"<pnml><net id="t"/></pnml>"#.to_string()))
         .expect("empty net parsed");
     let error = table_relation(&empty).expect_err("empty net rejected");
     assert!(matches!(error, ChargeError::InvalidInput { .. }));
@@ -289,7 +289,7 @@ fn test_pnml_the_name_annotation_is_optional() {
         r#"<?xml version="1.0"?><pnml><net id="t"><page id="page"><place id="p0"><name><text>named</text></name></place><place id="p1"/><transition id="t0"/><arc source="p0" target="t0"/><arc source="t0" target="p1"/></page></net></pnml>"#
             .to_string(),
     );
-    let network = NetworkPetri::from_pnml(&document).expect("net parsed");
+    let network = PetriNet::from_pnml(&document).expect("net parsed");
     assert_eq!(network.places[0].name.as_deref(), Some("named"));
     assert_eq!(network.places[1].name, None);
 }
@@ -303,7 +303,7 @@ fn test_pnml_name_with_unexpected_sub_element_reads_none() {
         r#"<?xml version="1.0"?><pnml><net id="t"><page id="page"><place id="p0"><name><unexpected>hello</unexpected></name></place></page></net></pnml>"#
             .to_string(),
     );
-    let network = NetworkPetri::from_pnml(&document).expect("net parsed");
+    let network = PetriNet::from_pnml(&document).expect("net parsed");
     assert_eq!(network.places[0].name, None);
 }
 

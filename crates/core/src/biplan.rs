@@ -15,9 +15,9 @@ use lisage_algebra::interface::{Level, NodeId};
 
 /// Plane of a node in the two-plane pool.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub enum Plan {
+pub enum Plane {
     /// Main plane: the diagram nodes.
-    Principal,
+    Main,
     /// Shadow plane: the level-to-forms index and auxiliary nodes.
     Shadow,
 }
@@ -82,7 +82,7 @@ pub struct StatsCollection {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct NodeEntry<Key, Payload> {
     /// Plane of the node.
-    pub plan: Plan,
+    pub plane: Plane,
     /// The stored form; `None` marks a tombstone.
     pub form: Option<lisage_algebra::interface::Form<Key, Payload>>,
 }

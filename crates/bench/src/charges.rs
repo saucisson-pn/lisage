@@ -10,7 +10,7 @@ use crate::confrontation::{
     Charge, ChargeError, LCG_HIGH_BIT_INDEX, LCG_INCREMENT, LCG_MULTIPLIER,
     MAXIMUM_TRUTH_TABLE_VARIABLES, SEED_LCG, VALUES_PER_LINE_STDIN,
 };
-use crate::pnml::{NetworkPetri, NodeId, PnmlDocument};
+use crate::pnml::{PetriNet, NodeId, PnmlDocument};
 
 /// Generates the deterministic LCG truth table over `n` variables
 /// (high bit of the state, one draw per entry, bit l of the index =
@@ -106,7 +106,7 @@ pub fn table_cnf(number_variables: u32, clauses: &[Vec<i64>]) -> Vec<bool> {
 /// its reached marking:
 /// `T(x,x') = OR_t [ enabled(t,x) AND x' == (x AND NOT pre(t)) OR
 /// post(t) ]` with `enabled(t,x) = AND_{place in pre(t)} x_place`.
-pub fn table_relation(network: &NetworkPetri) -> Result<(u32, Vec<bool>), ChargeError> {
+pub fn table_relation(network: &PetriNet) -> Result<(u32, Vec<bool>), ChargeError> {
     let places = network.place_count();
     if places == 0 {
         return Err(ChargeError::InvalidInput {
@@ -224,7 +224,7 @@ pub fn load_pnml(path: &str) -> Result<(u32, Vec<bool>), ChargeError> {
         detail: format!("PNML file {path} unreadable"),
         source: Box::new(error),
     })?;
-    let network = NetworkPetri::from_pnml(&PnmlDocument(content))?;
+    let network = PetriNet::from_pnml(&PnmlDocument(content))?;
     table_relation(&network)
 }
 

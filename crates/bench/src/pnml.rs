@@ -6,7 +6,7 @@
 //! of a P/T net as a Boolean function, and this module carries the
 //! net structure those charges read. The conversion half of the
 //! original reader (markings, firing, reachability) is not
-//! re-carried: it belongs to the interpreter lane, not to the
+//! carried over: it belongs to the interpreter lane, not to the
 //! harness. No external dependency: the XML is read by the
 //! hand-rolled, read-only reader of [`crate::xml`].
 //!
@@ -211,7 +211,7 @@ pub struct PnmlDocument(pub String);
 
 /// Petri net read from PNML.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NetworkPetri {
+pub struct PetriNet {
     /// Places of the net, in document order (the index is the bit of
     /// the charge).
     pub places: Vec<Place>,
@@ -221,9 +221,9 @@ pub struct NetworkPetri {
     pub arcs: Vec<Arc>,
 }
 
-impl NetworkPetri {
+impl PetriNet {
     /// Reads a complete PNML document.
-    pub fn from_pnml(document: &PnmlDocument) -> Result<NetworkPetri, PnmlError> {
+    pub fn from_pnml(document: &PnmlDocument) -> Result<PetriNet, PnmlError> {
         let root = parse_xml(&document.0).map_err(|error| PnmlError::XmlMalformed {
             position: error.position,
             detail: error.detail,
@@ -250,7 +250,7 @@ impl NetworkPetri {
             }
         }
         let arcs = resolve_arcs(&places, &transitions, &raw_arcs)?;
-        Ok(NetworkPetri {
+        Ok(PetriNet {
             places,
             transitions,
             arcs,

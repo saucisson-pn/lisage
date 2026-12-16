@@ -34,7 +34,7 @@ pub(crate) const VALUES_PER_LINE_STDIN: usize = 64;
 /// Charge of the confrontation (closed set, ADR-0006): what every
 /// witness builds its diagram from. The `philosophers` and
 /// `window` pilot charges of the original repository are not
-/// re-carried: the rebuild confronts the external BDD libraries on
+/// carried over: the rebuild confronts the external BDD libraries on
 /// Boolean truth tables.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Charge {

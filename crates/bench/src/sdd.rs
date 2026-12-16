@@ -24,7 +24,7 @@
 //! schema, anchors, hash-consing and fold around the blind pool - not
 //! the prime normalization of the literal SDD algebra; that reading
 //! stays with the sentential chapters of the specification and is not
-//! re-carried here.
+//! carried over here.
 
 use std::collections::{BTreeMap, BTreeSet};
 

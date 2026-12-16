@@ -26,7 +26,7 @@
 //! transduction chains across the fragment boundary (HSDD-5) and
 //! the saturation schedulers (HSDD-6) of the original repository
 //! stay in the backlog - the module-local events and their
-//! fixpoints are not re-carried here.
+//! fixpoints are not carried over here.
 
 use lisage_core::arena::Arena;
 use lisage_core::interface::{

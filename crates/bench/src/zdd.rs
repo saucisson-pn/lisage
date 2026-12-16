@@ -21,7 +21,7 @@
 //! Re-carried from the original repository: the controller profiles
 //! only - the triples are reading configurations of the pool chain
 //! (the computed fingerprint covers them), never new mechanisms. The
-//! CUDD differential of the original repository is not re-carried:
+//! CUDD differential of the original repository is not carried over:
 //! the containerized witnesses of M2-15 (issue #27) carry no ZDD
 //! container, and the local-only rule of ADR-0107 keeps it that way.
 
