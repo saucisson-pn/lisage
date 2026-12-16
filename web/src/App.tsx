@@ -5,6 +5,7 @@ import { Button } from "./components/Button";
 import { Card } from "./components/Card";
 import { AccountMenu, ErrorBoundary, Logo, NotFound, SkipLink, ThemeToggle } from "./components/Chrome";
 import { ReviewPanel } from "./components/ReviewPanel";
+import { Workshop } from "./components/Workshop";
 import { Field, Input } from "./components/Form";
 import { DiagramPictogram } from "./components/pictograms";
 import { Toast } from "./components/Toast";
@@ -36,6 +37,15 @@ function Home() {
           {t("scaffold.run")}
         </Button>
       </Card>
+      <Card title={t("localfirst.card.title")}>
+        <p>{t("localfirst.intro")}</p>
+        <p>
+          <a href="/workshop">{t("localfirst.workshop_link")}</a>
+        </p>
+        <p>
+          <a href="/reader.html">{t("localfirst.offline_reader_link")}</a>
+        </p>
+      </Card>
       <Toast open={toastOpen}>{t("scaffold.toast", { milestone: "M8" })}</Toast>
     </main>
   );
@@ -54,7 +64,15 @@ export function App() {
         <LocaleSwitcher />
         <AccountMenu />
       </header>
-      {path === "/" ? <Home /> : path === "/review" ? <ReviewPanel /> : <NotFound />}
+      {path === "/" ? (
+        <Home />
+      ) : path === "/review" ? (
+        <ReviewPanel />
+      ) : path === "/workshop" ? (
+        <Workshop />
+      ) : (
+        <NotFound />
+      )}
       <div aria-live="polite" id="aria-live-region" className="visually-hidden">
         {t("shell.aria_live")}
       </div>

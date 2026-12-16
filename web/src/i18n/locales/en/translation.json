@@ -36,5 +36,13 @@
   "review.login_required": "Log in to review the proposed daily tests.",
   "review.error": "The panel could not load - log in again.",
   "shell.error.title": "Something went wrong",
-  "shell.error.body": "The application crashed. Reload the page to continue."
+  "shell.error.body": "The application crashed. Reload the page to continue.",
+  "workshop.title": "Workshop",
+  "workshop.gate.title": "Account required",
+  "workshop.login_required": "The workshop opens with an account - the gallery and the offline Reader page stay open without one.",
+  "workshop.authenticated_note": "The account is ready; the workshop surface lands with M8.",
+  "localfirst.card.title": "Local-first",
+  "localfirst.intro": "Every local function stays open to the anonymous visitor: the gallery reads without an account and the offline Reader page opens without infrastructure.",
+  "localfirst.workshop_link": "Open the workshop",
+  "localfirst.offline_reader_link": "Open the offline Reader page"
 }
