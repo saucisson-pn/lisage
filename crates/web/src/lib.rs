@@ -109,7 +109,9 @@ async fn healthz() -> &'static str {
 /// mounted; the run record reads and the M5-2 write route
 /// (`POST /api/workshop-runs`, the one route that executes engine
 /// code) mount with the auth state, behind the M3 credentials
-/// middleware (`401 session_required` without a principal). The `/auth/*` routes mount only when the ADR-0108 flag
+/// middleware (`401 session_required` without a principal); the
+/// public gallery of the published records (M5-3) reads the same
+/// source without a principal. The `/auth/*` routes mount only when the ADR-0108 flag
 /// is on (`AUTH_ISSUER` set, `AUTH_DISABLED` not `1`): default off
 /// (N1). A misconfiguration (e.g. `AUTH_DISABLED=1` outside dev/test)
 /// aborts startup loudly instead of silently disabling auth. The M4-3
@@ -133,6 +135,7 @@ pub fn app() -> Router {
             router
                 .merge(auth::auth_router(state.clone()))
                 .merge(api::runs::protected_api_router(state.clone()))
+                .merge(api::runs::public_run_router(state.run_records.clone()))
                 .merge(api::workshop::protected_workshop_router(state))
         }
         Ok(None) => router,
