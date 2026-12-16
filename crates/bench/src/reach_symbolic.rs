@@ -1,0 +1,442 @@
+//! Symbolic reachability lane over the pool (M11-8, issue #167): the
+//! reachable-state space of a bounded P/T net as an integer-keyed DD
+//! interned in the pool - one variable per place, the arc key is the
+//! token count of the place (not restricted to 0/1, so bounded non
+//! 1-safe nets are covered). One image pass per transition (the
+//! enabledness test reads the original arc value, never a net
+//! delta), union of the images, fixpoint until a sterile round.
+//! The result is cross-checked against the explicit oracle
+//! ([`crate::charges::reachable_count`]) before it is reported.
+
+use std::collections::BTreeMap;
+
+use lisage_core::arena::Arena;
+use lisage_core::interface::{
+    ArcRun, Controller, Fingerprint, Form, KeyAlgebra, Level, NodeId, Pool,
+};
+use lisage_core::observer::NoOperationObserver;
+use lisage_core::transduction::ANCHOR;
+
+use crate::confrontation::ChargeError;
+use crate::pnml::{NetworkPetri, NodeId as PetriNode};
+
+/// Upper bound of the arc keys: token counts stay far below it on every
+/// bounded model the lane accepts; the bound only feeds the key
+/// algebra's rank/unrank.
+const TOKEN_BOUND: u32 = u32::MAX;
+
+/// Safety bound of the fixpoint loop: a bounded net converges in far
+/// fewer rounds; an unbounded one is refused with a typed error rather
+/// than looping forever.
+const BOUND_ITERATIONS: u32 = 1_000_000;
+
+/// Controller identity of the lane's pool: the single controller.
+const POOL_CONTROLLER_ID: u64 = 0;
+
+/// Default-payload designation of the lane's fingerprint: the false
+/// terminal is the default payload (ADR-0103 item 9).
+const DEFAULT_DESIGNATION: u64 = 0;
+
+/// Key algebra of an integer-keyed DD over `number_variables` levels:
+/// level l is place l, the arc keys are the token counts 0..=TOKEN_BOUND.
+#[derive(Clone)]
+pub struct MarkingKeys {
+    number_variables: u32,
+}
+
+impl KeyAlgebra for MarkingKeys {
+    type Key = u32;
+
+    fn normal_form(&self, key: &u32) -> u32 {
+        *key
+    }
+
+    fn cardinality(&self, _level: Level) -> u64 {
+        u64::from(TOKEN_BOUND) + 1
+    }
+
+    fn default(&self, _level: Level) -> u32 {
+        0
+    }
+
+    fn rank(&self, _level: Level, key: &u32) -> Option<u64> {
+        Some(u64::from(*key))
+    }
+
+    fn unrank(&self, _level: Level, rank: u64) -> Option<u32> {
+        u32::try_from(rank).ok()
+    }
+
+    fn sweep_levels(&self) -> u32 {
+        self.number_variables
+    }
+}
+
+/// Controller of the integer-keyed DD: boolean payload, same reading
+/// axes as the classic BDD controller (collapse active, absorb off).
+pub struct MarkingController {
+    keys: MarkingKeys,
+}
+
+impl MarkingController {
+    /// Controller for `number_variables` ordered places.
+    pub fn new(number_variables: u32) -> Self {
+        MarkingController {
+            keys: MarkingKeys { number_variables },
+        }
+    }
+}
+
+impl Controller for MarkingController {
+    type Key = u32;
+    type Payload = bool;
+    type Argument = ();
+    type Keys = MarkingKeys;
+
+    fn fingerprint(&self) -> Fingerprint {
+        Fingerprint::compose(true, false, false, None, DEFAULT_DESIGNATION, None)
+    }
+
+    fn keys(&self) -> &MarkingKeys {
+        &self.keys
+    }
+
+    fn default_payload(&self) -> bool {
+        false
+    }
+
+    fn collapse_active(&self) -> bool {
+        true
+    }
+
+    fn default_active(&self) -> bool {
+        false
+    }
+}
+
+/// The pool of the lane: an integer-keyed DD arena.
+pub type MarkingPool = Arena<MarkingController>;
+
+fn terminal(pool: &mut MarkingPool, value: bool) -> NodeId {
+    pool.intern(ANCHOR, Form::Terminal(value))
+}
+
+/// Image of `node` under one transition: at a place level, an arc
+/// below the pre weight kills the path (the transition is not enabled),
+/// otherwise the arc key is rewritten to `value - pre + post`.
+fn image(
+    pool: &mut MarkingPool,
+    node: NodeId,
+    pre: &[u64],
+    post: &[u64],
+    memo: &mut BTreeMap<NodeId, NodeId>,
+) -> Result<NodeId, ChargeError> {
+    if let Some(&cached) = memo.get(&node) {
+        return Ok(cached);
+    }
+    let result = match pool
+        .resolve(node)
+        .expect("the lane interns only live nodes")
+    {
+        Form::Terminal(value) => terminal(pool, value),
+        Form::Node { level, arcs } => {
+            let place = level.0 as usize;
+            let mut pairs: Vec<(u32, NodeId)> = Vec::with_capacity(arcs.len());
+            for (key, child) in arcs.iter() {
+                let value = u64::from(*key);
+                if place < pre.len() && value < pre[place] {
+                    continue; // not enough tokens: the path dies
+                }
+                let next_value = if place < pre.len() {
+                    value - pre[place] + post[place]
+                } else {
+                    value
+                };
+                let child_image = image(pool, *child, pre, post, memo)?;
+                if child_image == terminal(pool, false) {
+                    continue; // dead arc: R-absorb is off, prune it by hand
+                }
+                let next_key =
+                    u32::try_from(next_value).map_err(|_| ChargeError::GuardViolated {
+                        charge: crate::confrontation::Charge::PnmlReach.label(),
+                        detail: format!(
+                            "token count {next_value} exceeds the key bound on place {place}"
+                        ),
+                    })?;
+                pairs.push((next_key, child_image));
+            }
+            if pairs.is_empty() {
+                terminal(pool, false)
+            } else {
+                pool.intern(
+                    ANCHOR,
+                    Form::Node {
+                        level,
+                        arcs: ArcRun::from_pairs(pairs),
+                    },
+                )
+            }
+        }
+    };
+    memo.insert(node, result);
+    Ok(result)
+}
+
+/// Union when the node side sits at a shallower level than `other`: every
+/// arc of the node is unioned with the whole `other` (a missing arc on
+/// the other side reads as the false terminal).
+fn union_shallower(
+    pool: &mut MarkingPool,
+    level: Level,
+    arcs: &ArcRun<u32>,
+    other: NodeId,
+    memo: &mut BTreeMap<(NodeId, NodeId), NodeId>,
+) -> NodeId {
+    let false_terminal = terminal(pool, false);
+    let pairs = arcs
+        .iter()
+        .map(|(key, child)| (*key, union(pool, *child, other, memo)))
+        .filter(|(_, child)| *child != false_terminal)
+        .collect::<Vec<_>>();
+    if pairs.is_empty() {
+        false_terminal
+    } else {
+        pool.intern(
+            ANCHOR,
+            Form::Node {
+                level,
+                arcs: ArcRun::from_pairs(pairs),
+            },
+        )
+    }
+}
+
+/// Union of two nodes at the same level: arc keys merged, per-key union.
+fn union_same_level(
+    pool: &mut MarkingPool,
+    level: Level,
+    arcs_left: &ArcRun<u32>,
+    arcs_right: &ArcRun<u32>,
+    memo: &mut BTreeMap<(NodeId, NodeId), NodeId>,
+) -> NodeId {
+    let false_terminal = terminal(pool, false);
+    let mut keys: Vec<u32> = arcs_left.keys().chain(arcs_right.keys()).copied().collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let pairs = keys
+        .into_iter()
+        .map(|key| {
+            let child_left = arcs_left.get(&key).copied().unwrap_or(false_terminal);
+            let child_right = arcs_right.get(&key).copied().unwrap_or(false_terminal);
+            (key, union(pool, child_left, child_right, memo))
+        })
+        .filter(|(_, child)| *child != false_terminal)
+        .collect::<Vec<_>>();
+    if pairs.is_empty() {
+        false_terminal
+    } else {
+        pool.intern(
+            ANCHOR,
+            Form::Node {
+                level,
+                arcs: ArcRun::from_pairs(pairs),
+            },
+        )
+    }
+}
+
+/// Union of two DD nodes: the merge walks the shallower level first,
+/// a missing arc on one side reads as the false terminal.
+fn union(
+    pool: &mut MarkingPool,
+    left: NodeId,
+    right: NodeId,
+    memo: &mut BTreeMap<(NodeId, NodeId), NodeId>,
+) -> NodeId {
+    if let Some(&cached) = memo.get(&(left, right)) {
+        return cached;
+    }
+    let result = match (
+        pool.resolve(left)
+            .expect("the lane interns only live nodes"),
+        pool.resolve(right)
+            .expect("the lane interns only live nodes"),
+    ) {
+        (Form::Terminal(a), Form::Terminal(b)) => terminal(pool, a || b),
+        (Form::Terminal(false), _) => right,
+        (_, Form::Terminal(false)) => left,
+        (Form::Terminal(true), _) | (_, Form::Terminal(true)) => terminal(pool, true),
+        (
+            Form::Node {
+                level: level_left,
+                arcs: arcs_left,
+            },
+            Form::Node {
+                level: level_right,
+                arcs: arcs_right,
+            },
+        ) => {
+            if level_left < level_right {
+                union_shallower(pool, level_left, &arcs_left, right, memo)
+            } else if level_right < level_left {
+                union_shallower(pool, level_right, &arcs_right, left, memo)
+            } else {
+                union_same_level(pool, level_left, &arcs_left, &arcs_right, memo)
+            }
+        }
+    };
+    memo.insert((left, right), result);
+    result
+}
+
+/// Number of complete paths from `node` to the true terminal: one path
+/// per reachable marking.
+fn count_markings(pool: &MarkingPool, node: NodeId, memo: &mut BTreeMap<NodeId, u64>) -> u64 {
+    if let Some(&cached) = memo.get(&node) {
+        return cached;
+    }
+    let counted = match pool
+        .resolve(node)
+        .expect("the lane interns only live nodes")
+    {
+        Form::Terminal(true) => 1,
+        Form::Terminal(false) => 0,
+        Form::Node { arcs, .. } => arcs
+            .iter()
+            .map(|(_, child)| count_markings(pool, *child, memo))
+            .sum(),
+    };
+    memo.insert(node, counted);
+    counted
+}
+
+/// Pre/post weights per transition: one (pre, post) row of per-place
+/// arc weights per transition.
+type TransitionWeights = Vec<(Vec<u64>, Vec<u64>)>;
+
+/// Pre/post weights per transition, one row per place.
+fn transition_weights(network: &NetworkPetri) -> Result<TransitionWeights, ChargeError> {
+    let places = network.place_count();
+    let mut weights: TransitionWeights = Vec::with_capacity(network.transition_count());
+    for transition in &network.transitions {
+        let mut pre = vec![0u64; places];
+        let mut post = vec![0u64; places];
+        for arc in &network.arcs {
+            let (place, is_pre) = match (&arc.source, &arc.target) {
+                (PetriNode::Place(identifier), PetriNode::Transition(target))
+                    if target == &transition.identifier =>
+                {
+                    (identifier, true)
+                }
+                (PetriNode::Transition(target), PetriNode::Place(identifier))
+                    if target == &transition.identifier =>
+                {
+                    (identifier, false)
+                }
+                _ => continue,
+            };
+            let Some(index) = network.place_index(place) else {
+                return Err(ChargeError::InvalidInput {
+                    detail: format!("arc on unknown place {}", place.0),
+                });
+            };
+            if is_pre {
+                pre[index] += 1;
+            } else {
+                post[index] += 1;
+            }
+        }
+        weights.push((pre, post));
+    }
+    Ok(weights)
+}
+
+/// Initial marking of the net: a full path, one arc per place.
+fn initial_marking(pool: &mut MarkingPool, network: &NetworkPetri) -> Result<NodeId, ChargeError> {
+    let places = network.place_count();
+    let mut initial = terminal(pool, true);
+    for index in (0..places).rev() {
+        let marking = u32::try_from(network.places[index].initial_marking).map_err(|_| {
+            ChargeError::InvalidInput {
+                detail: format!("initial marking too large on place {index}"),
+            }
+        })?;
+        initial = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(index as u32),
+                arcs: ArcRun::from_pairs([(marking, initial)]),
+            },
+        );
+    }
+    Ok(initial)
+}
+
+/// Fixpoint: reachable union image-of-reachable, until a sterile round.
+fn fixpoint(
+    pool: &mut MarkingPool,
+    weights: &[(Vec<u64>, Vec<u64>)],
+    initial: NodeId,
+) -> Result<NodeId, ChargeError> {
+    let mut reachable = initial;
+    let mut iterations = 0u32;
+    loop {
+        iterations += 1;
+        if iterations > BOUND_ITERATIONS {
+            return Err(ChargeError::GuardViolated {
+                charge: crate::confrontation::Charge::PnmlReach.label(),
+                detail: format!(
+                    "symbolic saturation did not converge in {BOUND_ITERATIONS} rounds (unbounded net?)"
+                ),
+            });
+        }
+        let mut image_union = terminal(pool, false);
+        for (pre, post) in weights {
+            let mut memo = BTreeMap::new();
+            let image = image(pool, reachable, pre, post, &mut memo)?;
+            let mut union_memo = BTreeMap::new();
+            image_union = union(pool, image_union, image, &mut union_memo);
+        }
+        let mut union_memo = BTreeMap::new();
+        let next = union(pool, reachable, image_union, &mut union_memo);
+        if next == reachable {
+            break;
+        }
+        reachable = next;
+    }
+    Ok(reachable)
+}
+
+/// Symbolic reachable-state space of the net: returns the node count
+/// of the DD and the number of reachable markings.
+pub fn reachable_symbolic(network: &NetworkPetri) -> Result<(u64, u64), ChargeError> {
+    let places = network.place_count();
+    if places == 0 {
+        return Err(ChargeError::InvalidInput {
+            detail: "PNML net without places".to_string(),
+        });
+    }
+    if places > u32::BITS as usize {
+        return Err(ChargeError::InvalidInput {
+            detail: format!("too many places for the lane (p={places})"),
+        });
+    }
+
+    let weights = transition_weights(network)?;
+    let mut pool = Arena::new(
+        lisage_core::interface::ControllerId(POOL_CONTROLLER_ID),
+        MarkingController::new(places as u32),
+        Box::new(NoOperationObserver),
+    );
+    let initial = initial_marking(&mut pool, network)?;
+    let reachable = fixpoint(&mut pool, &weights, initial)?;
+
+    let mut memo = BTreeMap::new();
+    let states = count_markings(&pool, reachable, &mut memo);
+    let nodes =
+        lisage_core::bdd::count_nodes(&pool, reachable).map_err(|error| ChargeError::Wrapped {
+            detail: "node count failed".to_string(),
+            source: Box::new(error),
+        })?;
+    Ok((nodes, states))
+}
