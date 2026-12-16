@@ -19,8 +19,8 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use lisage_bench::confrontation::{
-    Charge, ChargeError, MAXIMUM_TRUTH_TABLE_VARIABLES, load_cnf, load_pnml, serialize_charge,
-    table_lcg,
+    Charge, ChargeError, MAXIMUM_TRUTH_TABLE_VARIABLES, load_cnf, load_pnml, load_pnml_reach,
+    serialize_charge, table_lcg,
 };
 use lisage_core::arena::Arena;
 use lisage_core::bdd::{BddController, compiler_bdd_parallel, count_nodes, count_satisfying};
@@ -102,6 +102,29 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         Err(code) => return code,
     };
     let started = Instant::now();
+    if charge == Charge::PnmlReach {
+        let count = match load_pnml_reach(argument) {
+            Ok(counted) => counted,
+            Err(error) => {
+                eprintln!("confrontation: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let time_ms = started.elapsed().as_secs_f64() * 1000.0;
+        // The reach variant's cross-check constant is the reachable-state
+        // count (satisfactions); nodes is tool-specific, not cross-checked.
+        println!(
+            "{{\"tool\":\"lisage\",\"variant\":\"{}\",\"charge\":\"{}\",\"parameters\":{{\"model\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+            charge.variant(),
+            charge.label(),
+            argument,
+            time_ms,
+            peak_rss_kib(),
+            0,
+            count
+        );
+        return ExitCode::SUCCESS;
+    }
     let (number_variables, table) = match charge_table(&charge, argument) {
         Ok(built) => built,
         Err(error) => {
@@ -131,9 +154,10 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
     };
     let time_ms = started.elapsed().as_secs_f64() * 1000.0;
     println!(
-        "{{\"tool\":\"lisage\",\"variant\":\"classic-bdd\",\"charge\":\"{}\",\"parameters\":\"{}\",\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+        "{{\"tool\":\"lisage\",\"variant\":\"{}\",\"charge\":\"{}\",\"parameters\":{{\"n\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+        charge.variant(),
         charge.label(),
-        escape_json(argument),
+        number_variables,
         time_ms,
         peak_rss_kib(),
         nodes,
@@ -179,13 +203,8 @@ fn charge_table(charge: &Charge, argument: &str) -> Result<(u32, Vec<bool>), Cha
         }
         Charge::Cnf => load_cnf(argument),
         Charge::Pnml => load_pnml(argument),
+        Charge::PnmlReach => unreachable!("handled above"),
     }
-}
-
-/// Escapes a string for the JSON protocol line (the charge arguments
-/// are plain paths; the escape stays minimal and honest).
-fn escape_json(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 /// Peak resident set of the process in KiB - the whole-process peak

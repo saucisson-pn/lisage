@@ -55,19 +55,20 @@ Tool = Literal["oxidd", "cudd", "libddd", "sylvan", "lisage"]
 WitnessTool = Literal["oxidd", "cudd", "libddd", "sylvan"]
 # The charge kinds of the repository's own dumper
 # (crates/bench/src/confrontation.rs), a closed set.
-ChargeKind = Literal["alea-lcg", "cnf", "pnml"]
+ChargeKind = Literal["alea-lcg", "cnf", "pnml", "pnml-reach"]
 # A run identifier is one safe path segment under bench-results/.
 RunIdentifier = NewType("RunIdentifier", str)
 # A charge label is one safe path segment too: it names the deposit
 # files bench-results/<run-id>/<charge>-<tool>.jsonl (no '../evil').
 ChargeLabel = NewType("ChargeLabel", str)
-# The engine variants of the witness protocol (all witnesses are BDD).
-Variant = Literal["bdd"]
+# The engine variants of the witness protocol: construction-level BDD
+# charges, and the problem-level reach lane (M11-8, issue #167).
+Variant = Literal["bdd", "reach"]
 
 WITNESS_TOOLS: tuple[Tool, ...] = ("oxidd", "cudd", "libddd", "sylvan")
 DEFAULT_TOOLS: tuple[Tool, ...] = WITNESS_TOOLS
 ACCEPTED_TOOLS: tuple[Tool, ...] = (*WITNESS_TOOLS, "lisage")
-VARIANTS: tuple[Variant, ...] = ("bdd",)
+VARIANTS: tuple[Variant, ...] = ("bdd", "reach")
 DEFAULT_REPETITIONS = 5
 DEFAULT_OUTPUT_DIRECTORY = Path("bench-results")
 DEFAULT_BINARY = Path("target/release/confrontation")
@@ -312,6 +313,18 @@ CHARGES: tuple[Charge, ...] = (
 # its capacities are raised via the environment (documented in the
 # campaign report; the default image stays the reference).
 OXIDD_CAPACITY_CROSSOVER: int = 1 << 23
+# Problem-level lane (M11-8, issue #167): the raw model on stdin, the
+# reachable-state count as the cross-check constant. Only the lisage
+# lane for now; the witnesses join with their native reachability engines.
+REACH_CHARGES: tuple[Charge, ...] = (
+    Charge(
+        label=ChargeLabel("pnml-reach-swimmingpool-1"),
+        kind="pnml-reach",
+        path=Path("crates/bench/models/SwimmingPool-1.pnml"),
+        tools=("lisage",),
+    ),
+)
+
 CROSSOVER_CHARGES: tuple[Charge, ...] = (
     Charge(
         label=ChargeLabel("alea-lcg-20"),
@@ -397,6 +410,7 @@ def aggregate_measures(*, measures: Sequence[MeasureLine]) -> dict[str, object]:
     memory = [measure["rss_max_kib"] for measure in measures]
     return {
         "tool": measures[0]["tool"],
+        "variant": measures[0]["variant"],
         "charge": measures[0]["charge"],
         "repetitions": len(measures),
         "time_ms": {
@@ -425,7 +439,12 @@ def cross_check_aggregates(*, aggregates: Sequence[dict[str, object]]) -> list[s
         by_charge.setdefault(str(aggregate["charge"]), []).append(aggregate)
     divergences: list[str] = []
     for charge, group in sorted(by_charge.items()):
-        for key in ("nodes", "satisfactions"):
+        keys = (
+            ("satisfactions",)
+            if group[0].get("variant") == "reach"
+            else ("nodes", "satisfactions")
+        )
+        for key in keys:
             values = {(str(aggregate["tool"]), aggregate[key]) for aggregate in group}
             distinct = {value for _, value in values}
             if len(distinct) != 1:
@@ -790,7 +809,7 @@ def resolve_selection(
     protocol-failure exit code); the lisage lane stays staged (fails
     closed until M2-16, issue #28).
     """
-    all_charges = CHARGES + CROSSOVER_CHARGES
+    all_charges = CHARGES + CROSSOVER_CHARGES + REACH_CHARGES
     if arguments.crossover:
         charges = list(CROSSOVER_CHARGES)
     else:
