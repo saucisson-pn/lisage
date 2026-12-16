@@ -1,15 +1,16 @@
 # The OpenAPI document of the lisage HTTP surface (M4-2, issue #36).
 # Kept with the code and served at /api/openapi.yaml. It describes the
-# read-only surface exactly as it is: the write routes are born with
-# the M5 write API (issue #40).
+# surface exactly as it is: the write route (POST /api/workshop-runs)
+# is born with the M5 write API (issue #40).
 openapi: 3.0.3
 info:
   title: Lisage
   description: >
-    The read-only HTTP surface: the public gallery over the committed
-    corpus cases, the owner-scoped run record reads behind the M3
-    credentials middleware, the workshop request schema, the health
-    probes, and this document. Every error is an RFC 9457
+    The HTTP surface: the public gallery over the committed corpus
+    cases, the owner-scoped run record reads behind the M3 credentials
+    middleware, the deterministic workshop run route and its request
+    schema, the health probes, and this document. Every error is an
+    RFC 9457
     application/problem+json document with a stable machine-readable
     reason.
   version: 1.0.0
@@ -95,6 +96,62 @@ paths:
                 type: string
         "404":
           $ref: "#/components/responses/Problem"
+  /api/gallery/runs:
+    get:
+      summary: The public gallery of the shared runs.
+      description: >
+        The published run records (M5-3, issue #41): public, no
+        principal, newest first, paginated. Only the published records
+        cross; an unpublished record answers exactly like an absent one
+        on this surface - no existence leak, no owner in the wire.
+      parameters:
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 200
+            default: 50
+      responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "200":
+          description: The public gallery page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicRunsPage"
+        "503":
+          $ref: "#/components/responses/StoreUnavailable"
+  /api/gallery/runs/{run_id}:
+    get:
+      summary: One published run record.
+      description: >
+        Public, no principal, no owner in the wire (the IdP subject
+        never crosses to the public zone). An unpublished record
+        answers 404 exactly like an absent one.
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "200":
+          description: The published record, public shape.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicRunRecord"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/StoreUnavailable"
   /api/runs:
     get:
       summary: The caller's run records.
@@ -160,13 +217,95 @@ paths:
           $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
+  /api/runs/{run_id}/publication:
+    put:
+      summary: Publish or unpublish one of the caller's run records.
+      description: >
+        The owner's explicit act (M5-3, issue #41): one bit of
+        metadata on the record, the request bytes stay what replays
+        (the permalink is the request). A record owned by another
+        caller answers exactly like an absent one. Requires the
+        lisage-session cookie or a bearer token (the M3-2 credential
+        order).
+      security:
+        - sessionCookie: []
+        - bearer: []
+      parameters:
+        - $ref: "#/components/parameters/RunId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublicationRequest"
+      responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "200":
+          description: The updated record, private shape.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunRecord"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/StoreUnavailable"
+  /api/workshop-runs:
+    post:
+      summary: Run one workshop request.
+      description: >
+        The write API (M5-2, issue #40): the one route that executes
+        engine code. The typed request is validated at the boundary
+        (a foreign version or scenario is named, never improvised),
+        the budgets refuse before the work (the n cap, then the
+        enumerated-cube work bound), the sliding window is the first
+        executable scenario (the philosophers builder waits, 501),
+        and the response - report, trace, svg - is byte-identical
+        for the same request: the permalink is the request. The run
+        record deposits content-addressed per owner; the Location
+        header names it. Requires the lisage-session cookie or a
+        bearer token (the M3-2 credential order).
+      security:
+        - sessionCookie: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkshopRunRequest"
+      responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "201":
+          description: The deterministic run response.
+          headers:
+            Location:
+              schema:
+                type: string
+                description: "/api/runs/{run_id}: the deposited record."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkshopRunResponse"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "501":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/StoreUnavailable"
   /api/workshop/schema:
     get:
       summary: The workshop run request schema.
       description: >
-        The typed, served contract of the future POST
-        /api/workshop-runs (born with the M5 write API, issue #40).
-        The request is the permalink: replay is deterministic.
+        The typed, served contract of the POST /api/workshop-runs
+        (born with the M5 write API, issue #40). The request is the
+        permalink: replay is deterministic.
       responses:
         "429":
           $ref: "#/components/responses/RateLimited"
@@ -337,6 +476,7 @@ components:
         - id
         - request
         - created_at_unix
+        - published
       properties:
         id:
           type: string
@@ -347,3 +487,145 @@ components:
           type: integer
           format: int64
           description: Unix seconds.
+        published:
+          type: boolean
+          description: Private by default; the owner publishes explicitly.
+    PublicationRequest:
+      type: object
+      required:
+        - published
+      properties:
+        published:
+          type: boolean
+          description: One bit, no free-form text.
+    PublicRunRecord:
+      type: object
+      required:
+        - id
+        - request
+        - created_at_unix
+      properties:
+        id:
+          type: string
+        request:
+          type: string
+          description: "The stored request bytes: the permalink."
+        created_at_unix:
+          type: integer
+          format: int64
+          description: Unix seconds.
+    PublicRunsPage:
+      type: object
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicRunRecord"
+        total:
+          type: integer
+        offset:
+          type: integer
+        limit:
+          type: integer
+    WorkshopReport:
+      type: object
+      required:
+        - shared
+        - paths
+        - unfolded
+        - hits
+        - creations
+        - collected
+      properties:
+        shared:
+          type: integer
+          format: int64
+          description: The reachable corpus after the GC.
+        paths:
+          type: integer
+          format: int64
+          description: One per assignment of the cube.
+        unfolded:
+          type: integer
+          format: int64
+          description: The explicit trie, leaves included.
+        hits:
+          type: integer
+          format: int64
+          description: The unique-table hits (R-share, measured).
+        creations:
+          type: integer
+          format: int64
+        collected:
+          type: integer
+          format: int64
+    WorkshopRunRequest:
+      type: object
+      required:
+        - schema_version
+        - scenario
+        - n
+        - order
+        - encoding
+        - switches
+        - composite_anchor
+      properties:
+        schema_version:
+          type: integer
+          example: 1
+        scenario:
+          type: string
+          enum:
+            - philosophers
+            - sliding_window
+        n:
+          type: integer
+          format: int32
+          description: Bounded by the scenario budget and the cube work bound.
+        order:
+          type: string
+          enum:
+            - positional
+        encoding:
+          type: string
+          enum:
+            - absolute
+            - relative
+        switches:
+          type: object
+          required:
+            - collapse_absent
+            - generalized_default
+          properties:
+            collapse_absent:
+              type: boolean
+            generalized_default:
+              type: boolean
+        composite_anchor:
+          type: string
+          nullable: true
+          description: "One fragment+shift pair at most (base+1); the horizon fragment is reserved to n."
+    WorkshopRunResponse:
+      type: object
+      required:
+        - schema_version
+        - report
+        - trace
+        - svg
+      properties:
+        schema_version:
+          type: integer
+          example: 1
+        report:
+          $ref: "#/components/schemas/WorkshopReport"
+        trace:
+          type: string
+          description: The JSONL v1 wire text of the narrated build.
+        svg:
+          type: string
+          description: The SVG the reader renders from the replayed trace.
