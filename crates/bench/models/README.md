@@ -27,3 +27,34 @@ deterministic LCG of `SEED_LCG` (same LCG as the M1-8 baseline), so the
 randomized IDs are reproducible by construction. The `window` pilot
 workload is parameterized (`size`, `nb_bases`, encoding) and needs no
 input file either.
+
+## Corpus extension (M11-3, issue #162)
+
+New PNML charges join the corpus with their cross-check constants
+pinned before any measurement runs: `tools/relation_constants.py`
+computes them outside the Rust sources - the same convention as the
+original pins, an independent simulation replaying the charge
+semantics (`table_relation` of `crates/bench/src/charges.rs`: the
+transition relation over `2p` variables) and the witness counting
+convention (a plain ROBDD, distinct reachable nodes, terminals
+included, bit l of the index = variable l, variable 0 at the root).
+
+```
+python3 tools/relation_constants.py crates/bench/models/<model>.pnml
+```
+
+The simulator reproduces the two pinned pairs of the corpus exactly
+(SwimmingPool-1: 1859 nodes / 1408 satisfactions, erk-000001:
+9721 / 8672), and `tools/test_relation_constants.sh` - wired into
+`make tools-test` - keeps it honest: it fails the day its constants
+drift from the Rust charge semantics, before any new charge trusts
+it. A new charge then follows the existing pattern: the model file
+under `models/`, the pinned pair in the CI tests, the charge entry
+in the campaign.
+
+The `2p <= 24` guard of the stdin protocol bounds the candidate
+families: measured from the mcc-models mirror, Kanban holds 16
+places, MAPK 22, Philosophers-5 25, Anderson-02 29, GPPP 33 - all
+outside the guard; the two corpus models (9 and 11 places) were
+chosen inside it. Raising the guard is a protocol decision, not a
+corpus one (the witness stdin grows as `2^n` values).
