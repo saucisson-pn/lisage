@@ -25,6 +25,11 @@
 //! gains its measured half here: the forms the ring corpus keeps per
 //! replica are bounded - the O(1) core plus the boundary term - while
 //! the paths grow as the cube.
+//!
+//! Amended at M5-2 (issue #40): the narrated run ([`run_traced`]) -
+//! the same execution plus the v1 kernel trace of the build, the
+//! span minted locally so the narration stays byte-stable for the
+//! reader's replay and SVG; the plain [`run`] allocates nothing.
 
 use crate::arena::Arena;
 use crate::interface::Controller;
@@ -41,6 +46,11 @@ use crate::relative::Fragment;
 use crate::transduction::ANCHOR;
 use crate::transduction::MapAxis;
 use crate::transduction::MapKeyAxis;
+use crate::trace::SEQUENTIAL_LANE;
+use crate::trace::SpanId;
+use crate::trace::SpanKind;
+use crate::trace::TraceEvent;
+use crate::trace::TraceVal;
 use crate::transduction::merge;
 
 /// Name of the anchor fragment carrying the horizon: the size the
@@ -419,6 +429,39 @@ pub fn run(
     request: &WorkshopRequest,
     charge: &WorkshopCharge<'_>,
 ) -> Result<WorkshopReport, WorkshopError> {
+    run_inner(request, charge, false).map(|(report, _)| report)
+}
+
+/// The span of the narrated run: minted locally, never through the
+/// process-wide counter, so two identical requests narrate
+/// byte-identical traces (the replay and the SVG of the reader are
+/// deterministic functions of the request).
+const RUN_SPAN: SpanId = SpanId(1);
+
+/// Runs one workshop request with the narration on (M5-2, issue
+/// #40): the same execution as [`run`], plus the kernel-side trace
+/// of the build in the v1 vocabulary of [`crate::trace`] - one `Op`
+/// span for the whole run, one completed visit per word of the cube
+/// (the entry is the built word, the exit the merged corpus, the S
+/// channel carries the paths count synthesized at each completion,
+/// so `count(Synthesized) == count(VisitExit)` by construction), and
+/// the nil `(0, 0)` memory state (the kernel keeps no level memory).
+pub fn run_traced(
+    request: &WorkshopRequest,
+    charge: &WorkshopCharge<'_>,
+) -> Result<(WorkshopReport, Vec<TraceEvent>), WorkshopError> {
+    let (report, events) = run_inner(request, charge, true)?;
+    Ok((report, events.expect("the narrated run carries its events")))
+}
+
+/// The shared execution: the validated build, narrated on request.
+/// The narration never touches the pool's behavior - it only records
+/// what the build does.
+fn run_inner(
+    request: &WorkshopRequest,
+    charge: &WorkshopCharge<'_>,
+    narrate: bool,
+) -> Result<(WorkshopReport, Option<Vec<TraceEvent>>), WorkshopError> {
     let validated = validate(request, charge.values)?;
     let horizon = validated.horizon;
     let cube = validated.cube;
@@ -457,6 +500,18 @@ pub fn run(
         reading.clone(),
         Box::new(NoOperationObserver),
     );
+    let mut events: Option<Vec<TraceEvent>> = narrate.then(Vec::new);
+    if let Some(events) = events.as_mut() {
+        events.push(TraceEvent::SpanOpen {
+            span: RUN_SPAN,
+            kind: SpanKind::Op,
+            lane: SEQUENTIAL_LANE,
+        });
+        events.push(TraceEvent::OpStart {
+            fingerprint: reading.fingerprint().0,
+            span: Some(RUN_SPAN),
+        });
+    }
 
     // The cube, one odometer over the declared order of the values:
     // every assignment exactly once, the corpus unioned word by word.
@@ -484,11 +539,32 @@ pub fn run(
                 },
             );
         }
-        corpus = Some(match corpus {
+        if let Some(events) = events.as_mut() {
+            events.push(TraceEvent::VisitEntry {
+                node: current,
+                span: Some(RUN_SPAN),
+            });
+        }
+        let merged = match corpus {
             None => current,
             Some(previous) => merge(&mut pool, &reading, &axis, previous, current),
-        });
+        };
+        corpus = Some(merged);
         paths += 1;
+        if let Some(events) = events.as_mut() {
+            events.push(TraceEvent::VisitExit {
+                node: current,
+                result: merged,
+                span: Some(RUN_SPAN),
+            });
+            events.push(TraceEvent::Synthesized {
+                node: merged,
+                value: TraceVal::integer(i64::try_from(paths).expect(
+                    "the traced paths count fits the trace integer",
+                )),
+                span: Some(RUN_SPAN),
+            });
+        }
         let mut wrapped = true;
         for step in (0..horizon).rev() {
             if assignment[step] + 1 < value_count {
@@ -506,6 +582,18 @@ pub fn run(
     }
     let corpus = corpus.expect("the cube holds at least one assignment");
     assert_eq!(paths, cube, "the odometer enumerates the cube exactly");
+
+    if let Some(events) = events.as_mut() {
+        events.push(TraceEvent::MemoryState {
+            version: 0,
+            entries: 0,
+            span: Some(RUN_SPAN),
+        });
+        events.push(TraceEvent::OpEnd {
+            span: Some(RUN_SPAN),
+        });
+        events.push(TraceEvent::SpanClose { span: RUN_SPAN });
+    }
 
     // The triptych: the reachable corpus after the mark-and-sweep GC,
     // the explicit trie of the paths, the pool telemetry.
@@ -529,14 +617,17 @@ pub fn run(
             .checked_add(above)
             .ok_or(WorkshopError::ReportOverflow)?;
     }
-    Ok(WorkshopReport {
-        shared: stats.live,
-        paths,
-        unfolded,
-        hits: metrics.shared,
-        creations: metrics.creations,
-        collected: stats.collected,
-    })
+    Ok((
+        WorkshopReport {
+            shared: stats.live,
+            paths,
+            unfolded,
+            hits: metrics.shared,
+            creations: metrics.creations,
+            collected: stats.collected,
+        },
+        events,
+    ))
 }
 
 #[cfg(test)]
@@ -782,5 +873,64 @@ mod tests {
         assert_eq!(rotated.paths, natural.paths);
         assert_eq!(rotated.creations, 22);
         assert_eq!(rotated.hits, 11);
+    }
+
+    #[test]
+    fn the_narrated_run_replays_the_same_triptych() {
+        let request = beacon_request();
+        let charge = beacon_charge();
+        let (report, events) = run_traced(&request, &charge).expect("the narrated run");
+        assert_eq!(report, run(&request, &charge).expect("the plain run"));
+        // The boundaries: the op span opens first and closes last.
+        assert_eq!(
+            events.first(),
+            Some(&TraceEvent::SpanOpen {
+                span: RUN_SPAN,
+                kind: SpanKind::Op,
+                lane: SEQUENTIAL_LANE,
+            })
+        );
+        assert_eq!(
+            events.last(),
+            Some(&TraceEvent::SpanClose { span: RUN_SPAN })
+        );
+        // The S channel: one Synthesized per VisitExit, one per word
+        // of the cube, the paths count in order.
+        let exits = events
+            .iter()
+            .filter(|event| matches!(event, TraceEvent::VisitExit { .. }))
+            .count();
+        let synthesized = events
+            .iter()
+            .filter(|event| matches!(event, TraceEvent::Synthesized { .. }))
+            .count();
+        assert_eq!(exits, 8, "one visit per word of the beacon cube");
+        assert_eq!(synthesized, 8, "the S channel completes");
+        let counts = events
+            .iter()
+            .filter_map(|event| match event {
+                TraceEvent::Synthesized { value, .. } => match value {
+                    TraceVal::Integer(count) => Some(*count),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(counts, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        // The nil memory witness closes the operation.
+        assert!(events.contains(&TraceEvent::MemoryState {
+            version: 0,
+            entries: 0,
+            span: Some(RUN_SPAN),
+        }));
+    }
+
+    #[test]
+    fn the_narration_is_byte_stable_across_runs() {
+        let request = beacon_request();
+        let charge = beacon_charge();
+        let first = run_traced(&request, &charge).expect("the first narrated run");
+        let second = run_traced(&request, &charge).expect("the second narrated run");
+        assert_eq!(first, second, "the narration mints no process-wide state");
     }
 }
