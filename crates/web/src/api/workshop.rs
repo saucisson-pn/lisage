@@ -23,10 +23,10 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::ApiError;
 use super::budgets::{check_scenario_budget, scenario_budget};
 use super::runs::{AccountId, RunId, RunRecordView};
 use super::scenarios;
-use super::ApiError;
 use crate::auth::middleware::AuthPrincipal;
 use crate::auth::routes::AuthState;
 
@@ -300,9 +300,9 @@ async fn post_workshop_run(
         WorkshopSchemaError::ForeignVersion { found, expected } => {
             ApiError::Invalid(format!("workshop schema version {found} is not {expected}"))
         }
-        WorkshopSchemaError::ScenarioUnknown { found } => ApiError::ScenarioUnknown(format!(
-            "the scenario {found:?} is not one of the corpus scenarios"
-        )),
+        WorkshopSchemaError::ScenarioUnknown { found } => ApiError::ScenarioUnknown(
+            format!("the scenario {found:?} is not one of the corpus scenarios"),
+        ),
         WorkshopSchemaError::Malformed(reason) => ApiError::Invalid(reason),
     })?;
     check_scenario_budget(&request)?;
@@ -328,16 +328,13 @@ async fn post_workshop_run(
         run = %run_id,
         "api workshop: run recorded (the permalink is the request)"
     );
-    let mut response = (
-        StatusCode::CREATED,
-        Json(WorkshopRunResponse {
-            schema_version: WORKSHOP_SCHEMA_VERSION,
-            report: report.into(),
-            trace,
-            svg,
-        }),
-    )
-        .into_response();
+    let body = Json(WorkshopRunResponse {
+        schema_version: WORKSHOP_SCHEMA_VERSION,
+        report: report.into(),
+        trace,
+        svg,
+    });
+    let mut response = (StatusCode::CREATED, body).into_response();
     let location = format!("/api/runs/{run_id}");
     response.headers_mut().insert(
         header::LOCATION,
@@ -440,8 +437,7 @@ mod tests {
             })
         );
         // A missing scenario stays a malformed payload.
-        let mut value: serde_json::Value =
-            serde_json::from_str(&request_payload()).expect("json");
+        let mut value: serde_json::Value = serde_json::from_str(&request_payload()).expect("json");
         value.as_object_mut().expect("object").remove("scenario");
         let missing = serde_json::to_string(&value).expect("serialize");
         assert!(matches!(

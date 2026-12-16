@@ -44,7 +44,11 @@ fn router(dev_bypass: bool, runs: Arc<dyn RunRecordSource>) -> Router {
     protected_api_router(state.clone()).merge(protected_workshop_router(state))
 }
 
-async fn post(runs: Arc<dyn RunRecordSource>, dev_bypass: bool, body: &str) -> (StatusCode, axum::http::HeaderMap, String) {
+async fn post(
+    runs: Arc<dyn RunRecordSource>,
+    dev_bypass: bool,
+    body: &str,
+) -> (StatusCode, axum::http::HeaderMap, String) {
     let response = router(dev_bypass, runs)
         .oneshot(
             Request::builder()
@@ -90,14 +94,8 @@ async fn the_run_is_deterministic_and_recorded() {
         "the id is content-addressed"
     );
     let response: serde_json::Value = serde_json::from_str(&first.2).expect("json");
-    assert_eq!(
-        response["schema_version"], 1,
-        "the response is versioned (F5)"
-    );
-    assert_eq!(
-        response["report"]["paths"], 81,
-        "the cube of the ternary universe"
-    );
+    assert_eq!(response["schema_version"], 1, "the response is versioned (F5)");
+    assert_eq!(response["report"]["paths"], 81, "the cube of the ternary universe");
     let shared = response["report"]["shared"].as_u64().expect("shared");
     let unfolded = response["report"]["unfolded"].as_u64().expect("unfolded");
     assert!(shared <= unfolded, "the panel invariant");
@@ -106,10 +104,7 @@ async fn the_run_is_deterministic_and_recorded() {
     let trace = response["trace"].as_str().expect("the trace text");
     let events = lisage_reader::wire::parse(trace).expect("the wire v1 gate");
     let replayed = lisage_reader::replay::replay(&events).expect("the invariants hold");
-    assert_eq!(
-        response["svg"].as_str().expect("svg"),
-        lisage_reader::svg::render_svg(&replayed)
-    );
+    assert_eq!(response["svg"].as_str().expect("svg"), lisage_reader::svg::render_svg(&replayed));
     // The record deposited: readable through the same seam, the
     // request echoed verbatim.
     let location = first
@@ -132,10 +127,7 @@ async fn a_foreign_scenario_is_a_typed_refusal() {
     let body = window_request(4, "relative", "null").replace("sliding_window", "order_comparison");
     let (status, headers, text) = post(runs, true, &body).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(
-        headers.get(header::CONTENT_TYPE).expect("ct"),
-        "application/problem+json"
-    );
+    assert_eq!(headers.get(header::CONTENT_TYPE).expect("ct"), "application/problem+json");
     let problem = problem_of(&text);
     assert_eq!(problem["reason"], "scenario_unknown");
 }
@@ -147,6 +139,20 @@ async fn the_budgets_refuse_before_the_work() {
     let over_cap = post(runs.clone(), true, &window_request(65, "relative", "null")).await;
     assert_eq!(over_cap.0, StatusCode::BAD_REQUEST);
     assert_eq!(problem_of(&over_cap.2)["reason"], "budget_exceeded");
+    // The boundary: the philosophers cube at the bound itself (2^14
+    // words) crosses the guard and reaches its own honest refusal;
+    // past it (2^15) the guard refuses before the work.
+    let at_bound = window_request(14, "relative", "null").replace("sliding_window", "philosophers");
+    let (at_status, _headers, at_text) = post(runs.clone(), true, &at_bound).await;
+    assert_eq!(at_status, StatusCode::NOT_IMPLEMENTED);
+    let at_problem: serde_json::Value = serde_json::from_str(&at_text).expect("json");
+    assert_eq!(at_problem["reason"], "scenario_not_executable");
+    let past_bound =
+        window_request(15, "relative", "null").replace("sliding_window", "philosophers");
+    let (past_status, _headers, past_text) = post(runs.clone(), true, &past_bound).await;
+    assert_eq!(past_status, StatusCode::BAD_REQUEST);
+    let past_problem: serde_json::Value = serde_json::from_str(&past_text).expect("json");
+    assert_eq!(past_problem["reason"], "budget_exceeded");
     // The cube guard: 3^9 exceeds the work bound before the work runs.
     let over_cube = post(runs, true, &window_request(9, "relative", "null")).await;
     assert_eq!(over_cube.0, StatusCode::BAD_REQUEST);
@@ -181,8 +187,5 @@ async fn without_a_principal_the_route_refuses() {
     let runs = Arc::new(InMemoryRunRecordSource::new());
     let (status, headers, _text) = post(runs, false, &window_request(4, "relative", "null")).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert_eq!(
-        headers.get(header::CONTENT_TYPE).expect("ct"),
-        "application/problem+json"
-    );
+    assert_eq!(headers.get(header::CONTENT_TYPE).expect("ct"), "application/problem+json");
 }

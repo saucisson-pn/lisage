@@ -294,10 +294,7 @@ pub fn protected_api_router(state: Arc<AuthState>) -> Router {
     Router::new()
         .route("/api/runs", get(list_runs))
         .route("/api/runs/{run_id}", get(get_run))
-        .route(
-            "/api/runs/{run_id}/publication",
-            put(put_publication),
-        )
+        .route("/api/runs/{run_id}/publication", put(put_publication))
         .with_state(state)
 }
 
