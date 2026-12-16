@@ -29,10 +29,10 @@ use lisage_core::relative::{CompositeAnchor, Fragment};
 use lisage_core::trace::TraceEvent;
 use lisage_core::workshop::{run_traced, WorkshopCharge, WorkshopReport, WorkshopRequest};
 
+use super::ApiError;
 use super::workshop::{
     CompositeAnchor as WebCompositeAnchor, Encoding, Order, ScenarioName, WorkshopRunRequest,
 };
-use super::ApiError;
 
 /// The free cell: never sent, the designated default (D^def).
 const FREE: u8 = 0;
@@ -164,7 +164,9 @@ fn anchor_rotation(raw: &WebCompositeAnchor) -> Result<i64, ApiError> {
     }
     let (name, shift) = pair
         .split_once('+')
-        .ok_or_else(|| ApiError::Invalid(format!("the anchor pair {pair:?} is not fragment+shift")))?;
+        .ok_or_else(|| {
+            ApiError::Invalid(format!("the anchor pair {pair:?} is not fragment+shift"))
+        })?;
     if name != BASE_FRAGMENT {
         return Err(ApiError::Invalid(format!(
             "the anchor fragment {name:?} is not {BASE_FRAGMENT:?}: the horizon fragment is reserved to n, no other fragment is named"
@@ -245,8 +247,15 @@ mod tests {
 
     #[test]
     fn the_anchor_grammar_is_strict() {
-        // The legal pair.
-        assert!(reading_request(&request(4, Encoding::Relative, Some("base+1"))).is_ok());
+        // The legal pair, and its rotation executes: the base fragment
+        // is on the anchor (no phantom control).
+        let rotated = reading_request(&request(4, Encoding::Relative, Some("base+1")))
+            .expect("the rotated reading");
+        assert_eq!(
+            rotated.anchor.shift(&Fragment::new(BASE_FRAGMENT)),
+            1,
+            "the base fragment executes"
+        );
         // The absolute reading pins the rotation.
         assert!(matches!(
             reading_request(&request(4, Encoding::Absolute, Some("base+1"))),
@@ -264,7 +273,7 @@ mod tests {
         }
         // base+0 is the neutral rotation: the plain anchor.
         assert_eq!(
-            reading_request(&request(4, Encoding::Relative, Some("base+0"))) 
+            reading_request(&request(4, Encoding::Relative, Some("base+0")))
                 .expect("the neutral anchor"),
             reading_request(&request(4, Encoding::Relative, None)).expect("the plain anchor")
         );
