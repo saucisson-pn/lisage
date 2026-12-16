@@ -59,6 +59,7 @@ mutants-audit: ## Tier-2 full-workspace mutation audit on daily (ADR-0112); appe
 
 tools-test: ## Run the tools/ script tests.
 	tools/test_mutants_gate.sh
+	tools/test_relation_constants.sh
 
 web-lint: ## eslint over the web/ front (M1-3).
 	npm run lint --prefix web
