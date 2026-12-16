@@ -9,7 +9,8 @@
 
 use lisage_bench::confrontation::{
     Charge, ChargeError, LCG_INCREMENT, LCG_MULTIPLIER, SEED_LCG, load_cnf, load_pnml,
-    serialize_charge, serialize_charge_stdin, table_cnf, table_lcg, table_relation,
+    load_pnml_network, reachable_count, serialize_charge, serialize_charge_stdin, table_cnf,
+    table_lcg, table_relation,
 };
 use lisage_bench::pnml::{NetworkPetri, PnmlDocument, PnmlError};
 use lisage_bench::witness_bdd::MiniBdd;
@@ -133,6 +134,26 @@ fn test_pnml_swimmingpool_pinned() {
         witness.count_nodes(root),
         PNML_SWIMMINGPOOL_NODES,
         "SwimmingPool-1 nodes"
+    );
+}
+
+/// The problem-level reference (M11-8, issue #167): the reachable-state
+/// counts of the two corpus models, computed by explicit bounded
+/// enumeration and pinned here before any measurement trusts them.
+#[test]
+fn test_pnml_reach_reference_pinned() {
+    let swimmingpool =
+        load_pnml_network("models/SwimmingPool-1.pnml").expect("SwimmingPool-1 parsed");
+    assert_eq!(
+        reachable_count(&swimmingpool).expect("reachable count"),
+        89621,
+        "SwimmingPool-1 reachable markings"
+    );
+    let erk = load_pnml_network("models/erk-000001.pnml").expect("erk-000001 parsed");
+    assert_eq!(
+        reachable_count(&erk).expect("reachable count"),
+        13,
+        "erk-000001 reachable markings"
     );
 }
 

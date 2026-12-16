@@ -7,7 +7,7 @@
 //! file no longer concentrates in a single CI shard.
 
 use crate::confrontation::{
-    Charge, ChargeError, LCG_HIGH_BIT_INDEX, LCG_INCREMENT, LCG_MULTIPLIER,
+    Charge, ChargeError, LCG_HIGH_BIT_INDEX, LCG_INCREMENT, LCG_MULTIPLIER, MAXIMUM_REACH_PLACES,
     MAXIMUM_TRUTH_TABLE_VARIABLES, SEED_LCG, VALUES_PER_LINE_STDIN,
 };
 use crate::pnml::{NetworkPetri, NodeId, PnmlDocument};
@@ -217,6 +217,104 @@ pub fn load_cnf(path: &str) -> Result<(u32, Vec<bool>), ChargeError> {
     Ok((number_variables, table_cnf(number_variables, &clauses)))
 }
 
+/// Pre/post masks of every transition of the net (bit i = place i).
+fn transition_masks(network: &NetworkPetri) -> Result<Vec<(u64, u64)>, ChargeError> {
+    let mut masks: Vec<(u64, u64)> = Vec::with_capacity(network.transition_count());
+    for transition in &network.transitions {
+        let mut pre: u64 = 0;
+        let mut post: u64 = 0;
+        for arc in &network.arcs {
+            let (identifier, target) = match (&arc.source, &arc.target) {
+                (NodeId::Place(identifier), NodeId::Transition(target)) => (identifier, target),
+                (NodeId::Transition(target), NodeId::Place(identifier)) => (identifier, target),
+                _ => continue,
+            };
+            if target != &transition.identifier {
+                continue;
+            }
+            let Some(index) = network.place_index(identifier) else {
+                return Err(ChargeError::InvalidInput {
+                    detail: format!("arc on unknown place {}", identifier.0),
+                });
+            };
+            match (&arc.source, &arc.target) {
+                (NodeId::Place(_), NodeId::Transition(_)) => pre |= 1 << index,
+                _ => post |= 1 << index,
+            }
+        }
+        masks.push((pre, post));
+    }
+    Ok(masks)
+}
+
+/// Reads a PNML file into the parsed net.
+pub fn load_pnml_network(path: &str) -> Result<NetworkPetri, ChargeError> {
+    let content = std::fs::read_to_string(path).map_err(|error| ChargeError::Wrapped {
+        detail: format!("PNML file {path} unreadable"),
+        source: Box::new(error),
+    })?;
+    Ok(NetworkPetri::from_pnml(&PnmlDocument(content))?)
+}
+
+/// Reachable markings of a bounded P/T net (unit arc weights), by
+/// explicit breadth-first enumeration: a marking is the token count
+/// of every place, the reference of the problem-level lane (M11-8,
+/// issue #167). Returns the number of reachable markings - the
+/// semantic cross-check constant of the lane, pinned in CI.
+pub fn reachable_count(network: &NetworkPetri) -> Result<u64, ChargeError> {
+    let places = network.place_count();
+    if places == 0 {
+        return Err(ChargeError::InvalidInput {
+            detail: "PNML net without places".to_string(),
+        });
+    }
+    if places > MAXIMUM_REACH_PLACES {
+        return Err(ChargeError::GuardViolated {
+            charge: Charge::PnmlReach.label(),
+            detail: format!(
+                "p must stay <= {MAXIMUM_REACH_PLACES} for the marking enumeration (p={places})"
+            ),
+        });
+    }
+    let masks = transition_masks(network)?;
+    let initial: Vec<u64> = network
+        .places
+        .iter()
+        .map(|place| place.initial_marking)
+        .collect();
+    let mut reached: std::collections::HashSet<Vec<u64>> = std::collections::HashSet::new();
+    let mut frontier: Vec<Vec<u64>> = vec![initial.clone()];
+    reached.insert(initial);
+    while let Some(current) = frontier.pop() {
+        for (pre, post) in &masks {
+            let enabled = (0..places).all(|index| current[index] >= (pre >> index) & 1);
+            if !enabled {
+                continue;
+            }
+            let mut next = current.clone();
+            for index in 0..places {
+                if (pre >> index) & 1 == 1 {
+                    next[index] -= 1;
+                }
+                if (post >> index) & 1 == 1 {
+                    next[index] += 1;
+                }
+            }
+            if reached.insert(next.clone()) {
+                frontier.push(next);
+            }
+        }
+    }
+    Ok(reached.len() as u64)
+}
+
+/// Reads a PNML file and computes its reachable-state count (the
+/// problem-level charge's cross-check constant).
+pub fn load_pnml_reach(path: &str) -> Result<u64, ChargeError> {
+    let network = load_pnml_network(path)?;
+    reachable_count(&network)
+}
+
 /// Reads a PNML charge file into the truth table of its transition
 /// relation.
 pub fn load_pnml(path: &str) -> Result<(u32, Vec<bool>), ChargeError> {
@@ -241,6 +339,16 @@ pub fn serialize_charge(charge: &Charge, argument: &str) -> Result<String, Charg
         Charge::Pnml => {
             let (number_variables, table) = load_pnml(argument)?;
             Ok(serialize_charge_stdin(number_variables, &table))
+        }
+        // The problem-level lane feeds the raw model: every tool reads
+        // the same PNML bytes and solves reachability in its own paradigm.
+        Charge::PnmlReach => {
+            Ok(
+                std::fs::read_to_string(argument).map_err(|error| ChargeError::Wrapped {
+                    detail: format!("PNML file {argument} unreadable"),
+                    source: Box::new(error),
+                })?,
+            )
         }
         Charge::AleaLcg => {
             let number_variables =
