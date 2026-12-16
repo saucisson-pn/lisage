@@ -17,6 +17,7 @@ use lisage_web::auth::routes::AuthState;
 use lisage_web::auth::session::InMemorySessionStore;
 use lisage_web::auth::verdicts::InMemoryVerdictStore;
 use lisage_web::auth::{AuthConfig, SESSION_TTL};
+use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 
 fn state(dev_bypass: bool, runs: Arc<dyn RunRecordSource>) -> Arc<AuthState> {
@@ -119,6 +120,17 @@ async fn the_run_is_deterministic_and_recorded() {
         .expect("the source reads")
         .expect("the record deposited");
     assert_eq!(record.request, window_request(4, "relative", "null"));
+    // The content-addressed id is a pure function too: sha256 of the
+    // owner, a newline, the request bytes - no clock, no counter.
+    let mut hasher = Sha256::new();
+    hasher.update(b"dev-bypass\n");
+    hasher.update(window_request(4, "relative", "null").as_bytes());
+    let expected: String = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(run_id, expected);
 }
 
 #[tokio::test]
