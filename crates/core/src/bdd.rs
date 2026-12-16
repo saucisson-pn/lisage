@@ -18,11 +18,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use lisage_algebra::interface::{
-    Anchor, ArcRun, Controller, Fingerprint, Form, KeyAlgebra, Level, NodeId, Pool, PoolError,
+    Anchor, ArcRun, Controller, ControllerId, Fingerprint, Form, KeyAlgebra, Level, NodeId, Pool,
+    PoolError,
 };
+
+use crate::arena::Arena;
+use crate::observer::NoOperationObserver;
 
 /// Cardinality of a BDD level: the two arcs 0 (low) and 1 (high).
 pub const CARDINALITY_BDD: u64 = 2;
+
+/// Minimum thread budget of the parallel lane: below it the lane
+/// falls back to the sequential compiler - the measurement lane
+/// never owes its correctness to a thread count.
+const MINIMUM_PARALLEL_THREADS: usize = 2;
 
 /// Key algebra of a classic BDD over `number_variables` variables:
 /// level l is variable l, `Val(l) = {0, 1}`. The designated default
@@ -144,7 +153,7 @@ where
         1usize << number_variables,
         "truth table of size 2^n (internal invariant)"
     );
-    shannon(pool, anchor, Level(0), table, 0, 1)
+    shannon(pool, anchor, Level(0), table, 0, number_variables)
 }
 
 /// Shannon expansion: `table` is indexed by the bits of the
@@ -152,29 +161,48 @@ where
 /// sub-table of the current variable is the strided window
 /// `(table, offset, stride)` - PERF-2 of the original repository,
 /// no half-table copy per level: arc 0 reads `offset`, arc 1 reads
-/// `offset + stride`.
-fn shannon<P>(
+/// `offset + stride`. The stride is not threaded through the
+/// recursion: it is derived from the level itself, `1 << level.0`,
+/// so at `Level(l)` it is exactly `1 << l` - the root window is
+/// `(0, 1)` and the stride doubles per level, never a halving -
+/// and the terminal sits at the level past the last variable,
+/// `Level(number_variables)`, where the stride would equal
+/// `table.len()`.
+/// Concretely, over an 8-entry table the `Level(2)` window has
+/// stride 4: the node reads `table[offset]` on arc 0 and
+/// `table[offset + 4]` on arc 1. Public for the parallel lane
+/// (M11-2, issue #161): the windowed expansion is the unit the
+/// independent shard pools run.
+pub fn shannon<P>(
     pool: &mut P,
     anchor: Anchor,
     level: Level,
     table: &[bool],
     offset: usize,
-    stride: usize,
+    number_variables: u32,
 ) -> NodeId
 where
     P: Pool<Key = u8, Payload = bool>,
 {
-    if stride == table.len() {
+    let stride = 1usize << level.0;
+    if level.0 == number_variables {
         return pool.intern(anchor, Form::Terminal(table[offset]));
     }
-    let low = shannon(pool, anchor, Level(level.0 + 1), table, offset, stride * 2);
+    let low = shannon(
+        pool,
+        anchor,
+        Level(level.0 + 1),
+        table,
+        offset,
+        number_variables,
+    );
     let high = shannon(
         pool,
         anchor,
         Level(level.0 + 1),
         table,
         offset + stride,
-        stride * 2,
+        number_variables,
     );
     pool.intern(
         anchor,
@@ -183,6 +211,132 @@ where
             arcs: ArcRun::from_pairs([(0, low), (1, high)]),
         },
     )
+}
+
+/// Compiles a truth table into a classic BDD over independent
+/// pools (M11-2, issue #161): the top `split` variables partition
+/// the table into `2^split` disjoint shards (`split` is the log2
+/// of `threads`, at least one split level, never beyond the
+/// table). Shard `s` runs `shannon` at `Level(split)` with
+/// offset `s` - the stride `1 << split` is derived from the level
+/// inside `shannon` itself - which is the same window the
+/// sequential expansion reaches at `Level(split)` along the path
+/// spelling `s`, because there the offset has accumulated exactly
+/// `s` (bit l of the path is arc `(s >> l) & 1`, adding `1 << l`
+/// each time); concretely, over an 8-entry table with `split = 2`,
+/// shard 0's `Level(2)` node reads `table[0]` and `table[4]`, the
+/// same pair the sequential all-zero path reads. Shard `s`
+/// therefore covers
+/// exactly the indices `s + k·(1 << split)` and two shards share no
+/// index. Every shard is built on its own pool by the same windowed
+/// [`shannon`] expansion, merged into `pool` by
+/// [`crate::merge::merge_reachable`], then the split levels are
+/// combined back, low arc first. The canonic result never
+/// changes: the merged and combined forms are the sequential
+/// compiler's forms, the counts are identical by construction
+/// (the tests of the lane pin them equal), only the construction
+/// wall-clock is parallel. A budget under two threads or a split
+/// that covers the whole table falls back to the sequential
+/// compiler - the measurement lane never owes its correctness to a
+/// thread count.
+pub fn compiler_bdd_parallel(
+    pool: &mut Arena<BddController>,
+    anchor: Anchor,
+    number_variables: u32,
+    table: &[bool],
+    threads: usize,
+) -> NodeId {
+    assert_eq!(
+        table.len(),
+        1usize << number_variables,
+        "truth table of size 2^n (internal invariant)"
+    );
+    let variables = usize::try_from(number_variables).expect("the variable count fits");
+    let split = if threads >= MINIMUM_PARALLEL_THREADS {
+        threads.ilog2() as usize
+    } else {
+        0
+    };
+    if split == 0 || split >= variables {
+        return compiler_bdd(pool, anchor, number_variables, table);
+    }
+    let shards = 1usize << split;
+    let shard_roots = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..shards)
+            .map(|shard| {
+                scope.spawn(move || build_shard(number_variables, table, anchor, split, shard))
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("the shard thread lands"))
+            .collect::<Vec<_>>()
+    });
+    let mut roots: Vec<NodeId> = Vec::with_capacity(shards);
+    for (shard_pool, shard_root) in shard_roots {
+        let merged = crate::merge::merge_reachable(pool, &shard_pool, &[shard_root], anchor)
+            .expect("the shard merges into the measurement pool");
+        roots.push(merged.roots[0]);
+    }
+    // The split levels combine back, low arc first: bit b of the
+    // shard index is variable b - the same bit order as the table
+    // index - so at level b the parent takes the shard with bit b
+    // clear at arc 0 and the one with bit b set at arc 1 - from the
+    // highest split level down to the root.
+    let mut level = split as u32;
+    while level > 0 {
+        level -= 1;
+        let pair = 1usize << level;
+        let mut combined: Vec<NodeId> = Vec::with_capacity(roots.len() / 2);
+        for index in 0..roots.len() {
+            if index & pair != 0 {
+                continue;
+            }
+            let (low, high) = (roots[index], roots[index + pair]);
+            combined.push(pool.intern(
+                anchor,
+                Form::Node {
+                    level: Level(level),
+                    arcs: ArcRun::from_pairs([(0, low), (1, high)]),
+                },
+            ));
+        }
+        roots = combined;
+    }
+    roots[0]
+}
+
+/// Builds one shard on its own pool. The shard's window is the one
+/// the sequential expansion itself reaches at `Level(split)` along
+/// the path that spells the shard index: bit l of the shard index
+/// is variable l, so following arc `(shard >> l) & 1` from the
+/// root accumulates exactly `shard` in the offset, and [`shannon`]
+/// derives the stride `1 << split` from the level itself (over an
+/// 8-entry table at `split = 2`: shard 1 starts at offset 1 with
+/// stride 4). Two shards share no index: bit l of an index is
+/// variable l, and the shard indices differ in some bit below
+/// `split`.
+fn build_shard(
+    number_variables: u32,
+    table: &[bool],
+    anchor: Anchor,
+    split: usize,
+    shard: usize,
+) -> (Arena<BddController>, NodeId) {
+    let mut shard_pool = Arena::new(
+        ControllerId(0),
+        BddController::new(number_variables),
+        Box::new(NoOperationObserver),
+    );
+    let root = shannon(
+        &mut shard_pool,
+        anchor,
+        Level(split as u32),
+        table,
+        shard,
+        number_variables,
+    );
+    (shard_pool, root)
 }
 
 /// Counts the distinct nodes reachable from `root`, terminals
@@ -297,14 +451,53 @@ mod tests {
     use crate::arena::Arena;
 
     /// The rank of a key is its own value below the cardinality and
-    /// absent at or above it (pins the `< CARDINALITY_BDD` guard of
-    /// `rank` against the `>` mutant, which would read key 0 as absent).
+    /// absent at or above it (pins the `< CARDINALITY_BDD` guards of
+    /// `rank` and `unrank` against the `>` and `<=` mutants, which
+    /// would read key 0 as absent and the cardinality as present).
     #[test]
     fn the_rank_of_a_key_is_its_value_below_the_cardinality() {
         let keys = BddKeys::new(2);
         assert_eq!(keys.rank(Level(0), &0), Some(0));
         assert_eq!(keys.rank(Level(0), &1), Some(1));
         assert_eq!(keys.rank(Level(0), &2), None);
+        assert_eq!(keys.unrank(Level(0), 0), Some(0));
+        assert_eq!(keys.unrank(Level(0), 1), Some(1));
+        assert_eq!(keys.unrank(Level(0), 2), None);
+    }
+
+    /// The parallel compiler reads the same function as the
+    /// sequential one on every assignment, for a table that exercises
+    /// every shard window (pins the shard base offset `1 << variable`
+    /// against the `>>` mutant, which would fold every shard onto
+    /// bit 0).
+    #[test]
+    fn the_parallel_compiler_reads_the_same_function() {
+        let number_variables = 6u32;
+        let table: Vec<bool> = (0..64usize).map(|index| index % 3 != 0).collect();
+        let mut sequential = Arena::new(
+            ControllerId(0),
+            BddController::new(number_variables),
+            Box::new(NoOperationObserver),
+        );
+        let sequential_root = compiler_bdd(&mut sequential, ANCHOR, number_variables, &table);
+        let mut parallel = Arena::new(
+            ControllerId(0),
+            BddController::new(number_variables),
+            Box::new(NoOperationObserver),
+        );
+        let parallel_root =
+            compiler_bdd_parallel(&mut parallel, ANCHOR, number_variables, &table, 4);
+        for assignment in 0..64u64 {
+            assert_eq!(
+                evaluate(&parallel, parallel_root, assignment).expect("the pool resolves"),
+                table[assignment as usize],
+                "assignment {assignment}"
+            );
+        }
+        assert_eq!(
+            count_nodes(&parallel, parallel_root).expect("the pool resolves"),
+            count_nodes(&sequential, sequential_root).expect("the pool resolves"),
+        );
     }
 
     use crate::observer::NoOperationObserver;
@@ -470,5 +663,38 @@ mod tests {
                 "index {index}"
             );
         }
+    }
+
+    /// The smallest split case, with a table whose `table[1]` and
+    /// `table[4]` differ: three variables, four threads (`split = 2`),
+    /// so shard 0's `Level(2)` node reads `table[0]` and `table[4]` -
+    /// the same window the sequential all-zero path reaches - and
+    /// the parallel build is the sequential compiler's form on
+    /// every assignment and in the node count. Pins the shard window
+    /// `(offset = shard, stride = 1 << split)` against any shift of
+    /// the stride or the offset.
+    #[test]
+    fn the_smallest_split_builds_the_sequential_form() {
+        let table = [false, true, false, true, false, false, true, false];
+        assert_ne!(table[1], table[4]);
+        let mut sequential = compiled(3);
+        let sequential_root = compiler_bdd(&mut sequential, ANCHOR, 3, &table);
+        let mut parallel = compiled(3);
+        let parallel_root = compiler_bdd_parallel(&mut parallel, ANCHOR, 3, &table, 4);
+        for assignment in 0..8u64 {
+            assert_eq!(
+                evaluate(&parallel, parallel_root, assignment).expect("the pool resolves"),
+                table[assignment as usize],
+                "assignment {assignment}"
+            );
+        }
+        assert_eq!(
+            count_nodes(&parallel, parallel_root).expect("the pool resolves"),
+            count_nodes(&sequential, sequential_root).expect("the pool resolves"),
+        );
+        assert_eq!(
+            count_satisfying(&parallel, parallel_root, 3).expect("the pool resolves"),
+            count_satisfying(&sequential, sequential_root, 3).expect("the pool resolves"),
+        );
     }
 }

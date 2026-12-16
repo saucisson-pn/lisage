@@ -6,6 +6,7 @@ its own layer or lower. Layer map (bottom-up):
   0: lang, algebra - 1: plan - 2: core - 3: backend, reader - 4: web - 5: bench
 Only [dependencies] are checked, not dev-dependencies.
 """
+
 import re
 import sys
 from pathlib import Path
@@ -40,8 +41,7 @@ def crate_dependencies(manifest_text: str) -> set:
         if line.startswith("["):
             header = line.strip("[]")
             in_dependencies = (
-                header == "dependencies"
-                or header.startswith("dependencies.")
+                header == "dependencies" or header.startswith("dependencies.")
             ) and not header.endswith("dev-dependencies")
             continue
         if not in_dependencies or "=" not in line:
@@ -63,11 +63,18 @@ def main() -> None:
     failures = 0
     for manifest in sorted(root.glob("crates/*/Cargo.toml")):
         text = manifest.read_text()
-        name = re.search(r'name = "(lisage-[a-z]+)"', text).group(1)
+        name_match = re.search(r'name = "(lisage-[a-z]+)"', text)
+        if name_match is None:
+            print(f"FAIL {manifest.name}: no lisage crate name found")
+            failures += 1
+            continue
+        name = name_match.group(1)
         own = LAYERS[name]
         for dependency in sorted(crate_dependencies(text)):
             if LAYERS[dependency] > own:
-                print(f"FAIL {name} (layer {own}) depends on {dependency} (layer {LAYERS[dependency]})")
+                print(
+                    f"FAIL {name} (layer {own}) depends on {dependency} (layer {LAYERS[dependency]})"
+                )
                 failures += 1
     if failures:
         sys.exit(1)

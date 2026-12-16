@@ -102,9 +102,37 @@ if _raw_timeout := os.environ.get("CONFRONTATION_MEASUREMENT_TIMEOUT_SECONDS", "
     MEASUREMENT_TIMEOUT_SECONDS = float(_raw_timeout)
 # CPU class of the witness containers (M11-1, issue #160): from
 # CONFRONTATION_CPUS, unset = the host's whole CPU set - disclosed in
-# the run README either way (the lisage lane is single-threaded until
-# #161 lands).
+# the run README either way, next to the lane's own thread budget.
 CONTAINER_CPUS = os.environ.get("CONFRONTATION_CPUS", "")
+
+# Core budget of the lisage lane (M11-2, issue #161): from
+# LISAGE_THREADS, default 1 - the sequential compiler, today's
+# measured protocol; the run README discloses the effective budget
+# the lane used.
+THREAD_BUDGET_ENVIRONMENT_KEY = "LISAGE_THREADS"
+DEFAULT_THREAD_BUDGET = 1
+# usize::MAX on the 64-bit hosts the lane runs on: the Rust lane's
+# parse::<usize> rejects any larger value, the Python side mirrors it.
+USIZE_MAX = 2**64 - 1
+
+
+def lane_thread_budget(*, environment: tuple[tuple[str, str], ...] = ()) -> int:
+    """The effective core budget of the lisage lane (M11-2, issue #161).
+
+    Read from LISAGE_THREADS in the environment the measurement process
+    runs with - the run environment, overridden by the charge's
+    per-charge overrides - and sanitized exactly the way the Rust lane
+    sanitizes it: a non-negative integer that fits a usize; anything
+    else falls back to the default.
+    """
+    effective = {**os.environ, **dict(environment)}
+    raw = effective.get(THREAD_BUDGET_ENVIRONMENT_KEY, "")
+    if re.fullmatch(r"\+?[0-9]+", raw):
+        threads = int(raw)
+        if 0 < threads <= USIZE_MAX:
+            return threads
+    return DEFAULT_THREAD_BUDGET
+
 
 # Containerized witnesses (ADR-0107, local only): image and stdin command
 # of each external tool. environment carries per-charge environment
@@ -524,6 +552,28 @@ def run_lisage_measurement(*, binary: Path, charge: Charge) -> dict[str, object]
     return measure
 
 
+def disclose_thread_budgets(*, charges: Sequence[Charge]) -> str:
+    """The lisage lane's thread-budget disclosure (M11-2, issue #161).
+
+    The run-level budget, plus every per-charge override the campaign
+    sets: the lane's measurement process runs with the charge's
+    environment on top of the run environment, so a charge-level
+    LISAGE_THREADS is the budget that charge's lane actually ran.
+    """
+    disclosure = f"{lane_thread_budget()} thread(s) ({THREAD_BUDGET_ENVIRONMENT_KEY})"
+    overrides = [
+        f"{charge.label}: {lane_thread_budget(environment=charge.environment)} thread(s)"
+        for charge in charges
+        if THREAD_BUDGET_ENVIRONMENT_KEY in dict(charge.environment)
+    ]
+    if overrides:
+        disclosure += (
+            f"; per-charge {THREAD_BUDGET_ENVIRONMENT_KEY} overrides: "
+            + ", ".join(overrides)
+        )
+    return disclosure
+
+
 def write_run_readme(
     *,
     run_directory: Path,
@@ -558,8 +608,8 @@ def write_run_readme(
         (
             "- Witness CPU class: "
             f"{CONTAINER_CPUS or 'the host CPU set (no --cpus cap)'}"
-            " (CONFRONTATION_CPUS); the lisage lane stays"
-            " single-threaded on the host."
+            " (CONFRONTATION_CPUS); the lisage lane runs on the host"
+            " without a container cap, at the thread budget disclosed below."
         ),
         (
             "- Witness usage disclosures (M11-1 audit, issue #160): "
@@ -567,7 +617,8 @@ def write_run_readme(
             "automatic saturation or the SDD hierarchy - a floor of usage, "
             "not its claim; oxidd workers, sylvan Lace workers and CUDD "
             "slots come from the axis environment, the values this README "
-            "lists; the lisage lane is single-threaded (until #161)."
+            f"lists; the lisage lane runs "
+            f"{disclose_thread_budgets(charges=charges)}."
         ),
         "- Cross-machine comparisons stay ratio-only (issue #27).",
         "",
