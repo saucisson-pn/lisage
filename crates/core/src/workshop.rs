@@ -429,7 +429,7 @@ pub fn run(
     request: &WorkshopRequest,
     charge: &WorkshopCharge<'_>,
 ) -> Result<WorkshopReport, WorkshopError> {
-    run_inner(request, charge, false).map(|(report, _)| report)
+    run_inner(request, charge, Narration::Off).map(|(report, _)| report)
 }
 
 /// The span of the narrated run: minted locally, never through the
@@ -437,6 +437,17 @@ pub fn run(
 /// byte-identical traces (the replay and the SVG of the reader are
 /// deterministic functions of the request).
 const RUN_SPAN: SpanId = SpanId(1);
+
+/// The narration switch of the shared execution: the plain run
+/// allocates nothing, the narrated run records the build. An enum,
+/// not a bool: the call sites carry no literal a mutant could flip
+/// unobserved.
+enum Narration {
+    /// The plain run: no narration.
+    Off,
+    /// The narrated run: the events are recorded.
+    On,
+}
 
 /// Runs one workshop request with the narration on (M5-2, issue
 /// #40): the same execution as [`run`], plus the kernel-side trace
@@ -450,7 +461,7 @@ pub fn run_traced(
     request: &WorkshopRequest,
     charge: &WorkshopCharge<'_>,
 ) -> Result<(WorkshopReport, Vec<TraceEvent>), WorkshopError> {
-    let (report, events) = run_inner(request, charge, true)?;
+    let (report, events) = run_inner(request, charge, Narration::On)?;
     Ok((report, events.expect("the narrated run carries its events")))
 }
 
@@ -460,7 +471,7 @@ pub fn run_traced(
 fn run_inner(
     request: &WorkshopRequest,
     charge: &WorkshopCharge<'_>,
-    narrate: bool,
+    narrate: Narration,
 ) -> Result<(WorkshopReport, Option<Vec<TraceEvent>>), WorkshopError> {
     let validated = validate(request, charge.values)?;
     let horizon = validated.horizon;
@@ -500,7 +511,10 @@ fn run_inner(
         reading.clone(),
         Box::new(NoOperationObserver),
     );
-    let mut events: Option<Vec<TraceEvent>> = narrate.then(Vec::new);
+    let mut events: Option<Vec<TraceEvent>> = match narrate {
+        Narration::Off => None,
+        Narration::On => Some(Vec::new()),
+    };
     if let Some(events) = events.as_mut() {
         events.push(TraceEvent::SpanOpen {
             span: RUN_SPAN,
@@ -885,15 +899,15 @@ mod tests {
         assert_eq!(
             events.first(),
             Some(&TraceEvent::SpanOpen {
-                span: RUN_SPAN,
+                span: SpanId(1),
                 kind: SpanKind::Op,
-                lane: SEQUENTIAL_LANE,
+                lane: 0
             })
         );
         assert_eq!(
             events.last(),
             Some(&TraceEvent::SpanClose {
-                span: RUN_SPAN
+                span: SpanId(1)
             })
         );
         // The S channel: one Synthesized per VisitExit, one per word
@@ -923,7 +937,7 @@ mod tests {
         assert!(events.contains(&TraceEvent::MemoryState {
             version: 0,
             entries: 0,
-            span: Some(RUN_SPAN),
+            span: Some(SpanId(1)),
         }));
     }
 

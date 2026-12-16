@@ -262,7 +262,7 @@ mod tests {
             Err(ApiError::Invalid(_))
         ));
         // No phantom fragment, no free-form text.
-        for raw in ["horizon+1", "offset+1", "base+1,base+2", "base", "base+x"] {
+        for raw in ["", "horizon+1", "offset+1", "base+1,base+2", "base", "base+x"] {
             assert!(
                 matches!(
                     reading_request(&request(4, Encoding::Relative, Some(raw))),
