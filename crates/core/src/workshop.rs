@@ -559,9 +559,9 @@ fn run_inner(
             });
             events.push(TraceEvent::Synthesized {
                 node: merged,
-                value: TraceVal::integer(i64::try_from(paths).expect(
-                    "the traced paths count fits the trace integer",
-                )),
+                value: TraceVal::integer(
+                    i64::try_from(paths).expect("the traced paths count fits the trace integer"),
+                ),
                 span: Some(RUN_SPAN),
             });
         }
@@ -892,7 +892,9 @@ mod tests {
         );
         assert_eq!(
             events.last(),
-            Some(&TraceEvent::SpanClose { span: RUN_SPAN })
+            Some(&TraceEvent::SpanClose {
+                span: RUN_SPAN
+            })
         );
         // The S channel: one Synthesized per VisitExit, one per word
         // of the cube, the paths count in order.
