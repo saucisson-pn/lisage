@@ -11,7 +11,7 @@ PARENT ?= ..
 DAY_TAG := daily-$(shell date +%F)
 
 .DEFAULT_GOAL := help
-.PHONY: help install fmt clippy nextest cov deny bench-smoke web-lint web-test web-build web-i18n \
+.PHONY: help install fmt clippy nextest cov cov-pure deny bench-smoke web-lint web-test web-build web-i18n \
         english-only adr-sequence audit-cards labels check check-fast tools-test day-start \
         review merge-pr sync-main verify-protection probe-merge loop loop-pool bench-confrontation machine-fingerprint clean
 
@@ -37,6 +37,9 @@ nextest: ## nextest run over the workspace (M1-3).
 
 cov: ## llvm-cov with the line-coverage floor (M1-3).
 	cargo llvm-cov --workspace --lcov --output-path lcov.info --fail-under-lines 80
+
+cov-pure: ## Pure-layer coverage floor: the kernel crates isolated (M2-17, issue #29).
+	cargo llvm-cov -p lisage-core -p lisage-algebra -p lisage-lang -p lisage-plan --fail-under-lines 85
 
 deny: ## cargo-deny + cargo-audit over the locked graph (M1-3).
 	cargo deny check
@@ -103,7 +106,7 @@ imports: ## Fast front for probe-merge: onion layering check (H5, B1).
 
 check: check-fast ## Full quality gate: run before reporting work (M1-3 chain; mutation testing is tiered per ADR-0112).
 
-check-fast: english-only adr-sequence fmt clippy nextest cov deny bench-smoke web-lint web-test web-build web-i18n ## Fast gate for the pre-push hook: everything except the mutation run, which CI owns.
+check-fast: english-only adr-sequence fmt clippy nextest cov cov-pure deny bench-smoke web-lint web-test web-build web-i18n ## Fast gate for the pre-push hook: everything except the mutation run, which CI owns.
 
 day-start: ## Tag the morning restore point on `daily` (docs/protocol.md).
 	git tag "$(DAY_TAG)"
