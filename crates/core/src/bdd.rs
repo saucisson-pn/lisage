@@ -465,6 +465,41 @@ mod tests {
         assert_eq!(keys.unrank(Level(0), 2), None);
     }
 
+    /// The parallel compiler reads the same function as the
+    /// sequential one on every assignment, for a table that exercises
+    /// every shard window (pins the shard base offset `1 << variable`
+    /// against the `>>` mutant, which would fold every shard onto
+    /// bit 0).
+    #[test]
+    fn the_parallel_compiler_reads_the_same_function() {
+        let number_variables = 6u32;
+        let table: Vec<bool> = (0..64usize).map(|index| index % 3 != 0).collect();
+        let mut sequential = Arena::new(
+            ControllerId(0),
+            BddController::new(number_variables),
+            Box::new(NoOperationObserver),
+        );
+        let sequential_root = compiler_bdd(&mut sequential, ANCHOR, number_variables, &table);
+        let mut parallel = Arena::new(
+            ControllerId(0),
+            BddController::new(number_variables),
+            Box::new(NoOperationObserver),
+        );
+        let parallel_root =
+            compiler_bdd_parallel(&mut parallel, ANCHOR, number_variables, &table, 4);
+        for assignment in 0..64u64 {
+            assert_eq!(
+                evaluate(&parallel, parallel_root, assignment).expect("the pool resolves"),
+                table[assignment as usize],
+                "assignment {assignment}"
+            );
+        }
+        assert_eq!(
+            count_nodes(&parallel, parallel_root).expect("the pool resolves"),
+            count_nodes(&sequential, sequential_root).expect("the pool resolves"),
+        );
+    }
+
     use crate::observer::NoOperationObserver;
     use crate::transduction::ANCHOR;
     use lisage_algebra::interface::ControllerId;
