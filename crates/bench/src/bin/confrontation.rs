@@ -10,6 +10,10 @@
 //! JSON protocol line on stdout, the same keys the witnesses report.
 //! The lisage process runs on the host (no container cap): the
 //! orchestrator enforces the 1 GB rule on the reported peak.
+//! The lane builds over LISAGE_THREADS independent pools when the
+//! environment asks for them (M11-2, issue #161), one thread per
+//! shard, merged into the measurement pool - the counts never
+//! depend on the thread count.
 
 use std::process::ExitCode;
 use std::time::Instant;
@@ -19,13 +23,20 @@ use lisage_bench::confrontation::{
     table_lcg,
 };
 use lisage_core::arena::Arena;
-use lisage_core::bdd::{BddController, compiler_bdd, count_nodes, count_satisfying};
+use lisage_core::bdd::{BddController, compiler_bdd_parallel, count_nodes, count_satisfying};
 use lisage_core::interface::ControllerId;
 use lisage_core::observer::NoOperationObserver;
 use lisage_core::transduction::ANCHOR;
 
 /// Exit code: incorrect usage.
 const CODE_USAGE: u8 = 2;
+
+/// Environment key of the lane's core budget (M11-2, issue #161).
+const THREAD_BUDGET_ENVIRONMENT_KEY: &str = "LISAGE_THREADS";
+
+/// Default core budget of the lane: one thread - the sequential
+/// compiler, today's measured protocol.
+const DEFAULT_THREAD_BUDGET: usize = 1;
 
 /// Usage line, written as-is on stderr.
 const USAGE_CHARGES: &str = "charges: alea-lcg <n> | cnf <path> | pnml <path>";
@@ -103,7 +114,7 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         BddController::new(number_variables),
         Box::new(NoOperationObserver),
     );
-    let root = compiler_bdd(&mut pool, ANCHOR, number_variables, &table);
+    let root = compiler_bdd_parallel(&mut pool, ANCHOR, number_variables, &table, lane_threads());
     let nodes = match count_nodes(&pool, root) {
         Ok(counted) => counted,
         Err(error) => {
@@ -129,6 +140,19 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         satisfactions
     );
     ExitCode::SUCCESS
+}
+
+/// Core budget of the lisage lane (M11-2, issue #161): from
+/// LISAGE_THREADS, default 1 - the sequential compiler, today's
+/// measured protocol. The budget is disclosed in the run README of
+/// the campaign next to the witnesses' worker counts; the canonic
+/// result never depends on it.
+fn lane_threads() -> usize {
+    std::env::var(THREAD_BUDGET_ENVIRONMENT_KEY)
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|threads| *threads > 0)
+        .unwrap_or(DEFAULT_THREAD_BUDGET)
 }
 
 /// Builds the charge table - the same generator the serialization
