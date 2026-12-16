@@ -16,6 +16,10 @@
 //! caps are carried typed, ready for the executor's watchdogs, and
 //! the values are provisional configuration until the executor
 //! calibrates them.
+//!
+//! Amended at M5-2 (issue #40): the n cap refusal is typed
+//! `budget_exceeded` (the route's own typed 4xx, not a bare bad
+//! request).
 
 use std::collections::HashMap;
 use std::env;
@@ -105,7 +109,7 @@ pub fn check_scenario_budget(request: &WorkshopRunRequest) -> Result<(), ApiErro
         ScenarioName::SlidingWindow => "sliding_window",
     };
     if request.n > budget.max_n {
-        return Err(ApiError::Invalid(format!(
+        return Err(ApiError::BudgetExceeded(format!(
             "n = {} exceeds the {scenario} budget cap {}",
             request.n, budget.max_n
         )));
@@ -356,9 +360,9 @@ mod tests {
             Ok(())
         );
         let over = check_scenario_budget(&request(ScenarioName::Philosophers, 201));
-        assert!(matches!(over, Err(ApiError::Invalid(_))));
+        assert!(matches!(over, Err(ApiError::BudgetExceeded(_))));
         let sliding = check_scenario_budget(&request(ScenarioName::SlidingWindow, 65));
-        assert!(matches!(sliding, Err(ApiError::Invalid(_))));
+        assert!(matches!(sliding, Err(ApiError::BudgetExceeded(_))));
     }
 
     #[test]
