@@ -129,13 +129,36 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         // into replicated modules of 4 places (the ring), the reachable
         // set is represented by the constant-size tower and counted by
         // structural folds; the flat oracle still cross-checks the count.
-        if representation == "tower" {
+        if representation == "tower" || representation == "tower-sweep" {
             if let Some(n) = lisage_bench::tower_reach::tower_ring_size(network.place_count(), 4) {
-                let tower = match lisage_bench::tower_reach::reach_tower(n) {
-                    Ok(tower) => tower,
-                    Err(error) => {
-                        eprintln!("confrontation: {error}");
-                        return ExitCode::FAILURE;
+                // tower-sweep: the bottom-up saturation on the cyclic
+                // controller (module derived by the generalist engine,
+                // position sweeps with the wrap-around closure) instead of
+                // the closed-form fold - same count, measured honestly.
+                let tower = if representation == "tower-sweep" {
+                    let sweep = match lisage_bench::tower_reach::saturate_ring_bottom_up(
+                        n,
+                        lisage_bench::saturation::SaturationVariant::Chained,
+                    ) {
+                        Ok(sweep) => sweep,
+                        Err(error) => {
+                            eprintln!("confrontation: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    lisage_bench::tower_reach::TowerReach {
+                        dd_nodes: sweep.dd_nodes,
+                        controller_nodes: 6,
+                        residual_diversity: sweep.module_cells as u64,
+                        states: sweep.states,
+                    }
+                } else {
+                    match lisage_bench::tower_reach::reach_tower(n) {
+                        Ok(tower) => tower,
+                        Err(error) => {
+                            eprintln!("confrontation: {error}");
+                            return ExitCode::FAILURE;
+                        }
                     }
                 };
                 let tower_time_ms = symbolic_started.elapsed().as_secs_f64() * 1000.0;
@@ -154,8 +177,13 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                         tower.residual_diversity,
                     );
                 }
+                let variant_label = if representation == "tower-sweep" {
+                    "reach-tower-sweep"
+                } else {
+                    "reach-tower"
+                };
                 println!(
-                    "{{\"tool\":\"lisage\",\"variant\":\"reach-tower\",\"representation\":\"hierarchical\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"time_ms\":{tower_time_ms:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+                    "{{\"tool\":\"lisage\",\"variant\":\"{variant_label}\",\"representation\":\"hierarchical\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"time_ms\":{tower_time_ms:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
                     charge.label(),
                     peak_rss_kib(),
                     tower.dd_nodes,

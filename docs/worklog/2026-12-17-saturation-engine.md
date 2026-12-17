@@ -61,3 +61,13 @@ Co-Authored-By: Mistral Vibe <vibe@mistral.ai>
   4 skipped. First version of the count summed over all start cells
   (1^T A^n 1 = 2120 at n6) instead of the trace - caught by the fold
   assertion, fixed by keeping the per-start pair matrix.
+
+## Bench of the bottom-up sweep (tower-sweep lane)
+
+- `REACH_REPRESENTATION=tower-sweep` runs saturate_ring_bottom_up through
+  the same measure lane (variant reach-tower-sweep). 5 reps, medians,
+  REACH_ORACLE=off, release binary, philosophers n4..n16:
+  tower fold 0.07-0.15 ms / 6 nodes constant; tower-sweep 0.15-0.23 ms /
+  6 nodes constant (~1.5-2x the fold, sub-ms); flat saturation-chained
+  0.38->3.31 ms / 53->269 nodes O(n). Counts identical everywhere
+  (56/416/3104/23168/172928/1290752/9634304).
