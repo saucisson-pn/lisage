@@ -352,6 +352,20 @@ REACH_CHARGES: tuple[Charge, ...] = (
         ),
     ),
     Charge(
+        label=ChargeLabel("pnml-reach-philosophers-n10"),
+        kind="pnml-reach",
+        path=Path("crates/bench/models/philosophers-n10.pnml"),
+        tools=(
+            "oxidd",
+            "cudd",
+            "sylvan",
+            "libddd",
+            "libsdd-ddd",
+            "libsdd-sdd",
+            "lisage",
+        ),
+    ),
+    Charge(
         label=ChargeLabel("pnml-reach-philosophers-n8"),
         kind="pnml-reach",
         path=Path("crates/bench/models/philosophers-n8.pnml"),

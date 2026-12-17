@@ -268,10 +268,10 @@ pub fn reachable_count(network: &NetworkPetri) -> Result<u64, ChargeError> {
             detail: "PNML net without places".to_string(),
         });
     }
-    if places > 32 {
+    if places > 64 {
         return Err(ChargeError::GuardViolated {
             charge: Charge::PnmlReach.label(),
-            detail: format!("p must stay <= 32 for the marking enumeration (p={places})"),
+            detail: format!("p must stay <= 64 for the marking enumeration (p={places})"),
         });
     }
     let masks = transition_masks(network)?;

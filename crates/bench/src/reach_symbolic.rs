@@ -8,7 +8,34 @@
 //! The result is cross-checked against the explicit oracle
 //! ([`crate::charges::reachable_count`]) before it is reported.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
+
+/// FNV-1a hasher: the memo maps are keyed by interned node ids, a plain
+/// integer hash is enough and much cheaper than the default SipHash.
+#[derive(Default)]
+struct FnvHasher(u64);
+
+impl std::hash::Hasher for FnvHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        }
+    }
+    fn write_u32(&mut self, value: u32) {
+        self.write(&value.to_le_bytes());
+    }
+    fn write_u64(&mut self, value: u64) {
+        self.write(&value.to_le_bytes());
+    }
+    fn write_usize(&mut self, value: usize) {
+        self.write(&value.to_le_bytes());
+    }
+}
+
+type Memo<K> = HashMap<K, NodeId, std::hash::BuildHasherDefault<FnvHasher>>;
 
 use lisage_core::arena::Arena;
 use lisage_core::interface::{
@@ -122,7 +149,7 @@ fn image(
     node: NodeId,
     pre: &[u64],
     post: &[u64],
-    memo: &mut BTreeMap<NodeId, NodeId>,
+    memo: &mut Memo<NodeId>,
 ) -> NodeId {
     if let Some(&cached) = memo.get(&node) {
         return cached;
@@ -171,7 +198,7 @@ fn union(
     pool: &mut MarkingPool,
     left: NodeId,
     right: NodeId,
-    memo: &mut BTreeMap<(NodeId, NodeId), NodeId>,
+    memo: &mut Memo<(NodeId, NodeId)>,
 ) -> NodeId {
     if let Some(&cached) = memo.get(&(left, right)) {
         return cached;
@@ -234,9 +261,85 @@ fn union(
     result
 }
 
+/// Difference `left \ right`: the genuinely new states of a round.
+fn difference(
+    pool: &mut MarkingPool,
+    left: NodeId,
+    right: NodeId,
+    memo: &mut Memo<(NodeId, NodeId)>,
+) -> NodeId {
+    if left == right {
+        return terminal(pool, false);
+    }
+    if let Some(&cached) = memo.get(&(left, right)) {
+        return cached;
+    }
+    let false_terminal = terminal(pool, false);
+    let result = match (
+        pool.resolve(left).expect("the lane interns only live nodes"),
+        pool.resolve(right).expect("the lane interns only live nodes"),
+    ) {
+        (_, Form::Terminal(true)) => false_terminal,
+        (Form::Terminal(false), _) => false_terminal,
+        (Form::Terminal(true), _) => left,
+        (_, Form::Terminal(false)) => left,
+        (Form::Node { level: la, arcs: aa }, Form::Node { level: lb, arcs: ab }) => {
+            if la < lb {
+                let pairs = aa
+                    .iter()
+                    .map(|(key, child)| (*key, difference(pool, *child, right, memo)))
+                    .filter(|(_, child)| *child != false_terminal)
+                    .collect::<Vec<_>>();
+                if pairs.is_empty() {
+                    false_terminal
+                } else {
+                    pool.intern(ANCHOR, Form::Node { level: la, arcs: ArcRun::from_pairs(pairs) })
+                }
+            } else if lb < la {
+                let pairs = aa
+                    .iter()
+                    .map(|(key, child)| (*key, difference(pool, left, *child, memo)))
+                    .filter(|(_, child)| *child != false_terminal)
+                    .collect::<Vec<_>>();
+                // left \ node at deeper level: every arc of left survives
+                // (right cannot constrain below its own level).
+                if pairs.is_empty() {
+                    false_terminal
+                } else {
+                    pool.intern(ANCHOR, Form::Node { level: la, arcs: ArcRun::from_pairs(pairs) })
+                }
+            } else {
+                let mut keys: Vec<u32> = aa.keys().chain(ab.keys()).copied().collect();
+                keys.sort_unstable();
+                keys.dedup();
+                let pairs = keys
+                    .into_iter()
+                    .map(|key| {
+                        let child_left = aa.get(&key).copied().unwrap_or(false_terminal);
+                        let child_right = ab.get(&key).copied().unwrap_or(false_terminal);
+                        (key, difference(pool, child_left, child_right, memo))
+                    })
+                    .filter(|(_, child)| *child != false_terminal)
+                    .collect::<Vec<_>>();
+                if pairs.is_empty() {
+                    false_terminal
+                } else {
+                    pool.intern(ANCHOR, Form::Node { level: la, arcs: ArcRun::from_pairs(pairs) })
+                }
+            }
+        }
+    };
+    memo.insert((left, right), result);
+    result
+}
+
 /// Number of complete paths from `node` to the true terminal: one path
 /// per reachable marking.
-fn count_markings(pool: &MarkingPool, node: NodeId, memo: &mut BTreeMap<NodeId, u64>) -> u64 {
+fn count_markings(
+    pool: &MarkingPool,
+    node: NodeId,
+    memo: &mut HashMap<NodeId, u64, std::hash::BuildHasherDefault<FnvHasher>>,
+) -> u64 {
     if let Some(&cached) = memo.get(&node) {
         return cached;
     }
@@ -321,6 +424,8 @@ pub fn reachable_symbolic(
         );
     }
 
+    let dbg = std::env::var("REACH_DEBUG").is_ok();
+    let t0 = std::time::Instant::now();
     // Fixpoint over a frontier: only the newly reached markings are
     // imaged each round. The image memo (per transition) and the union
     // memo persist across rounds - nodes are interned, so a memo entry
@@ -328,9 +433,10 @@ pub fn reachable_symbolic(
     // transition in total, not once per round.
     let mut reachable = initial;
     let mut frontier = initial;
-    let mut image_memos: Vec<BTreeMap<NodeId, NodeId>> =
-        weights.iter().map(|_| BTreeMap::new()).collect();
-    let mut union_memo: BTreeMap<(NodeId, NodeId), NodeId> = BTreeMap::new();
+    let mut image_memos: Vec<Memo<NodeId>> =
+        weights.iter().map(|_| Memo::default()).collect();
+    let mut union_memo: Memo<(NodeId, NodeId)> = Memo::default();
+    let mut difference_memo: Memo<(NodeId, NodeId)> = Memo::default();
     let mut iterations = 0u32;
     loop {
         iterations += 1;
@@ -346,18 +452,24 @@ pub fn reachable_symbolic(
             image_union = union(&mut pool, image_union, image, &mut union_memo);
         }
         let next = union(&mut pool, reachable, image_union, &mut union_memo);
+        if std::env::var("REACH_DEBUG").is_ok() {
+            let mut m: HashMap<NodeId, u64, std::hash::BuildHasherDefault<FnvHasher>> = HashMap::default();
+            eprintln!("DBG round {iterations}: markings={} pool_nodes={} img_memo={} union_memo={}",
+                count_markings(&pool, next, &mut m), pool.node_count(),
+                image_memos.iter().map(|m| m.len()).sum::<usize>(), union_memo.len());
+        }
         if next == reachable {
             break;
         }
-        // The next frontier is the newly added part: image of the old
-        // frontier, minus what was already reachable. Without a difference
-        // operator, approximate it with the image union itself: already
-        // visited nodes are memoized, so the re-image is free.
-        frontier = image_union;
+        // The next frontier is exactly the newly reached markings.
+        frontier = difference(&mut pool, next, reachable, &mut difference_memo);
         reachable = next;
     }
 
-    let mut memo = BTreeMap::new();
+    if dbg {
+        eprintln!("DBG fixpoint: {:?} iterations={iterations} pool_nodes={}", t0.elapsed(), pool.node_count());
+    }
+    let mut memo: HashMap<NodeId, u64, std::hash::BuildHasherDefault<FnvHasher>> = HashMap::default();
     let states = count_markings(&pool, reachable, &mut memo);
     let nodes = lisage_core::bdd::count_nodes(&pool, reachable).map_err(|error| ChargeError::Wrapped {
         detail: "node count failed".to_string(),
