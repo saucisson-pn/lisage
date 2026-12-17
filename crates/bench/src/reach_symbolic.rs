@@ -37,6 +37,39 @@ impl std::hash::Hasher for FnvHasher {
 
 type Memo<K> = HashMap<K, NodeId, std::hash::BuildHasherDefault<FnvHasher>>;
 
+// Operation trace export (M11-8, issue #167): per-op counters, dumped as
+// one JSON line on stderr when REACH_STATS=1.
+#[derive(Default)]
+pub struct OpStats {
+    pub calls: std::sync::atomic::AtomicU64,
+    pub nodes: std::sync::atomic::AtomicU64,
+    pub nanos: std::sync::atomic::AtomicU64,
+}
+
+pub struct OpTrace {
+    pub image: OpStats,
+    pub union: OpStats,
+    pub difference: OpStats,
+    pub rounds: std::sync::atomic::AtomicU64,
+}
+
+impl OpTrace {
+    pub fn global() -> &'static OpTrace {
+        static TRACE: std::sync::OnceLock<OpTrace> = std::sync::OnceLock::new();
+        TRACE.get_or_init(|| OpTrace {
+            image: OpStats::default(),
+            union: OpStats::default(),
+            difference: OpStats::default(),
+            rounds: std::sync::atomic::AtomicU64::new(0),
+        })
+    }
+}
+
+pub fn trace_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REACH_STATS").is_ok())
+}
+
 use lisage_core::arena::Arena;
 use lisage_core::interface::{
     ArcRun, Controller, Fingerprint, Form, KeyAlgebra, Level, NodeId, Pool,
@@ -151,6 +184,11 @@ fn image(
     post: &[u64],
     memo: &mut Memo<NodeId>,
 ) -> NodeId {
+    let trace = trace_enabled();
+    let t0 = trace.then(std::time::Instant::now);
+    if trace {
+        OpTrace::global().image.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
     if let Some(&cached) = memo.get(&node) {
         return cached;
     }
@@ -189,6 +227,12 @@ fn image(
         }
     };
     memo.insert(node, result);
+    if trace {
+        OpTrace::global().image.nanos.fetch_add(
+            t0.expect("traced").elapsed().as_nanos() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
     result
 }
 
@@ -200,6 +244,11 @@ fn union(
     right: NodeId,
     memo: &mut Memo<(NodeId, NodeId)>,
 ) -> NodeId {
+    let trace = trace_enabled();
+    let t0 = trace.then(std::time::Instant::now);
+    if trace {
+        OpTrace::global().union.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
     if let Some(&cached) = memo.get(&(left, right)) {
         return cached;
     }
@@ -258,6 +307,12 @@ fn union(
         }
     };
     memo.insert((left, right), result);
+    if trace {
+        OpTrace::global().union.nanos.fetch_add(
+            t0.expect("traced").elapsed().as_nanos() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
     result
 }
 
@@ -268,6 +323,11 @@ fn difference(
     right: NodeId,
     memo: &mut Memo<(NodeId, NodeId)>,
 ) -> NodeId {
+    let trace = trace_enabled();
+    let t0 = trace.then(std::time::Instant::now);
+    if trace {
+        OpTrace::global().difference.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
     if left == right {
         return terminal(pool, false);
     }
@@ -330,6 +390,12 @@ fn difference(
         }
     };
     memo.insert((left, right), result);
+    if trace {
+        OpTrace::global().difference.nanos.fetch_add(
+            t0.expect("traced").elapsed().as_nanos() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
     result
 }
 
@@ -438,6 +504,9 @@ pub fn reachable_symbolic(
     let mut iterations = 0u32;
     loop {
         iterations += 1;
+        if trace_enabled() {
+            OpTrace::global().rounds.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         if iterations > BOUND_ITERATIONS {
             return Err(ChargeError::GuardViolated {
                 charge: crate::confrontation::Charge::PnmlReach.label(),

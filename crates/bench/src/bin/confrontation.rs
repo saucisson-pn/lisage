@@ -132,6 +132,25 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
             }
         };
         let symbolic_time_ms = symbolic_started.elapsed().as_secs_f64() * 1000.0;
+        if lisage_bench::reach_symbolic::trace_enabled() {
+            let trace = lisage_bench::reach_symbolic::OpTrace::global();
+            let dump = |name: &str, st: &lisage_bench::reach_symbolic::OpStats| {
+                format!(
+                    "{{\"op\":\"{name}\",\"calls\":{},\"nodes\":{},\"time_ms\":{:.3}}}",
+                    st.calls.load(std::sync::atomic::Ordering::Relaxed),
+                    st.nodes.load(std::sync::atomic::Ordering::Relaxed),
+                    st.nanos.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1.0e6
+                )
+            };
+            eprintln!(
+                "{{\"tool\":\"lisage\",\"charge\":\"{}\",\"total_ms\":{symbolic_time_ms:.3},\"ops\":[{},{},{},{}]}}",
+                charge.label(),
+                dump("image", &trace.image),
+                dump("union", &trace.union),
+                dump("difference", &trace.difference),
+                format!("{{\"op\":\"fixpoint_round\",\"calls\":{}}}", trace.rounds.load(std::sync::atomic::Ordering::Relaxed))
+            );
+        }
         match load_pnml_reach(argument) {
             Ok(oracle) if oracle == states => {}
             Ok(oracle) => {

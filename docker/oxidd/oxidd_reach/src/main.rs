@@ -139,6 +139,19 @@ fn main() -> AllocResult<()> {
     });
 
     let start = std::time::Instant::now();
+    let stats_on = std::env::var("OXIDD_STATS").is_ok();
+    let mut op_calls: Vec<(&'static str, u64)> = vec![
+        ("and", 0), ("or", 0), ("xor", 0), ("apply_exists", 0), ("substitute", 0), ("fixpoint_round", 0),
+    ];
+    let mut op_nanos: Vec<(&'static str, u128)> = vec![
+        ("and", 0), ("or", 0), ("xor", 0), ("apply_exists", 0), ("substitute", 0), ("fixpoint_round", 0),
+    ];
+    let mut count_op = |op: &'static str, t: std::time::Instant| {
+        if stats_on {
+            if let Some(e) = op_calls.iter_mut().find(|(o, _)| *o == op) { e.1 += 1; }
+            if let Some(e) = op_nanos.iter_mut().find(|(o, _)| *o == op) { e.1 += t.elapsed().as_nanos(); }
+        }
+    };
     let (satisfactions, nodes, time_ms) = manager_ref.with_manager_shared(|manager| {
         let cur: Vec<BDDFunction> = (0..p).map(|i| BDDFunction::var(manager, 2 * i)).collect::<AllocResult<Vec<_>>>()?;
         let nxt: Vec<BDDFunction> = (0..p).map(|i| BDDFunction::var(manager, 2 * i + 1)).collect::<AllocResult<Vec<_>>>()?;
@@ -163,7 +176,10 @@ fn main() -> AllocResult<()> {
             let mut conj = BDDFunction::t(manager);
             for i in 0..p as usize {
                 if (pre_mask >> i) & 1 == 1 {
-                    conj = conj.and(&cur[i])?;
+                    let t0 = std::time::Instant::now();
+                    let r = conj.and(&cur[i])?;
+                    count_op("and", t0);
+                    conj = r;
                 }
             }
             for i in 0..p as usize {
@@ -178,17 +194,28 @@ fn main() -> AllocResult<()> {
                     cur[i].clone()
                 };
                 // x'_i <-> next_i
+                let t0 = std::time::Instant::now();
                 let eq = nxt[i].xor(&next_i)?.not()?;
-                conj = conj.and(&eq)?;
+                count_op("xor", t0);
+                let t0 = std::time::Instant::now();
+                let r = conj.and(&eq)?;
+                count_op("and", t0);
+                conj = r;
             }
-            relation = relation.or(&conj)?;
+            let t0 = std::time::Instant::now();
+            let r = relation.or(&conj)?;
+            count_op("or", t0);
+            relation = r;
         }
 
         // Initial marking over the current variables.
         let mut visited = BDDFunction::t(manager);
         for (i, (_, initial)) in net.places.iter().enumerate() {
             let lit = if *initial > 0 { cur[i].clone() } else { cur[i].not()? };
-            visited = visited.and(&lit)?;
+            let t0 = std::time::Instant::now();
+            let r = visited.and(&lit)?;
+            count_op("and", t0);
+            visited = r;
         }
 
         // Rename next vars onto current vars (MCC adapter pattern).
@@ -203,9 +230,16 @@ fn main() -> AllocResult<()> {
 
         // Fixpoint: visited <- visited OR relnext(visited, relation).
         loop {
+            count_op("fixpoint_round", std::time::Instant::now());
+            let t0 = std::time::Instant::now();
             let image = visited.apply_exists(BooleanOperator::And, &relation, &cur_cube)?;
+            count_op("apply_exists", t0);
+            let t0 = std::time::Instant::now();
             let renamed = image.substitute(&rename)?;
+            count_op("substitute", t0);
+            let t0 = std::time::Instant::now();
             let next = visited.or(&renamed)?;
+            count_op("or", t0);
             if next == visited {
                 break;
             }
@@ -214,8 +248,7 @@ fn main() -> AllocResult<()> {
 
         // visited depends only on the p current variables: the count over
         // all 2p levels is the reachable count times 2^p.
-        // u128: at 2p = 64 levels the minterm count reaches
-        // reachable * 2^32, and the intermediate 2^64 scale overflows u64.
+        // u128: at 2p = 64 levels the minterm count overflows u64.
         let mut cache = SatCountCache::<u128, std::collections::hash_map::RandomState>::default();
         let minterms =
             visited.sat_count::<u128, std::collections::hash_map::RandomState>(2 * p, &mut cache);
@@ -226,6 +259,16 @@ fn main() -> AllocResult<()> {
     })?;
 
     let rss = rss_max_kib();
+    if stats_on {
+        let mut trace = format!("{{\"tool\":\"oxidd\",\"charge\":\"{charge}\",\"total_ms\":{time_ms:.3},\"ops\":[");
+        for (i, (op, calls)) in op_calls.iter().enumerate() {
+            let nanos = op_nanos[i].1;
+            let sep = if i + 1 == op_calls.len() { "" } else { "," };
+            trace.push_str(&format!("{{\"op\":\"{op}\",\"calls\":{calls},\"time_ms\":{:.3}}}{sep}", nanos as f64 / 1.0e6));
+        }
+        trace.push_str("]}");
+        eprintln!("{trace}");
+    }
     println!(
         "{{\"tool\":\"oxidd\",\"variant\":\"reach\",\"charge\":\"{}\",\"parameters\":{{\"p\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
         charge, p, time_ms, rss, nodes, satisfactions
