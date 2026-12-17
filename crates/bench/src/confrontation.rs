@@ -54,6 +54,25 @@ pub enum Charge {
     PnmlReach,
 }
 
+/// Cross-check of the symbolic lane against the explicit oracle: a
+/// divergence is a protocol failure, never a reported number.
+pub fn cross_check_symbolic_oracle(
+    charge: &Charge,
+    symbolic_states: u64,
+    oracle_states: u64,
+) -> Result<(), ChargeError> {
+    if symbolic_states == oracle_states {
+        Ok(())
+    } else {
+        Err(ChargeError::GuardViolated {
+            charge: charge.label(),
+            detail: format!(
+                "symbolic lane counted {symbolic_states} reachable markings, the explicit oracle counts {oracle_states}"
+            ),
+        })
+    }
+}
+
 impl Charge {
     /// Parses a charge name (the `dump-charge` binary edge); `None`
     /// if unknown.

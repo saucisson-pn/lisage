@@ -315,6 +315,34 @@ fn test_pnml_errors_typed() {
     ));
 }
 
+/// The shared guards of the binary edge, pinned against mutants:
+/// `check_variable_count` accepts 1..=MAX and refuses 0 and MAX+1; the
+/// oracle cross-check accepts equal counts and refuses a divergence.
+#[test]
+fn test_shared_guards_pinned_against_mutants() {
+    use lisage_bench::charges::check_variable_count;
+    use lisage_bench::confrontation::{MAXIMUM_TRUTH_TABLE_VARIABLES, cross_check_symbolic_oracle};
+    let charge = Charge::AleaLcg;
+    assert_eq!(check_variable_count(&charge, 1).expect("n=1 accepted"), 1);
+    assert_eq!(
+        check_variable_count(&charge, MAXIMUM_TRUTH_TABLE_VARIABLES).expect("n=MAX accepted"),
+        MAXIMUM_TRUTH_TABLE_VARIABLES
+    );
+    assert!(matches!(
+        check_variable_count(&charge, 0).unwrap_err(),
+        ChargeError::GuardViolated { .. }
+    ));
+    assert!(matches!(
+        check_variable_count(&charge, MAXIMUM_TRUTH_TABLE_VARIABLES + 1).unwrap_err(),
+        ChargeError::GuardViolated { .. }
+    ));
+    assert!(cross_check_symbolic_oracle(&Charge::PnmlReach, 13, 13).is_ok());
+    assert!(matches!(
+        cross_check_symbolic_oracle(&Charge::PnmlReach, 13, 14).unwrap_err(),
+        ChargeError::GuardViolated { .. }
+    ));
+}
+
 /// The pnml charge: a 13-place net exceeds the 2p <= 24 guard (a typed
 /// error, no panic), the empty net is invalid input, the place index
 /// resolves, and the charge names parse at the binary edge.

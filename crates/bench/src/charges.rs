@@ -12,6 +12,24 @@ use crate::confrontation::{
 };
 use crate::pnml::{NetworkPetri, NodeId, PnmlDocument};
 
+/// Guard of the truth-table charges: the variable count must lie in
+/// `1..=MAXIMUM_TRUTH_TABLE_VARIABLES`. Kept in the library so the binary
+/// edge and the tests share one pinned check.
+pub fn check_variable_count(
+    charge: &crate::confrontation::Charge,
+    number_variables: u32,
+) -> Result<u32, crate::confrontation::ChargeError> {
+    if number_variables == 0 || number_variables > MAXIMUM_TRUTH_TABLE_VARIABLES {
+        return Err(crate::confrontation::ChargeError::GuardViolated {
+            charge: charge.label(),
+            detail: format!(
+                "variable count {number_variables} outside 1..={MAXIMUM_TRUTH_TABLE_VARIABLES}"
+            ),
+        });
+    }
+    Ok(number_variables)
+}
+
 /// Generates the deterministic LCG truth table over `n` variables
 /// (high bit of the state, one draw per entry, bit l of the index =
 /// variable l). Public: the orchestrator regenerates the same table
