@@ -25,6 +25,7 @@ pub mod hsdd;
 pub mod philosophers;
 pub mod pnml;
 pub mod reach_symbolic;
+pub mod saturation;
 pub mod sdd;
 pub mod triptych;
 pub mod window;

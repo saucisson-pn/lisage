@@ -1,0 +1,105 @@
+{
+  "schema": "v2",
+  "tool": "lisage",
+  "engine": "saturation-jacobi",
+  "model": "erk-000001",
+  "charge": "pnml-reach",
+  "parameters": {},
+  "stats_enabled": true,
+  "repeats": 10,
+  "time_ms": 0.291,
+  "time_min_ms": 0.284,
+  "time_max_ms": 0.407,
+  "time_stats_off_ms": 0.272,
+  "ops": [
+    {
+      "op": "difference",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "fixpoint_round",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "image",
+      "calls": 330,
+      "hits": 46,
+      "misses": 284,
+      "nodes": 0,
+      "time_ms": 0.49
+    },
+    {
+      "op": "union",
+      "calls": 176,
+      "hits": 41,
+      "misses": 135,
+      "nodes": 0,
+      "time_ms": 0.059
+    }
+  ],
+  "firings_by_level": [
+    {
+      "level": 0,
+      "transition": 0,
+      "firings": 3
+    },
+    {
+      "level": 0,
+      "transition": 1,
+      "firings": 3
+    },
+    {
+      "level": 0,
+      "transition": 8,
+      "firings": 3
+    },
+    {
+      "level": 1,
+      "transition": 10,
+      "firings": 3
+    },
+    {
+      "level": 2,
+      "transition": 2,
+      "firings": 4
+    },
+    {
+      "level": 2,
+      "transition": 3,
+      "firings": 4
+    },
+    {
+      "level": 3,
+      "transition": 9,
+      "firings": 6
+    },
+    {
+      "level": 4,
+      "transition": 4,
+      "firings": 9
+    },
+    {
+      "level": 4,
+      "transition": 5,
+      "firings": 9
+    },
+    {
+      "level": 6,
+      "transition": 6,
+      "firings": 7
+    },
+    {
+      "level": 6,
+      "transition": 7,
+      "firings": 7
+    }
+  ]
+}

@@ -123,6 +123,16 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
             lisage_bench::reach_symbolic::reachable_symbolic_relprod(&network)
         } else if engine == "merged" {
             lisage_bench::reach_symbolic::reachable_symbolic_merged(&network)
+        } else if engine == "saturation-jacobi" {
+            lisage_bench::saturation::reachable_symbolic_saturation(
+                &network,
+                lisage_bench::saturation::SaturationVariant::Jacobi,
+            )
+        } else if engine == "saturation-chained" {
+            lisage_bench::saturation::reachable_symbolic_saturation(
+                &network,
+                lisage_bench::saturation::SaturationVariant::Chained,
+            )
         } else {
             lisage_bench::reach_symbolic::reachable_symbolic(&network)
         };
@@ -136,22 +146,51 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         let symbolic_time_ms = symbolic_started.elapsed().as_secs_f64() * 1000.0;
         if lisage_bench::reach_symbolic::trace_enabled() {
             let trace = lisage_bench::reach_symbolic::OpTrace::global();
+            let relaxed = std::sync::atomic::Ordering::Relaxed;
             let dump = |name: &str, st: &lisage_bench::reach_symbolic::OpStats| {
+                let calls = st.calls.load(relaxed);
+                let hits = st.hits.load(relaxed);
                 format!(
-                    "{{\"op\":\"{name}\",\"calls\":{},\"hits\":{},\"nodes\":{},\"time_ms\":{:.3}}}",
-                    st.calls.load(std::sync::atomic::Ordering::Relaxed),
-                    st.hits.load(std::sync::atomic::Ordering::Relaxed),
-                    st.nodes.load(std::sync::atomic::Ordering::Relaxed),
-                    st.nanos.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1.0e6
+                    "{{\"op\":\"{name}\",\"calls\":{calls},\"hits\":{hits},\"misses\":{},\"nodes\":{},\"time_ms\":{:.3}}}",
+                    calls.saturating_sub(hits),
+                    st.nodes.load(relaxed),
+                    st.nanos.load(relaxed) as f64 / 1.0e6
                 )
             };
+            // firings_by_level is filled only by the saturation engines.
+            let firings = match lisage_bench::saturation::SaturationTrace::global().stats() {
+                Some(guard) => {
+                    let stats = guard.as_ref().expect("installed");
+                    let mut rows = String::new();
+                    for (level, row) in stats.firings_by_level.iter().enumerate() {
+                        for (index, firings) in row.iter().enumerate() {
+                            let count = firings.load(relaxed);
+                            if count > 0 {
+                                if !rows.is_empty() {
+                                    rows.push(',');
+                                }
+                                rows.push_str(&format!(
+                                    "{{\"level\":{level},\"transition\":{index},\"firings\":{count}}}"
+                                ));
+                            }
+                        }
+                    }
+                    format!("[{rows}]")
+                }
+                None => "[]".to_string(),
+            };
+            let rounds = trace.rounds.load(relaxed);
+            let engine_name =
+                std::env::var("REACH_ENGINE").unwrap_or_else(|_| "frontier".to_string());
             eprintln!(
-                "{{\"tool\":\"lisage\",\"charge\":\"{}\",\"total_ms\":{symbolic_time_ms:.3},\"ops\":[{},{},{},{}]}}",
+                "{{\"schema\":\"v2\",\"tool\":\"lisage\",\"engine\":\"{engine_name}\",\"model\":\"{argument}\",\"charge\":\"{}\",\"parameters\":{{}},\"stats_enabled\":true,\"repeats\":1,\"time_ms\":{symbolic_time_ms:.3},\"time_min_ms\":{symbolic_time_ms:.3},\"time_max_ms\":{symbolic_time_ms:.3},\"time_stats_off_ms\":{symbolic_time_ms:.3},\"ops\":[{},{},{},{}],\"firings_by_level\":{firings}}}",
                 charge.label(),
                 dump("image", &trace.image),
                 dump("union", &trace.union),
                 dump("difference", &trace.difference),
-                format!("{{\"op\":\"fixpoint_round\",\"calls\":{}}}", trace.rounds.load(std::sync::atomic::Ordering::Relaxed))
+                format!(
+                    "{{\"op\":\"fixpoint_round\",\"calls\":{rounds},\"hits\":null,\"misses\":null,\"nodes\":0,\"time_ms\":0.0}}"
+                ),
             );
         }
         match load_pnml_reach(argument) {

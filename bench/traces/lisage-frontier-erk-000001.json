@@ -1,0 +1,49 @@
+{
+  "schema": "v2",
+  "tool": "lisage",
+  "engine": "frontier",
+  "model": "erk-000001",
+  "charge": "pnml-reach",
+  "parameters": {},
+  "stats_enabled": true,
+  "repeats": 10,
+  "time_ms": 0.502,
+  "time_min_ms": 0.477,
+  "time_max_ms": 0.591,
+  "time_stats_off_ms": 0.434,
+  "ops": [
+    {
+      "op": "difference",
+      "calls": 70,
+      "hits": 2,
+      "misses": 68,
+      "nodes": 0,
+      "time_ms": 0.1
+    },
+    {
+      "op": "fixpoint_round",
+      "calls": 9,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "image",
+      "calls": 765,
+      "hits": 48,
+      "misses": 717,
+      "nodes": 0,
+      "time_ms": 1.172
+    },
+    {
+      "op": "union",
+      "calls": 297,
+      "hits": 56,
+      "misses": 241,
+      "nodes": 0,
+      "time_ms": 0.33
+    }
+  ],
+  "firings_by_level": []
+}
