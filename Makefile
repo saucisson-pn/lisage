@@ -13,7 +13,7 @@ DAY_TAG := daily-$(shell date +%F)
 .DEFAULT_GOAL := help
 .PHONY: help install fmt clippy nextest cov cov-pure deny bench-smoke web-lint web-test web-build web-i18n \
         english-only adr-sequence audit-cards labels check check-fast tools-test day-start \
-        review merge-pr sync-main verify-protection probe-merge loop loop-pool bench-confrontation bench-positioning machine-fingerprint clean
+        review pipeline merge-pr sync-main verify-protection probe-merge loop loop-pool bench-confrontation bench-positioning machine-fingerprint clean
 
 help: ## List available targets with their description.
 	@grep --extended-regexp '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -146,6 +146,9 @@ loop: ## Run the unattended loop: poll the loop-control issue (ADR-0015, ADR-002
 
 loop-pool: ## Run ONE loop agent across the sibling instances under PARENT (rotation, once mode).
 	$(GABARIT) loop-pool --parent "$(PARENT)"
+
+pipeline: ## Run pull request PR=N to landed: review, rework on findings, merge (ADR-0025).
+	$(GABARIT) pipeline --pr-number $(PR)
 
 clean: ## Remove caches and build outputs.
 	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov lcov.info \
