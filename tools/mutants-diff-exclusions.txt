@@ -54,3 +54,9 @@ transduction\.rs:503:41: replace < with <=
 # input needs a ~32 GB tree - beyond any runner. On every constructible
 # input the mutant is observationally identical.
 sdd\.rs:283:15: replace > with ==
+# sdd.rs:283:15 pool_for_sdd TooManyVariables guard: the `>` -> `>=`
+# mutant differs only at exactly u32::MAX/COUPLE_STRIDE variables, the
+# same unconstructible boundary as the `>` -> `==` mutant excluded above
+# (~32 GB vtree); on every constructible input they are observationally
+# identical.
+sdd\.rs:283:15: replace > with >=
