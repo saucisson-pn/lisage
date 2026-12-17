@@ -71,6 +71,60 @@ pub fn trace_enabled() -> bool {
     *ON.get_or_init(|| std::env::var("REACH_STATS").is_ok())
 }
 
+/// Memory trace (issue #167 follow-up): pool metrics plus the entry
+/// counts of every memo table, dumped as one JSON line on stderr when
+/// REACH_STATS=1. `memos` pairs a label with the entry count of one
+/// memo table.
+pub(crate) fn dump_memory_trace(pool: &MarkingPool, engine: &str, memos: &[(&str, usize)]) {
+    if !trace_enabled() {
+        return;
+    }
+    let metrics = pool.metrics();
+    let memo_json = memos
+        .iter()
+        .map(|(label, len)| format!("{{\"memo\":\"{label}\",\"entries\":{len}}}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    eprintln!(
+        "{{\"kind\":\"memory\",\"engine\":\"{engine}\",\"creations\":{},\"shared\":{},\"live\":{},\"dead\":{},\"collections\":{},\"terminals\":{},\"unique_len\":{},\"unique_bytes\":{},\"arenas_bytes\":{},\"bytes_per_node\":{:.1},\"rss_kib\":{},\"memos\":[{memo_json}]}}",
+        metrics.creations,
+        metrics.shared,
+        metrics.live,
+        metrics.dead,
+        metrics.collections,
+        metrics.terminals,
+        pool.unique_len(),
+        pool.unique_bytes(),
+        pool.arenas_bytes(),
+        pool.bytes_per_node(),
+        current_rss_kib(),
+    );
+}
+
+/// Current resident set of this process in KiB (VmRSS of
+/// /proc/self/status on Linux, 0 elsewhere - never a guess).
+fn current_rss_kib() -> u64 {
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
+            return 0;
+        };
+        for line in status.lines() {
+            if let Some(rest) = line.strip_prefix("VmRSS:") {
+                let kib = rest.trim().trim_end_matches("kB").trim();
+                if let Ok(value) = kib.parse::<u64>() {
+                    return value;
+                }
+            }
+        }
+        0
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        0
+    }
+}
+
 use lisage_core::arena::Arena;
 use lisage_core::interface::{
     ArcRun, Controller, Fingerprint, Form, KeyAlgebra, Level, NodeId, Pool,
@@ -748,6 +802,17 @@ fn reachable_symbolic_impl(
             detail: "node count failed".to_string(),
             source: Box::new(error),
         })?;
+    let engine = if merged { "merged" } else { "frontier" };
+    dump_memory_trace(
+        &pool,
+        engine,
+        &[
+            ("image", image_memos.iter().map(Memo::len).sum()),
+            ("union", union_memo.len()),
+            ("difference", difference_memo.len()),
+            ("image_sum", sum_memo.len()),
+        ],
+    );
     Ok((nodes, states))
 }
 
@@ -1070,5 +1135,17 @@ pub fn reachable_symbolic_relprod(network: &NetworkPetri) -> Result<(u64, u64), 
             detail: "node count failed".to_string(),
             source: Box::new(e),
         })?;
+    dump_memory_trace(
+        &pool,
+        "relprod",
+        &[
+            ("relation_union", rel_memo.len()),
+            ("and", and_memo.len()),
+            ("exists_cur", ex_memo.len()),
+            ("rename", rn_memo.len()),
+            ("union", union_memo.len()),
+            ("difference", diff_memo.len()),
+        ],
+    );
     Ok((nodes, states))
 }

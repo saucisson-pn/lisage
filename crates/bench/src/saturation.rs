@@ -160,10 +160,7 @@ fn saturate_node(pool: &mut MarkingPool, node: NodeId, context: &mut SaturationC
     if let Some(&cached) = context.memos.saturate_memo.get(&node) {
         return cached;
     }
-    context
-        .stats
-        .saturate_node
-        .fetch_add(1, Ordering::Relaxed);
+    context.stats.saturate_node.fetch_add(1, Ordering::Relaxed);
     let level = match pool.resolve(node).expect("live") {
         Form::Node { level, .. } => level.0,
         Form::Terminal(_) => return node,
@@ -353,6 +350,18 @@ pub fn reachable_symbolic_saturation(
         "the saturation engine never computes a difference"
     );
 
+    crate::reach_symbolic::dump_memory_trace(
+        &pool,
+        match variant {
+            SaturationVariant::Jacobi => "saturation-jacobi",
+            SaturationVariant::Chained => "saturation-chained",
+        },
+        &[
+            ("image", memos.image_memos.iter().map(Memo::len).sum()),
+            ("union", memos.union_memo.len()),
+            ("saturate", memos.saturate_memo.len()),
+        ],
+    );
     let mut memo: HashMap<
         NodeId,
         u64,
