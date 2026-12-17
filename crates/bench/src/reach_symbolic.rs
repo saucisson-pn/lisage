@@ -86,7 +86,7 @@ pub(crate) fn dump_memory_trace(pool: &MarkingPool, engine: &str, memos: &[(&str
         .collect::<Vec<_>>()
         .join(",");
     eprintln!(
-        "{{\"kind\":\"memory\",\"engine\":\"{engine}\",\"creations\":{},\"shared\":{},\"live\":{},\"dead\":{},\"collections\":{},\"terminals\":{},\"unique_len\":{},\"unique_bytes\":{},\"arenas_bytes\":{},\"bytes_per_node\":{:.1},\"rss_kib\":{},\"memos\":[{memo_json}]}}",
+        "{{\"kind\":\"memory\",\"engine\":\"{engine}\",\"creations\":{},\"shared\":{},\"live\":{},\"dead\":{},\"collections\":{},\"terminals\":{},\"unique_len\":{},\"unique_bytes\":{},\"arenas_bytes\":{},\"bytes_per_node\":{:.1},\"rss_kib\":{},\"hwm_kib\":{},\"memos\":[{memo_json}]}}",
         metrics.creations,
         metrics.shared,
         metrics.live,
@@ -98,31 +98,38 @@ pub(crate) fn dump_memory_trace(pool: &MarkingPool, engine: &str, memos: &[(&str
         pool.arenas_bytes(),
         pool.bytes_per_node(),
         current_rss_kib(),
+        peak_rss_kib(),
     );
 }
 
 /// Current resident set of this process in KiB (VmRSS of
 /// /proc/self/status on Linux, 0 elsewhere - never a guess).
 fn current_rss_kib() -> u64 {
-    #[cfg(target_os = "linux")]
-    {
-        let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
-            return 0;
-        };
-        for line in status.lines() {
-            if let Some(rest) = line.strip_prefix("VmRSS:") {
-                let kib = rest.trim().trim_end_matches("kB").trim();
-                if let Ok(value) = kib.parse::<u64>() {
-                    return value;
-                }
-            }
+    proc_status_kib("VmRSS:").unwrap_or(0)
+}
+
+/// Peak resident set of this process in KiB (VmHWM), 0 when absent.
+fn peak_rss_kib() -> u64 {
+    proc_status_kib("VmHWM:").unwrap_or(0)
+}
+
+/// One memory counter of /proc/self/status, in KiB.
+#[cfg(target_os = "linux")]
+fn proc_status_kib(prefix: &str) -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix(prefix) {
+            let kib = rest.trim().trim_end_matches("kB").trim();
+            return kib.parse::<u64>().ok();
         }
-        0
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        0
-    }
+    None
+}
+
+/// Non-Linux: the honest report is zero, never a guess.
+#[cfg(not(target_os = "linux"))]
+fn proc_status_kib(_prefix: &str) -> Option<u64> {
+    None
 }
 
 use lisage_core::arena::Arena;

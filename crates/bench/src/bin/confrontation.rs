@@ -144,6 +144,11 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
             }
         };
         let symbolic_time_ms = symbolic_started.elapsed().as_secs_f64() * 1000.0;
+        // The reported peak RSS is the peak of the measurement itself,
+        // captured now: the explicit oracle cross-check runs after the
+        // timer stops and must not inflate rss_max_kib (its marking
+        // enumeration dominates the process peak - 123 MiB on n12).
+        let measured_peak_rss_kib = peak_rss_kib();
         if lisage_bench::reach_symbolic::trace_enabled() {
             let trace = lisage_bench::reach_symbolic::OpTrace::global();
             let relaxed = std::sync::atomic::Ordering::Relaxed;
@@ -213,7 +218,7 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
             charge.label(),
             argument,
             symbolic_time_ms,
-            peak_rss_kib(),
+            measured_peak_rss_kib,
             nodes,
             states
         );
