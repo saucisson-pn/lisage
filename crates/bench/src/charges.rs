@@ -292,12 +292,12 @@ pub fn reachable_count(network: &NetworkPetri) -> Result<u64, ChargeError> {
                 continue;
             }
             let mut next = current.clone();
-            for index in 0..places {
+            for (index, cell) in next.iter_mut().enumerate() {
                 if (pre >> index) & 1 == 1 {
-                    next[index] -= 1;
+                    *cell -= 1;
                 }
                 if (post >> index) & 1 == 1 {
-                    next[index] += 1;
+                    *cell += 1;
                 }
             }
             if reached.insert(next.clone()) {
