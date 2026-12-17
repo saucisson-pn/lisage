@@ -1,0 +1,3 @@
+{"charge": "pnml-reach-mcc-circadian-000001", "nodes": 50, "parameters": {"p": "14"}, "rss_max_kib": 9440, "satisfactions": 128, "time_ms": 1.366, "tool": "libsdd-hsdd", "variant": "reach"}
+{"charge": "pnml-reach-mcc-circadian-000001", "nodes": 50, "parameters": {"p": "14"}, "rss_max_kib": 9480, "satisfactions": 128, "time_ms": 1.933, "tool": "libsdd-hsdd", "variant": "reach"}
+{"charge": "pnml-reach-mcc-circadian-000001", "nodes": 50, "parameters": {"p": "14"}, "rss_max_kib": 9372, "satisfactions": 128, "time_ms": 2.844, "tool": "libsdd-hsdd", "variant": "reach"}

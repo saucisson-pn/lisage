@@ -13,7 +13,7 @@ use std::collections::HashMap;
 /// FNV-1a hasher: the memo maps are keyed by interned node ids, a plain
 /// integer hash is enough and much cheaper than the default SipHash.
 #[derive(Default)]
-struct FnvHasher(u64);
+pub struct FnvHasher(u64);
 
 impl std::hash::Hasher for FnvHasher {
     fn finish(&self) -> u64 {
@@ -35,7 +35,58 @@ impl std::hash::Hasher for FnvHasher {
     }
 }
 
-type Memo<K> = HashMap<K, NodeId, std::hash::BuildHasherDefault<FnvHasher>>;
+pub type Memo<K> = HashMap<K, NodeId, std::hash::BuildHasherDefault<FnvHasher>>;
+
+// ---------------------------------------------------------------------------
+// Ablation switches (iteration 4, issue #167): environment flags read
+// once per process. The defaults are the historical behavior; a switch
+// only activates or deactivates an existing reduction or cache, it
+// never changes the semantics of the lane.
+// ---------------------------------------------------------------------------
+
+/// Parse an on/off environment flag; `None` when unset or unreadable.
+fn ablation_switch(name: &str) -> Option<bool> {
+    match std::env::var(name).as_deref() {
+        Ok("on") | Ok("1") | Ok("true") => Some(true),
+        Ok("off") | Ok("0") | Ok("false") => Some(false),
+        _ => None,
+    }
+}
+
+/// REACH_MEMO=off turns every memo table into a pass-through: the same
+/// computation runs, uncached. The memos are pure caches keyed by
+/// interned nodes, so the results are identical.
+pub(crate) fn memo_enabled() -> bool {
+    static SWITCH: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SWITCH.get_or_init(|| ablation_switch("REACH_MEMO").unwrap_or(true))
+}
+
+/// Memo lookup honoring the REACH_MEMO switch.
+#[inline]
+pub(crate) fn memo_lookup<K, V, S>(memo: &HashMap<K, V, S>, key: &K) -> Option<V>
+where
+    K: Eq + std::hash::Hash,
+    V: Copy,
+    S: std::hash::BuildHasher,
+{
+    if memo_enabled() {
+        memo.get(key).copied()
+    } else {
+        None
+    }
+}
+
+/// Memo store honoring the REACH_MEMO switch.
+#[inline]
+pub(crate) fn memo_store<K, V, S>(memo: &mut HashMap<K, V, S>, key: K, value: V)
+where
+    K: Eq + std::hash::Hash,
+    S: std::hash::BuildHasher,
+{
+    if memo_enabled() {
+        memo.insert(key, value);
+    }
+}
 
 // Operation trace export (M11-8, issue #167): per-op counters, dumped as
 // one JSON line on stderr when REACH_STATS=1.
@@ -69,6 +120,67 @@ impl OpTrace {
 pub fn trace_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("REACH_STATS").is_ok())
+}
+
+/// Memory trace (issue #167 follow-up): pool metrics plus the entry
+/// counts of every memo table, dumped as one JSON line on stderr when
+/// REACH_STATS=1. `memos` pairs a label with the entry count of one
+/// memo table.
+pub(crate) fn dump_memory_trace(pool: &MarkingPool, engine: &str, memos: &[(&str, usize)]) {
+    if !trace_enabled() {
+        return;
+    }
+    let metrics = pool.metrics();
+    let memo_json = memos
+        .iter()
+        .map(|(label, len)| format!("{{\"memo\":\"{label}\",\"entries\":{len}}}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    eprintln!(
+        "{{\"kind\":\"memory\",\"engine\":\"{engine}\",\"creations\":{},\"shared\":{},\"live\":{},\"dead\":{},\"collections\":{},\"terminals\":{},\"unique_len\":{},\"unique_bytes\":{},\"arenas_bytes\":{},\"bytes_per_node\":{:.1},\"rss_kib\":{},\"hwm_kib\":{},\"memos\":[{memo_json}]}}",
+        metrics.creations,
+        metrics.shared,
+        metrics.live,
+        metrics.dead,
+        metrics.collections,
+        metrics.terminals,
+        pool.unique_len(),
+        pool.unique_bytes(),
+        pool.arenas_bytes(),
+        pool.bytes_per_node(),
+        current_rss_kib(),
+        peak_rss_kib(),
+    );
+}
+
+/// Current resident set of this process in KiB (VmRSS of
+/// /proc/self/status on Linux, 0 elsewhere - never a guess).
+fn current_rss_kib() -> u64 {
+    proc_status_kib("VmRSS:").unwrap_or(0)
+}
+
+/// Peak resident set of this process in KiB (VmHWM), 0 when absent.
+fn peak_rss_kib() -> u64 {
+    proc_status_kib("VmHWM:").unwrap_or(0)
+}
+
+/// One memory counter of /proc/self/status, in KiB.
+#[cfg(target_os = "linux")]
+fn proc_status_kib(prefix: &str) -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix(prefix) {
+            let kib = rest.trim().trim_end_matches("kB").trim();
+            return kib.parse::<u64>().ok();
+        }
+    }
+    None
+}
+
+/// Non-Linux: the honest report is zero, never a guess.
+#[cfg(not(target_os = "linux"))]
+fn proc_status_kib(_prefix: &str) -> Option<u64> {
+    None
 }
 
 use lisage_core::arena::Arena;
@@ -130,15 +242,38 @@ impl KeyAlgebra for MarkingKeys {
 /// axes as the classic BDD controller (collapse active, absorb off).
 pub struct MarkingController {
     keys: MarkingKeys,
+    collapse: bool,
+    default_active: bool,
 }
 
 impl MarkingController {
-    /// Controller for `number_variables` ordered places.
+    /// Controller for `number_variables` ordered places, with the
+    /// historical reductions: collapse active, default off.
     pub fn new(number_variables: u32) -> Self {
+        MarkingController::with_reductions(number_variables, true, false)
+    }
+
+    /// Controller with explicit reduction switches (ablation factor,
+    /// iteration 4): `collapse` is the transparency reduction,
+    /// `default_active` the implicit default arc (vanishing terminals).
+    pub fn with_reductions(number_variables: u32, collapse: bool, default_active: bool) -> Self {
         MarkingController {
             keys: MarkingKeys { number_variables },
+            collapse,
+            default_active,
         }
     }
+}
+
+/// Controller of the reach lane under the ablation switches:
+/// REACH_COLLAPSE (default on) and REACH_DEFAULT (default off) select
+/// the reductions; the defaults reproduce the historical controller.
+pub fn lane_controller(number_variables: u32) -> MarkingController {
+    static COLLAPSE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static DEFAULT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let collapse = *COLLAPSE.get_or_init(|| ablation_switch("REACH_COLLAPSE").unwrap_or(true));
+    let default_active = *DEFAULT.get_or_init(|| ablation_switch("REACH_DEFAULT").unwrap_or(false));
+    MarkingController::with_reductions(number_variables, collapse, default_active)
 }
 
 impl Controller for MarkingController {
@@ -160,25 +295,25 @@ impl Controller for MarkingController {
     }
 
     fn collapse_active(&self) -> bool {
-        true
+        self.collapse
     }
 
     fn default_active(&self) -> bool {
-        false
+        self.default_active
     }
 }
 
 /// The pool of the lane: an integer-keyed DD arena.
 pub type MarkingPool = Arena<MarkingController>;
 
-fn terminal(pool: &mut MarkingPool, value: bool) -> NodeId {
+pub fn terminal(pool: &mut MarkingPool, value: bool) -> NodeId {
     pool.intern(ANCHOR, Form::Terminal(value))
 }
 
 /// Image of `node` under one transition: at a place level, an arc
 /// below the pre weight kills the path (the transition is not enabled),
 /// otherwise the arc key is rewritten to `value - pre + post`.
-fn image(
+pub(crate) fn image(
     pool: &mut MarkingPool,
     node: NodeId,
     pre: &[u64],
@@ -188,15 +323,24 @@ fn image(
     let trace = trace_enabled();
     let t0 = trace.then(std::time::Instant::now);
     if trace {
-        OpTrace::global().image.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        OpTrace::global()
+            .image
+            .calls
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
-    if let Some(&cached) = memo.get(&node) {
+    if let Some(cached) = memo_lookup(memo, &node) {
         if trace {
-            OpTrace::global().image.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            OpTrace::global()
+                .image
+                .hits
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         return cached;
     }
-    let result = match pool.resolve(node).expect("the lane interns only live nodes") {
+    let result = match pool
+        .resolve(node)
+        .expect("the lane interns only live nodes")
+    {
         Form::Terminal(value) => terminal(pool, value),
         Form::Node { level, arcs } => {
             let place = level.0 as usize;
@@ -215,7 +359,10 @@ fn image(
                 if child_image == terminal(pool, false) {
                     continue; // dead arc: R-absorb is off, prune it by hand
                 }
-                pairs.push((u32::try_from(next_value).expect("token bound exceeded"), child_image));
+                pairs.push((
+                    u32::try_from(next_value).expect("token bound exceeded"),
+                    child_image,
+                ));
             }
             if pairs.is_empty() {
                 terminal(pool, false)
@@ -230,7 +377,7 @@ fn image(
             }
         }
     };
-    memo.insert(node, result);
+    memo_store(memo, node, result);
     if trace {
         OpTrace::global().image.nanos.fetch_add(
             t0.expect("traced").elapsed().as_nanos() as u64,
@@ -242,7 +389,7 @@ fn image(
 
 /// Union of two DD nodes: the merge walks the shallower level first,
 /// a missing arc on one side reads as the false terminal.
-fn union(
+pub fn union(
     pool: &mut MarkingPool,
     left: NodeId,
     right: NodeId,
@@ -251,27 +398,44 @@ fn union(
     let trace = trace_enabled();
     let t0 = trace.then(std::time::Instant::now);
     if trace {
-        OpTrace::global().union.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        OpTrace::global()
+            .union
+            .calls
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
     if left == right {
         return left; // hash-consed ids: A union A is O(1)
     }
-    if let Some(&cached) = memo.get(&(left, right)) {
+    if let Some(cached) = memo_lookup(memo, &(left, right)) {
         if trace {
-            OpTrace::global().union.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            OpTrace::global()
+                .union
+                .hits
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         return cached;
     }
     let false_terminal = terminal(pool, false);
     let result = match (
-        pool.resolve(left).expect("the lane interns only live nodes"),
-        pool.resolve(right).expect("the lane interns only live nodes"),
+        pool.resolve(left)
+            .expect("the lane interns only live nodes"),
+        pool.resolve(right)
+            .expect("the lane interns only live nodes"),
     ) {
         (Form::Terminal(a), Form::Terminal(b)) => terminal(pool, a || b),
         (Form::Terminal(false), _) => right,
         (_, Form::Terminal(false)) => left,
         (Form::Terminal(true), _) | (_, Form::Terminal(true)) => terminal(pool, true),
-        (Form::Node { level: la, arcs: aa }, Form::Node { level: lb, arcs: ab }) => {
+        (
+            Form::Node {
+                level: la,
+                arcs: aa,
+            },
+            Form::Node {
+                level: lb,
+                arcs: ab,
+            },
+        ) => {
             let false_terminal = false_terminal;
             if la < lb {
                 let pairs = aa
@@ -282,7 +446,13 @@ fn union(
                 if pairs.is_empty() {
                     false_terminal
                 } else {
-                    pool.intern(ANCHOR, Form::Node { level: la, arcs: ArcRun::from_pairs(pairs) })
+                    pool.intern(
+                        ANCHOR,
+                        Form::Node {
+                            level: la,
+                            arcs: ArcRun::from_pairs(pairs),
+                        },
+                    )
                 }
             } else if lb < la {
                 let pairs = ab
@@ -293,7 +463,13 @@ fn union(
                 if pairs.is_empty() {
                     false_terminal
                 } else {
-                    pool.intern(ANCHOR, Form::Node { level: lb, arcs: ArcRun::from_pairs(pairs) })
+                    pool.intern(
+                        ANCHOR,
+                        Form::Node {
+                            level: lb,
+                            arcs: ArcRun::from_pairs(pairs),
+                        },
+                    )
                 }
             } else {
                 let mut keys: Vec<u32> = aa.keys().chain(ab.keys()).copied().collect();
@@ -311,12 +487,18 @@ fn union(
                 if pairs.is_empty() {
                     false_terminal
                 } else {
-                    pool.intern(ANCHOR, Form::Node { level: la, arcs: ArcRun::from_pairs(pairs) })
+                    pool.intern(
+                        ANCHOR,
+                        Form::Node {
+                            level: la,
+                            arcs: ArcRun::from_pairs(pairs),
+                        },
+                    )
                 }
             }
         }
     };
-    memo.insert((left, right), result);
+    memo_store(memo, (left, right), result);
     if trace {
         OpTrace::global().union.nanos.fetch_add(
             t0.expect("traced").elapsed().as_nanos() as u64,
@@ -336,27 +518,44 @@ fn difference(
     let trace = trace_enabled();
     let t0 = trace.then(std::time::Instant::now);
     if trace {
-        OpTrace::global().difference.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        OpTrace::global()
+            .difference
+            .calls
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
     if left == right {
         return terminal(pool, false);
     }
-    if let Some(&cached) = memo.get(&(left, right)) {
+    if let Some(cached) = memo_lookup(memo, &(left, right)) {
         if trace {
-            OpTrace::global().difference.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            OpTrace::global()
+                .difference
+                .hits
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         return cached;
     }
     let false_terminal = terminal(pool, false);
     let result = match (
-        pool.resolve(left).expect("the lane interns only live nodes"),
-        pool.resolve(right).expect("the lane interns only live nodes"),
+        pool.resolve(left)
+            .expect("the lane interns only live nodes"),
+        pool.resolve(right)
+            .expect("the lane interns only live nodes"),
     ) {
         (_, Form::Terminal(true)) => false_terminal,
         (Form::Terminal(false), _) => false_terminal,
         (Form::Terminal(true), _) => left,
         (_, Form::Terminal(false)) => left,
-        (Form::Node { level: la, arcs: aa }, Form::Node { level: lb, arcs: ab }) => {
+        (
+            Form::Node {
+                level: la,
+                arcs: aa,
+            },
+            Form::Node {
+                level: lb,
+                arcs: ab,
+            },
+        ) => {
             if la < lb {
                 let pairs = aa
                     .iter()
@@ -366,7 +565,13 @@ fn difference(
                 if pairs.is_empty() {
                     false_terminal
                 } else {
-                    pool.intern(ANCHOR, Form::Node { level: la, arcs: ArcRun::from_pairs(pairs) })
+                    pool.intern(
+                        ANCHOR,
+                        Form::Node {
+                            level: la,
+                            arcs: ArcRun::from_pairs(pairs),
+                        },
+                    )
                 }
             } else if lb < la {
                 let pairs = aa
@@ -379,7 +584,13 @@ fn difference(
                 if pairs.is_empty() {
                     false_terminal
                 } else {
-                    pool.intern(ANCHOR, Form::Node { level: la, arcs: ArcRun::from_pairs(pairs) })
+                    pool.intern(
+                        ANCHOR,
+                        Form::Node {
+                            level: la,
+                            arcs: ArcRun::from_pairs(pairs),
+                        },
+                    )
                 }
             } else {
                 let mut keys: Vec<u32> = aa.keys().chain(ab.keys()).copied().collect();
@@ -397,12 +608,18 @@ fn difference(
                 if pairs.is_empty() {
                     false_terminal
                 } else {
-                    pool.intern(ANCHOR, Form::Node { level: la, arcs: ArcRun::from_pairs(pairs) })
+                    pool.intern(
+                        ANCHOR,
+                        Form::Node {
+                            level: la,
+                            arcs: ArcRun::from_pairs(pairs),
+                        },
+                    )
                 }
             }
         }
     };
-    memo.insert((left, right), result);
+    memo_store(memo, (left, right), result);
     if trace {
         OpTrace::global().difference.nanos.fetch_add(
             t0.expect("traced").elapsed().as_nanos() as u64,
@@ -414,20 +631,26 @@ fn difference(
 
 /// Number of complete paths from `node` to the true terminal: one path
 /// per reachable marking.
-fn count_markings(
+pub(crate) fn count_markings(
     pool: &MarkingPool,
     node: NodeId,
     memo: &mut HashMap<NodeId, u64, std::hash::BuildHasherDefault<FnvHasher>>,
 ) -> u64 {
-    if let Some(&cached) = memo.get(&node) {
+    if let Some(cached) = memo_lookup(memo, &node) {
         return cached;
     }
-    let counted = match pool.resolve(node).expect("the lane interns only live nodes") {
+    let counted = match pool
+        .resolve(node)
+        .expect("the lane interns only live nodes")
+    {
         Form::Terminal(true) => 1,
         Form::Terminal(false) => 0,
-        Form::Node { arcs, .. } => arcs.iter().map(|(_, child)| count_markings(pool, *child, memo)).sum(),
+        Form::Node { arcs, .. } => arcs
+            .iter()
+            .map(|(_, child)| count_markings(pool, *child, memo))
+            .sum(),
     };
-    memo.insert(node, counted);
+    memo_store(memo, node, counted);
     counted
 }
 
@@ -445,17 +668,26 @@ fn image_sum(
     union_memo: &mut Memo<(NodeId, NodeId)>,
     sum_memo: &mut Memo<NodeId>,
 ) -> NodeId {
-    if let Some(&cached) = sum_memo.get(&node) {
+    if let Some(cached) = memo_lookup(sum_memo, &node) {
         if trace_enabled() {
-            OpTrace::global().image.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            OpTrace::global()
+                .image
+                .hits
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         return cached;
     }
     if trace_enabled() {
-        OpTrace::global().image.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        OpTrace::global()
+            .image
+            .calls
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
     let false_terminal = terminal(pool, false);
-    let result = match pool.resolve(node).expect("the lane interns only live nodes") {
+    let result = match pool
+        .resolve(node)
+        .expect("the lane interns only live nodes")
+    {
         Form::Terminal(value) => terminal(pool, value),
         Form::Node { level, arcs } => {
             let place = level.0 as usize;
@@ -491,28 +723,30 @@ fn image_sum(
             if by_key.is_empty() {
                 false_terminal
             } else {
-                pool.intern(ANCHOR, Form::Node { level, arcs: ArcRun::from_pairs(by_key) })
+                pool.intern(
+                    ANCHOR,
+                    Form::Node {
+                        level,
+                        arcs: ArcRun::from_pairs(by_key),
+                    },
+                )
             }
         }
     };
-    sum_memo.insert(node, result);
+    memo_store(sum_memo, node, result);
     result
 }
 
 /// Symbolic reachable-state space of the net: returns the node count
 /// of the DD and the number of reachable markings.
-pub fn reachable_symbolic(
-    network: &NetworkPetri,
-) -> Result<(u64, u64), ChargeError> {
+pub fn reachable_symbolic(network: &NetworkPetri) -> Result<(u64, u64), ChargeError> {
     reachable_symbolic_impl(network, false)
 }
 
 /// Same frontier fixpoint, but each round applies one merged image descent
 /// (`image_sum`) instead of one image per transition plus accumulated
 /// unions (`REACH_ENGINE=merged`).
-pub fn reachable_symbolic_merged(
-    network: &NetworkPetri,
-) -> Result<(u64, u64), ChargeError> {
+pub fn reachable_symbolic_merged(network: &NetworkPetri) -> Result<(u64, u64), ChargeError> {
     reachable_symbolic_impl(network, true)
 }
 
@@ -567,17 +801,18 @@ fn reachable_symbolic_impl(
 
     let mut pool = Arena::new(
         lisage_core::interface::ControllerId(0),
-        MarkingController::new(places as u32),
+        lane_controller(places as u32),
         Box::new(NoOperationObserver),
     );
 
     // Initial marking: a full path, one arc per place.
     let mut initial = terminal(&mut pool, true);
     for index in (0..places).rev() {
-        let marking = u32::try_from(network.places[index].initial_marking)
-            .map_err(|_| ChargeError::InvalidInput {
+        let marking = u32::try_from(network.places[index].initial_marking).map_err(|_| {
+            ChargeError::InvalidInput {
                 detail: format!("initial marking too large on place {}", index),
-            })?;
+            }
+        })?;
         initial = pool.intern(
             ANCHOR,
             Form::Node {
@@ -594,8 +829,7 @@ fn reachable_symbolic_impl(
     // transition in total, not once per round.
     let mut reachable = initial;
     let mut frontier = initial;
-    let mut image_memos: Vec<Memo<NodeId>> =
-        weights.iter().map(|_| Memo::default()).collect();
+    let mut image_memos: Vec<Memo<NodeId>> = weights.iter().map(|_| Memo::default()).collect();
     let mut union_memo: Memo<(NodeId, NodeId)> = Memo::default();
     let mut difference_memo: Memo<(NodeId, NodeId)> = Memo::default();
     let mut sum_memo: Memo<NodeId> = Memo::default();
@@ -603,16 +837,27 @@ fn reachable_symbolic_impl(
     loop {
         iterations += 1;
         if trace_enabled() {
-            OpTrace::global().rounds.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            OpTrace::global()
+                .rounds
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         if iterations > BOUND_ITERATIONS {
             return Err(ChargeError::GuardViolated {
                 charge: crate::confrontation::Charge::PnmlReach.label(),
-                detail: format!("symbolic saturation did not converge in {BOUND_ITERATIONS} rounds (unbounded net?)"),
+                detail: format!(
+                    "symbolic saturation did not converge in {BOUND_ITERATIONS} rounds (unbounded net?)"
+                ),
             });
         }
         let image_union = if merged {
-            image_sum(&mut pool, frontier, &weights, &mut image_memos, &mut union_memo, &mut sum_memo)
+            image_sum(
+                &mut pool,
+                frontier,
+                &weights,
+                &mut image_memos,
+                &mut union_memo,
+                &mut sum_memo,
+            )
         } else {
             let mut image_union = terminal(&mut pool, false);
             for (index, (pre, post)) in weights.iter().enumerate() {
@@ -630,12 +875,25 @@ fn reachable_symbolic_impl(
         reachable = next;
     }
 
-    let mut memo: HashMap<NodeId, u64, std::hash::BuildHasherDefault<FnvHasher>> = HashMap::default();
+    let mut memo: HashMap<NodeId, u64, std::hash::BuildHasherDefault<FnvHasher>> =
+        HashMap::default();
     let states = count_markings(&pool, reachable, &mut memo);
-    let nodes = lisage_core::bdd::count_nodes(&pool, reachable).map_err(|error| ChargeError::Wrapped {
-        detail: "node count failed".to_string(),
-        source: Box::new(error),
-    })?;
+    let nodes =
+        lisage_core::bdd::count_nodes(&pool, reachable).map_err(|error| ChargeError::Wrapped {
+            detail: "node count failed".to_string(),
+            source: Box::new(error),
+        })?;
+    let engine = if merged { "merged" } else { "frontier" };
+    dump_memory_trace(
+        &pool,
+        engine,
+        &[
+            ("image", image_memos.iter().map(Memo::len).sum()),
+            ("union", union_memo.len()),
+            ("difference", difference_memo.len()),
+            ("image_sum", sum_memo.len()),
+        ],
+    );
     Ok((nodes, states))
 }
 
@@ -651,7 +909,7 @@ fn and(pool: &mut MarkingPool, left: NodeId, right: NodeId, memo: &mut PairMemo)
     if left == right {
         return left;
     }
-    if let Some(&cached) = memo.get(&(left, right)) {
+    if let Some(cached) = memo_lookup(memo, &(left, right)) {
         return cached;
     }
     let false_terminal = terminal(pool, false);
@@ -663,7 +921,16 @@ fn and(pool: &mut MarkingPool, left: NodeId, right: NodeId, memo: &mut PairMemo)
         (Form::Terminal(false), _) | (_, Form::Terminal(false)) => false_terminal,
         (Form::Terminal(true), _) => right,
         (_, Form::Terminal(true)) => left,
-        (Form::Node { level: la, arcs: aa }, Form::Node { level: lb, arcs: ab }) => {
+        (
+            Form::Node {
+                level: la,
+                arcs: aa,
+            },
+            Form::Node {
+                level: lb,
+                arcs: ab,
+            },
+        ) => {
             if la < lb {
                 let pairs = aa
                     .iter()
@@ -673,7 +940,13 @@ fn and(pool: &mut MarkingPool, left: NodeId, right: NodeId, memo: &mut PairMemo)
                 if pairs.is_empty() {
                     false_terminal
                 } else {
-                    pool.intern(ANCHOR, Form::Node { level: la, arcs: ArcRun::from_pairs(pairs) })
+                    pool.intern(
+                        ANCHOR,
+                        Form::Node {
+                            level: la,
+                            arcs: ArcRun::from_pairs(pairs),
+                        },
+                    )
                 }
             } else if lb < la {
                 let pairs = ab
@@ -684,7 +957,13 @@ fn and(pool: &mut MarkingPool, left: NodeId, right: NodeId, memo: &mut PairMemo)
                 if pairs.is_empty() {
                     false_terminal
                 } else {
-                    pool.intern(ANCHOR, Form::Node { level: lb, arcs: ArcRun::from_pairs(pairs) })
+                    pool.intern(
+                        ANCHOR,
+                        Form::Node {
+                            level: lb,
+                            arcs: ArcRun::from_pairs(pairs),
+                        },
+                    )
                 }
             } else {
                 let mut keys: Vec<u32> = aa.keys().chain(ab.keys()).copied().collect();
@@ -702,19 +981,25 @@ fn and(pool: &mut MarkingPool, left: NodeId, right: NodeId, memo: &mut PairMemo)
                 if pairs.is_empty() {
                     false_terminal
                 } else {
-                    pool.intern(ANCHOR, Form::Node { level: la, arcs: ArcRun::from_pairs(pairs) })
+                    pool.intern(
+                        ANCHOR,
+                        Form::Node {
+                            level: la,
+                            arcs: ArcRun::from_pairs(pairs),
+                        },
+                    )
                 }
             }
         }
     };
-    memo.insert((left, right), result);
+    memo_store(memo, (left, right), result);
     result
 }
 
 /// Existentially quantify the current (even) levels: result over the next
 /// (odd) levels only.
 fn exists_cur(pool: &mut MarkingPool, node: NodeId, memo: &mut Memo<NodeId>) -> NodeId {
-    if let Some(&cached) = memo.get(&node) {
+    if let Some(cached) = memo_lookup(memo, &node) {
         return cached;
     }
     let false_terminal = terminal(pool, false);
@@ -739,25 +1024,35 @@ fn exists_cur(pool: &mut MarkingPool, node: NodeId, memo: &mut Memo<NodeId>) -> 
                 if pairs.is_empty() {
                     false_terminal
                 } else {
-                    pool.intern(ANCHOR, Form::Node { level, arcs: ArcRun::from_pairs(pairs) })
+                    pool.intern(
+                        ANCHOR,
+                        Form::Node {
+                            level,
+                            arcs: ArcRun::from_pairs(pairs),
+                        },
+                    )
                 }
             }
         }
     };
-    memo.insert(node, result);
+    memo_store(memo, node, result);
     result
 }
 
 /// Rename the next levels (2i+1) onto the current levels (2i).
 fn rename_nxt_to_cur(pool: &mut MarkingPool, node: NodeId, memo: &mut Memo<NodeId>) -> NodeId {
-    if let Some(&cached) = memo.get(&node) {
+    if let Some(cached) = memo_lookup(memo, &node) {
         return cached;
     }
     let false_terminal = terminal(pool, false);
     let result = match pool.resolve(node).expect("live") {
         Form::Terminal(v) => terminal(pool, v),
         Form::Node { level, arcs } => {
-            let new_level = if level.0 % 2 == 1 { Level(level.0 - 1) } else { level }; // 2i+1 -> 2i
+            let new_level = if level.0 % 2 == 1 {
+                Level(level.0 - 1)
+            } else {
+                level
+            }; // 2i+1 -> 2i
             let pairs = arcs
                 .iter()
                 .map(|(k, c)| (*k, rename_nxt_to_cur(pool, *c, memo)))
@@ -766,11 +1061,17 @@ fn rename_nxt_to_cur(pool: &mut MarkingPool, node: NodeId, memo: &mut Memo<NodeI
             if pairs.is_empty() {
                 false_terminal
             } else {
-                pool.intern(ANCHOR, Form::Node { level: new_level, arcs: ArcRun::from_pairs(pairs) })
+                pool.intern(
+                    ANCHOR,
+                    Form::Node {
+                        level: new_level,
+                        arcs: ArcRun::from_pairs(pairs),
+                    },
+                )
             }
         }
     };
-    memo.insert(node, result);
+    memo_store(memo, node, result);
     result
 }
 
@@ -789,14 +1090,24 @@ pub fn reachable_symbolic_relprod(network: &NetworkPetri) -> Result<(u64, u64), 
         let mut post = vec![0u64; p];
         for arc in &network.arcs {
             let (place, is_pre) = match (&arc.source, &arc.target) {
-                (PetriNode::Place(id), PetriNode::Transition(t)) if t == &transition.identifier => (id, true),
-                (PetriNode::Transition(t), PetriNode::Place(id)) if t == &transition.identifier => (id, false),
+                (PetriNode::Place(id), PetriNode::Transition(t)) if t == &transition.identifier => {
+                    (id, true)
+                }
+                (PetriNode::Transition(t), PetriNode::Place(id)) if t == &transition.identifier => {
+                    (id, false)
+                }
                 _ => continue,
             };
             let Some(index) = network.place_index(place) else {
-                return Err(ChargeError::InvalidInput { detail: format!("arc on unknown place {}", place.0) });
+                return Err(ChargeError::InvalidInput {
+                    detail: format!("arc on unknown place {}", place.0),
+                });
             };
-            if is_pre { pre[index] += 1; } else { post[index] += 1; }
+            if is_pre {
+                pre[index] += 1;
+            } else {
+                post[index] += 1;
+            }
         }
         weights.push((pre, post));
     }
@@ -810,7 +1121,7 @@ pub fn reachable_symbolic_relprod(network: &NetworkPetri) -> Result<(u64, u64), 
 
     let mut pool = Arena::new(
         lisage_core::interface::ControllerId(0),
-        MarkingController::new(2 * p as u32),
+        lane_controller(2 * p as u32),
         Box::new(NoOperationObserver),
     );
 
@@ -897,11 +1208,25 @@ pub fn reachable_symbolic_relprod(network: &NetworkPetri) -> Result<(u64, u64), 
         reachable = next;
     }
 
-    let mut memo: HashMap<NodeId, u64, std::hash::BuildHasherDefault<FnvHasher>> = HashMap::default();
+    let mut memo: HashMap<NodeId, u64, std::hash::BuildHasherDefault<FnvHasher>> =
+        HashMap::default();
     let states = count_markings(&pool, reachable, &mut memo);
-    let nodes = lisage_core::bdd::count_nodes(&pool, reachable).map_err(|e| ChargeError::Wrapped {
-        detail: "node count failed".to_string(),
-        source: Box::new(e),
-    })?;
+    let nodes =
+        lisage_core::bdd::count_nodes(&pool, reachable).map_err(|e| ChargeError::Wrapped {
+            detail: "node count failed".to_string(),
+            source: Box::new(e),
+        })?;
+    dump_memory_trace(
+        &pool,
+        "relprod",
+        &[
+            ("relation_union", rel_memo.len()),
+            ("and", and_memo.len()),
+            ("exists_cur", ex_memo.len()),
+            ("rename", rn_memo.len()),
+            ("union", union_memo.len()),
+            ("difference", diff_memo.len()),
+        ],
+    );
     Ok((nodes, states))
 }

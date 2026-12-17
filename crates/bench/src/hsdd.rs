@@ -46,8 +46,11 @@ pub const LEVEL_LEFT: u32 = 1;
 /// Level of the instantiation selector of the ring (the HSDD in-arc
 /// level).
 pub const LEVEL_INSTANCE: u32 = 2;
-/// Bound of the instantiation positions (mask of one u64).
-pub const LIMIT_POSITIONS: u64 = 63;
+/// Bound of the ring size. The instantiation arc key carries n as
+/// plain data (one u64), not a bitmask - the HSDD-spike bitmask limit
+/// of 63 positions is lifted; the only remaining bound is the key width
+/// and the PNML place count (4n places).
+pub const LIMIT_POSITIONS: u64 = 1 << 20;
 /// `pc` value: think.
 pub const THINK: u64 = 0;
 /// `pc` value: hungry.
@@ -62,9 +65,9 @@ pub const HELD: u64 = 1;
 pub const PREVIOUS: u64 = 2;
 /// Cardinality of a `pc` or `left` level: {think, hungry, eat}.
 pub const CARDINALITY_LOCAL: u64 = 3;
-/// Cardinality of the instantiation level: the masks over the
-/// positions.
-pub const CARDINALITY_MASKS: u64 = 1 << LIMIT_POSITIONS;
+/// Cardinality of the instantiation level (metadata only): the ring
+/// sizes the arc keys can carry.
+pub const CARDINALITY_INSTANCES: u64 = LIMIT_POSITIONS;
 
 /// Designated default key of the reading: the tower keeps
 /// R-absorption off, so no edge ever reads it.
@@ -147,7 +150,7 @@ impl KeyAlgebra for TowerKeys {
     fn cardinality(&self, level: Level) -> u64 {
         match level.0 {
             LEVEL_PC | LEVEL_LEFT => CARDINALITY_LOCAL,
-            _ => CARDINALITY_MASKS,
+            _ => CARDINALITY_INSTANCES,
         }
     }
 
@@ -286,18 +289,19 @@ pub fn build_ring(
     if n == 0 || n > LIMIT_POSITIONS {
         return Err(ErrorHsdd::RingSizeOutOfRange(n));
     }
-    let positions = (1u64 << n) - 1;
+    // The arc carries n as data, not as a bitmask: "n is arc data, not
+    // structure" (issue #167 spec). The pool routes the opaque key.
     Ok(pool.intern(
         anchor,
         Form::Node {
             level: Level(LEVEL_INSTANCE),
-            arcs: ArcRun::from_pairs([(positions, module)]),
+            arcs: ArcRun::from_pairs([(n, module)]),
         },
     ))
 }
 
-/// Reads the instance level of a ring root: the set of positions
-/// (mask) and the module root it points at.
+/// Reads the instance level of a ring root: the ring size n carried
+/// by the arc key, and the module root it points at.
 pub fn read_ring(pool: &Arena<TowerController>, ring: NodeId) -> Result<(u64, NodeId), ErrorHsdd> {
     let Form::Node { level, arcs } = pool.resolve(ring)? else {
         return Err(ErrorHsdd::RootNotInstance(ring));
@@ -376,22 +380,127 @@ pub fn coupling(cells: &[Cell]) -> Vec<Vec<u64>> {
 /// |Ring_n| by circular trace of the coupling matrix (exponentiation
 /// by squaring): polynomial in n and in the number of cells - the
 /// tower is never expanded into the product.
-pub fn count_ring(matrix: &[Vec<u64>], n: u64) -> u64 {
+/// The reachable count of a ring: exact in u128 while it fits
+/// (|R_n| ~ 2.74^n overflows u128 around n=88), approximate in f64 beyond
+/// (the trace field stays a JSON number; the exactness is visible from
+/// the spelling).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum RingCount {
+    Exact(u128),
+    Approx(f64),
+}
+
+impl RingCount {
+    /// The count as f64 (exact value when Exact, for growth checks).
+    pub fn value_f64(&self) -> f64 {
+        match self {
+            RingCount::Exact(value) => *value as f64,
+            RingCount::Approx(value) => *value,
+        }
+    }
+}
+
+impl std::fmt::Display for RingCount {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RingCount::Exact(value) => write!(formatter, "{value}"),
+            RingCount::Approx(value) => write!(formatter, "{value:e}"),
+        }
+    }
+}
+
+/// |Ring_n| by circular trace of the coupling matrix
+/// (exponentiation by squaring), exact in u128 with an f64 fallback
+/// when the exact count overflows u128.
+pub fn count_ring(matrix: &[Vec<u64>], n: u64) -> RingCount {
     let size = matrix.len();
+    // Exact pass in u128 with checked arithmetic; on overflow, redo the
+    // exponentiation in f64 and report an approximation.
     let mut result = identity_matrix(size);
     let mut base: Vec<Vec<u128>> = matrix
         .iter()
         .map(|row| row.iter().map(|value| u128::from(*value)).collect())
         .collect();
     let mut exponent = n;
-    while exponent > 0 {
+    let mut overflow = false;
+    while exponent > 0 && !overflow {
         if exponent & 1 == 1 {
-            result = multiply_matrix(&result, &base);
+            match multiply_matrix_checked(&result, &base) {
+                Some(product) => result = product,
+                None => overflow = true,
+            }
         }
-        base = multiply_matrix(&base, &base);
+        if !overflow {
+            match multiply_matrix_checked(&base, &base) {
+                Some(product) => base = product,
+                None => overflow = true,
+            }
+        }
         exponent >>= 1;
     }
-    (0..size).map(|index| result[index][index]).sum::<u128>() as u64
+    if !overflow {
+        let mut total: Option<u128> = Some(0);
+        for index in 0..size {
+            total = total.and_then(|acc| acc.checked_add(result[index][index]));
+        }
+        if let Some(total) = total {
+            return RingCount::Exact(total);
+        }
+    }
+    // f64 fallback: same exponentiation, floating point.
+    let mut result = identity_matrix_f64(size);
+    let mut base: Vec<Vec<f64>> = matrix
+        .iter()
+        .map(|row| row.iter().map(|value| *value as f64).collect())
+        .collect();
+    let mut exponent = n;
+    while exponent > 0 {
+        if exponent & 1 == 1 {
+            result = multiply_matrix_f64(&result, &base);
+        }
+        base = multiply_matrix_f64(&base, &base);
+        exponent >>= 1;
+    }
+    RingCount::Approx((0..size).map(|index| result[index][index]).sum())
+}
+
+/// Checked u128 matrix product: `None` on overflow.
+fn multiply_matrix_checked(left: &[Vec<u128>], right: &[Vec<u128>]) -> Option<Vec<Vec<u128>>> {
+    let size = left.len();
+    let mut product = vec![vec![0u128; size]; size];
+    for row in 0..size {
+        for column in 0..size {
+            let mut acc = 0u128;
+            for index in 0..size {
+                acc = acc.checked_add(left[row][index].checked_mul(right[index][column])?)?;
+            }
+            product[row][column] = acc;
+        }
+    }
+    Some(product)
+}
+
+/// f64 matrix product (approximate path).
+fn multiply_matrix_f64(left: &[Vec<f64>], right: &[Vec<f64>]) -> Vec<Vec<f64>> {
+    let size = left.len();
+    let mut product = vec![vec![0.0f64; size]; size];
+    for row in 0..size {
+        for column in 0..size {
+            let mut acc = 0.0f64;
+            for index in 0..size {
+                acc += left[row][index] * right[index][column];
+            }
+            product[row][column] = acc;
+        }
+    }
+    product
+}
+
+/// Identity matrix of the f64 trace exponentiation.
+fn identity_matrix_f64(size: usize) -> Vec<Vec<f64>> {
+    (0..size)
+        .map(|row| (0..size).map(|column| f64::from(row == column)).collect())
+        .collect()
 }
 
 /// Identity matrix of the trace exponentiation.
@@ -519,8 +628,8 @@ mod tests {
         let module = build_module(&mut pool, ANCHOR);
         for n in 3..=7u64 {
             let ring = build_ring(&mut pool, ANCHOR, module, n).expect("the ring builds");
-            let (mask, target) = read_ring(&pool, ring).expect("the ring reads back");
-            assert_eq!(mask, (1 << n) - 1, "n = {n}");
+            let (size, target) = read_ring(&pool, ring).expect("the ring reads back");
+            assert_eq!(size, n, "the arc key carries the ring size n as data");
             assert_eq!(target, module, "the module is never duplicated");
             assert_eq!(
                 count_nodes(&pool, ring).expect("the pool resolves its own nodes"),
@@ -563,8 +672,8 @@ mod tests {
             Err(ErrorHsdd::RingSizeOutOfRange(0))
         );
         assert_eq!(
-            build_ring(&mut pool, ANCHOR, module, 64),
-            Err(ErrorHsdd::RingSizeOutOfRange(64))
+            build_ring(&mut pool, ANCHOR, module, LIMIT_POSITIONS + 1),
+            Err(ErrorHsdd::RingSizeOutOfRange(LIMIT_POSITIONS + 1))
         );
     }
 
@@ -583,7 +692,11 @@ mod tests {
         let cells = read_cells(&pool, module).expect("the module reads back");
         let matrix = coupling(&cells);
         for (n, expected) in RING_COUNTS {
-            assert_eq!(count_ring(&matrix, *n), *expected, "n = {n}");
+            assert_eq!(
+                count_ring(&matrix, *n),
+                RingCount::Exact(u128::from(*expected)),
+                "n = {n}"
+            );
             assert_eq!(
                 count_words_reference(*n),
                 *expected,
@@ -600,10 +713,16 @@ mod tests {
         let matrix = coupling(&cells);
         for n in 3..=8u32 {
             let counted = count_ring(&matrix, u64::from(n));
-            assert_eq!(counted, philosophers::fold_count(n), "fold oracle, n = {n}");
             assert_eq!(
                 counted,
-                philosophers::reachability(n as usize).len() as u64,
+                RingCount::Exact(u128::from(philosophers::fold_count(n))),
+                "fold oracle, n = {n}"
+            );
+            assert_eq!(
+                counted,
+                RingCount::Exact(u128::from(
+                    philosophers::reachability(n as usize).len() as u64
+                )),
                 "reachability oracle, n = {n}"
             );
         }

@@ -1,0 +1,3 @@
+{"charge": "pnml-reach-mcc-sharedmemory-5", "nodes": 1, "parameters": {"p": "41"}, "rss_max_kib": 56100, "satisfactions": 0, "time_ms": 288.564, "tool": "sylvan", "variant": "reach"}
+{"charge": "pnml-reach-mcc-sharedmemory-5", "nodes": 1, "parameters": {"p": "41"}, "rss_max_kib": 56184, "satisfactions": 0, "time_ms": 296.962, "tool": "sylvan", "variant": "reach"}
+{"charge": "pnml-reach-mcc-sharedmemory-5", "nodes": 1, "parameters": {"p": "41"}, "rss_max_kib": 56140, "satisfactions": 0, "time_ms": 295.307, "tool": "sylvan", "variant": "reach"}

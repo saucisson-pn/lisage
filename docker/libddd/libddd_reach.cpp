@@ -125,7 +125,7 @@ int main(int argc, char **argv) {
   const double time_ms = now_ms() - start;
   const long rss = rss_max_kib();
 
-  printf("{\"tool\":\"libddd\",\"variant\":\"reach\",\"charge\":\"%s\",\"parameters\":{\"p\":\"%d\"},\"time_ms\":%.3f,\"rss_max_kib\":%ld,\"nodes\":%lu,\"satisfactions\":%.0Lf}\n",
+  printf("{\"tool\":\"libddd\",\"variant\":\"reach\",\"representation\":\"flat\",\"charge\":\"%s\",\"parameters\":{\"p\":\"%d\"},\"time_ms\":%.3f,\"rss_max_kib\":%ld,\"nodes\":%lu,\"satisfactions\":%.0Lf}\n",
          charge, p, time_ms, rss, nodes, satisfactions);
   fflush(stdout);
   pnml_mini_free(&net);

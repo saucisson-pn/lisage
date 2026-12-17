@@ -1,0 +1,24 @@
+{
+  "run": "mcc-final",
+  "aggregates": [
+    {
+      "tool": "lisage",
+      "variant": "reach",
+      "charge": "pnml-reach-mcc-dekker-10",
+      "repetitions": 3,
+      "time_ms": {
+        "median": 662.83,
+        "min": 662.577,
+        "max": 667.259
+      },
+      "rss_max_kib": {
+        "median": 42620,
+        "min": 42592,
+        "max": 42624
+      },
+      "nodes": 11736,
+      "satisfactions": 6144
+    }
+  ],
+  "divergences": []
+}

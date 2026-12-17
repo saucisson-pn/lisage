@@ -149,6 +149,6 @@ impl From<PnmlError> for ChargeError {
 }
 
 pub use crate::charges::{
-    load_cnf, load_pnml, load_pnml_network, load_pnml_reach, parse_cnf, serialize_charge,
-    serialize_charge_stdin, table_cnf, table_lcg, reachable_count, table_relation,
+    load_cnf, load_pnml, load_pnml_network, load_pnml_reach, parse_cnf, reachable_count,
+    serialize_charge, serialize_charge_stdin, table_cnf, table_lcg, table_relation,
 };

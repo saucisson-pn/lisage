@@ -1,0 +1,176 @@
+{
+  "schema": "v2",
+  "tool": "lisage",
+  "engine": "saturation-chained",
+  "representation": "flat",
+  "model": "erk-000001",
+  "charge": "pnml-reach",
+  "config_id": "no-memo-chained",
+  "configuration": {
+    "collapse": "on",
+    "default": "off",
+    "memo": "off",
+    "representation": "flat",
+    "engine": "saturation-chained"
+  },
+  "oracle": "ok",
+  "run_timeouts": 0,
+  "run_timeout_s": 30,
+  "stats_enabled": true,
+  "repeats": 10,
+  "time_ms": 0.718,
+  "time_min_ms": 0.687,
+  "time_max_ms": 0.854,
+  "time_stats_off_ms": 0.522,
+  "time_stats_off_min_ms": 0.501,
+  "time_stats_off_max_ms": 0.595,
+  "rss_max_kib": 3566,
+  "rss_max_kib_max": 3668,
+  "nodes": 48,
+  "satisfactions": 13,
+  "ops": [
+    {
+      "op": "difference",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "fixpoint_round",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "image",
+      "calls": 1053,
+      "hits": 0,
+      "misses": 1053,
+      "nodes": 0,
+      "time_ms": 1.454
+    },
+    {
+      "op": "memo_invalidate",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "union",
+      "calls": 285,
+      "hits": 0,
+      "misses": 285,
+      "nodes": 0,
+      "time_ms": 0.093
+    }
+  ],
+  "firings_by_level": [
+    {
+      "level": 0,
+      "transition": 0,
+      "firings": 3
+    },
+    {
+      "level": 0,
+      "transition": 1,
+      "firings": 3
+    },
+    {
+      "level": 0,
+      "transition": 8,
+      "firings": 3
+    },
+    {
+      "level": 1,
+      "transition": 10,
+      "firings": 5
+    },
+    {
+      "level": 2,
+      "transition": 2,
+      "firings": 7
+    },
+    {
+      "level": 2,
+      "transition": 3,
+      "firings": 7
+    },
+    {
+      "level": 3,
+      "transition": 9,
+      "firings": 11
+    },
+    {
+      "level": 4,
+      "transition": 4,
+      "firings": 20
+    },
+    {
+      "level": 4,
+      "transition": 5,
+      "firings": 20
+    },
+    {
+      "level": 6,
+      "transition": 6,
+      "firings": 30
+    },
+    {
+      "level": 6,
+      "transition": 7,
+      "firings": 30
+    }
+  ],
+  "op_annotations": [
+    {
+      "op": 0,
+      "reads_below_writes": false
+    },
+    {
+      "op": 1,
+      "reads_below_writes": false
+    },
+    {
+      "op": 2,
+      "reads_below_writes": false
+    },
+    {
+      "op": 3,
+      "reads_below_writes": false
+    },
+    {
+      "op": 4,
+      "reads_below_writes": false
+    },
+    {
+      "op": 5,
+      "reads_below_writes": false
+    },
+    {
+      "op": 6,
+      "reads_below_writes": false
+    },
+    {
+      "op": 7,
+      "reads_below_writes": false
+    },
+    {
+      "op": 8,
+      "reads_below_writes": false
+    },
+    {
+      "op": 9,
+      "reads_below_writes": false
+    },
+    {
+      "op": 10,
+      "reads_below_writes": false
+    }
+  ]
+}

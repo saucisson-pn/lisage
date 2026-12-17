@@ -1,0 +1,3 @@
+{"charge": "pnml-reach-mcc-simpleloadbal-2", "nodes": 491, "parameters": {"p": "32"}, "rss_max_kib": 10312, "satisfactions": 832, "time_ms": 9.51, "tool": "libsdd-ddd", "variant": "reach"}
+{"charge": "pnml-reach-mcc-simpleloadbal-2", "nodes": 491, "parameters": {"p": "32"}, "rss_max_kib": 10236, "satisfactions": 832, "time_ms": 9.151, "tool": "libsdd-ddd", "variant": "reach"}
+{"charge": "pnml-reach-mcc-simpleloadbal-2", "nodes": 491, "parameters": {"p": "32"}, "rss_max_kib": 10096, "satisfactions": 832, "time_ms": 9.586, "tool": "libsdd-ddd", "variant": "reach"}

@@ -4,13 +4,13 @@ Protocol of the comparative benchmark campaign lisage vs external BDD
 libraries (OxiDD today, CUDD/Sylvan when applicable), ADR-0102 pattern:
 the witnesses run in local Docker containers, **never in CI**. This
 document is the protocol the campaign follows (issue #115); the results
-report lives in `bench-results/` (issue #116).
+report lives in `bench/results/` (issue #116).
 
 ## Machine (ALIGN-7c)
 
-Every publication in `bench-results/` opens with a mandatory **Machine**
+Every publication in `bench/results/` opens with a mandatory **Machine**
 header: the short machine identifier from the register
-`bench-results/machines.md` (ALIGN-7b), followed by the normalized
+`bench/results/machines.md` (ALIGN-7b), followed by the normalized
 fingerprint JSON emitted by `python -m scripts machine-fingerprint` (ALIGN-7a)
 in a fenced code block:
 
@@ -124,9 +124,9 @@ variables upfront.)
 The orchestrator `python -m scripts bench-confrontation`
 (`make bench-confrontation ARGS="..."`) runs each charge x tool
 `--repetitions` times (default 5), deposits the raw JSONL lines in
-`bench-results/<run-id>/<charge>-<tool>.jsonl` and the aggregates
+`bench/results/<run-id>/<charge>-<tool>.jsonl` and the aggregates
 (median, min, max of `time_ms` and `rss_max_kib`, plus the constant
-`nodes`/`verified`) in `bench-results/<run-id>/aggregates.json`.
+`nodes`/`verified`) in `bench/results/<run-id>/aggregates.json`.
 
 ## Reproduction
 
@@ -140,17 +140,17 @@ make bench-confrontation ARGS="--repetitions 5 --run-id <run-id> --tools lisage,
 ```
 
 The exact command of each deposited run is recorded in
-`bench-results/<run-id>/README.md`.
+`bench/results/<run-id>/README.md`.
 
 ## Deposited results
 
-- `bench-results/20261117-campaign-1/` — first campaign (M7-5): raw
+- `bench/results/20261117-campaign-1/` — first campaign (M7-5): raw
   JSONL, aggregates, reproduction command, and the comparative report
   `REPORT.md` (M7-6).
-- `bench-results/20261118-campaign-2/` — BENCH-1 campaign (issue #277):
+- `bench/results/20261118-campaign-2/` — BENCH-1 campaign (issue #277):
   lisage vs OxiDD vs CUDD vs libDDD on the crossover charges
   (`alea-lcg` n = 20/22/24, `cnf-uf20-01`, `pnml-swimmingpool-1`), with
   the OxiDD ~4x gap analysis and the memory crossover in `REPORT.md`.
-- `bench-results/20261121-sylvan-smoke/` — smoke run with the dockerized
+- `bench/results/20261121-sylvan-smoke/` — smoke run with the dockerized
   Sylvan witness (issue #308, closes SP-2 #154): `cnf-uf20-01` against
   all five tools, cross-check clean.

@@ -1,9 +1,9 @@
 """Machine fingerprint for benchmark publications (M2-15, issue #27).
 
 Emits one normalized JSON line describing the machine a benchmark ran
-on, so that every deposit in ``bench-results/`` can carry a mandatory
+on, so that every deposit in ``bench/results/`` can carry a mandatory
 ``Machine`` header (ADR-0107). The short machine identifier is deduced
-from the register ``bench-results/machines.md`` by matching the
+from the register ``bench/results/machines.md`` by matching the
 hardware hash; an unknown machine gets ``null`` and must be
 registered by a human.
 
@@ -31,7 +31,7 @@ from pathlib import Path
 from scripts._shared import EXIT_CODE_SUCCESS
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_REGISTER = REPOSITORY_ROOT / "bench-results" / "machines.md"
+DEFAULT_REGISTER = REPOSITORY_ROOT / "bench/results" / "machines.md"
 
 CPU_INFO_PATH = Path("/proc/cpuinfo")
 MEM_INFO_PATH = Path("/proc/meminfo")
@@ -278,7 +278,7 @@ def register(
         "--register",
         type=Path,
         default=DEFAULT_REGISTER,
-        help="Path of the machine register (bench-results/machines.md) used to deduce the id.",
+        help="Path of the machine register (bench/results/machines.md) used to deduce the id.",
     )
     subparser.set_defaults(runner=run)
 

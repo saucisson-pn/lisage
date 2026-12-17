@@ -8,8 +8,9 @@
 //! BDD instance (M2-16, issue #28).
 
 use lisage_bench::confrontation::{
-    Charge, ChargeError, LCG_INCREMENT, LCG_MULTIPLIER, SEED_LCG, load_cnf, load_pnml, load_pnml_network,
-    serialize_charge, serialize_charge_stdin, table_cnf, table_lcg, reachable_count, table_relation,
+    Charge, ChargeError, LCG_INCREMENT, LCG_MULTIPLIER, SEED_LCG, load_cnf, load_pnml,
+    load_pnml_network, reachable_count, serialize_charge, serialize_charge_stdin, table_cnf,
+    table_lcg, table_relation,
 };
 use lisage_bench::pnml::{NetworkPetri, PnmlDocument, PnmlError};
 use lisage_bench::witness_bdd::MiniBdd;

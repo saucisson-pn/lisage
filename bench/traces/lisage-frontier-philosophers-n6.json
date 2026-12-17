@@ -1,0 +1,57 @@
+{
+  "schema": "v2",
+  "tool": "lisage",
+  "engine": "frontier",
+  "model": "philosophers-n6",
+  "charge": "pnml-reach",
+  "parameters": {},
+  "stats_enabled": true,
+  "repeats": 10,
+  "time_ms": 5.918,
+  "time_min_ms": 5.819,
+  "time_max_ms": 6.823,
+  "time_stats_off_ms": 5.256,
+  "ops": [
+    {
+      "op": "difference",
+      "calls": 394,
+      "hits": 59,
+      "misses": 335,
+      "nodes": 0,
+      "time_ms": 1.798
+    },
+    {
+      "op": "fixpoint_round",
+      "calls": 10,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "image",
+      "calls": 6805,
+      "hits": 1018,
+      "misses": 5787,
+      "nodes": 0,
+      "time_ms": 26.023
+    },
+    {
+      "op": "memo_invalidate",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "union",
+      "calls": 5255,
+      "hits": 1070,
+      "misses": 4185,
+      "nodes": 0,
+      "time_ms": 21.301
+    }
+  ],
+  "firings_by_level": []
+}

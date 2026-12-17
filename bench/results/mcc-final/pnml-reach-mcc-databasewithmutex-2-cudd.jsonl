@@ -1,0 +1,3 @@
+{"charge": "pnml-reach-mcc-databasewithmutex-2", "nodes": 751, "parameters": {"p": "38"}, "rss_max_kib": 18156, "satisfactions": 153, "time_ms": 21.227, "tool": "cudd", "variant": "reach"}
+{"charge": "pnml-reach-mcc-databasewithmutex-2", "nodes": 751, "parameters": {"p": "38"}, "rss_max_kib": 17916, "satisfactions": 153, "time_ms": 19.769, "tool": "cudd", "variant": "reach"}
+{"charge": "pnml-reach-mcc-databasewithmutex-2", "nodes": 751, "parameters": {"p": "38"}, "rss_max_kib": 18116, "satisfactions": 153, "time_ms": 20.395, "tool": "cudd", "variant": "reach"}

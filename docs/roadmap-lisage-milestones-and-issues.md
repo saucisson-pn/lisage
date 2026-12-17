@@ -30,7 +30,7 @@ lisage/
 │   ├── lisage-bench/     differential, property-based, MCC, non-local events
 │   └── lisage-liseuse/   the visualizer (trace, index, SVG/HTML rendering)
 ├── docs/                 the conversation documents (see M0-3)
-└── bench-results/        bench outputs, exported figures
+└── bench/results/        bench outputs, exported figures
 ```
 
 **Labels**: `area/core`, `area/algebra`, `area/lang`, `area/plan`, `area/bench`, `area/liseuse`, `area/docs`, `area/infra` ; `type/feat`, `type/test`, `type/doc`, `type/spike` ; `M0` … `M5` milestone labels ; and one label per falsifiable statement: `C1`…`C8`, `T1`…`T5`, `A5`, `L3`, `A6`. Each issue cites its statements in the body; each PR closes with `Closes #n` (template convention).

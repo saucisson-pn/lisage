@@ -1,0 +1,36 @@
+{
+  "schema": "v2",
+  "tool": "lisage",
+  "engine": "tower",
+  "representation": "hierarchical",
+  "model": "philosophers-n10",
+  "charge": "pnml-reach",
+  "config_id": "tower-collapse-on",
+  "configuration": {
+    "collapse": "on",
+    "representation": "tower"
+  },
+  "oracle": "ok",
+  "run_timeouts": 0,
+  "run_timeout_s": 30,
+  "stats_enabled": true,
+  "repeats": 10,
+  "time_ms": 0.115,
+  "time_min_ms": 0.107,
+  "time_max_ms": 0.144,
+  "time_stats_off_ms": 0.115,
+  "time_stats_off_min_ms": 0.11,
+  "time_stats_off_max_ms": 0.133,
+  "rss_max_kib": 16710,
+  "rss_max_kib_max": 16808,
+  "nodes": 6,
+  "satisfactions": 23168,
+  "ops": [],
+  "firings_by_level": [],
+  "op_annotations": [],
+  "representation_detail": {
+    "controller_nodes": 7,
+    "dd_nodes": 6,
+    "residual_diversity": 5
+  }
+}

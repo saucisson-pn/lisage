@@ -152,6 +152,11 @@ VOID_TASK_0(reach_task)
 int main(int argc, char **argv) {
     const char *charge = argc > 1 ? argv[1] : "stdin";
     if (pnml_mini_parse(&g_net) != 0) return 1;
+    /* Structural limit of this lane: pre/post masks are u64, one bit per place. */
+    if (g_net.place_count > 64) {
+        fprintf(stderr, "sylvan_reach: u64 place masks support at most 64 places (got %zu)\n", g_net.place_count);
+        return 1;
+    }
     g_p = (int)g_net.place_count;
 
     /* Library initialization, outside the measured block. */
@@ -168,7 +173,7 @@ int main(int argc, char **argv) {
     RUN(reach_task);
 
     long rss = rss_max_kib();
-    printf("{\"tool\":\"sylvan\",\"variant\":\"reach\",\"charge\":\"%s\",\"parameters\":{\"p\":\"%d\"},\"time_ms\":%.3f,\"rss_max_kib\":%ld,\"nodes\":%zu,\"satisfactions\":%llu}\n",
+    printf("{\"tool\":\"sylvan\",\"variant\":\"reach\",\"representation\":\"flat\",\"charge\":\"%s\",\"parameters\":{\"p\":\"%d\"},\"time_ms\":%.3f,\"rss_max_kib\":%ld,\"nodes\":%zu,\"satisfactions\":%llu}\n",
            charge, g_p, g_time_ms, rss, g_nodes, (unsigned long long)g_satisfactions);
     fflush(stdout);
     pnml_mini_free(&g_net);

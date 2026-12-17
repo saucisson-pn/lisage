@@ -109,7 +109,11 @@ int pnml_mini_parse(PnmlNet *net) {
         cursor++;
     }
     free(doc);
-    if (net->place_count == 0 || net->place_count > 63) {
+    /* Parser bound only. The lanes that keep places in u64 bitmasks
+     * (cudd, sylvan) enforce their own structural limit of 64 places;
+     * the index-based lanes (libsdd, libddd, oxidd) go as high as the
+     * parser allows. */
+    if (net->place_count == 0 || net->place_count > 4096) {
         fprintf(stderr, "pnml_mini: unsupported place count %zu\n", net->place_count);
         return 2;
     }

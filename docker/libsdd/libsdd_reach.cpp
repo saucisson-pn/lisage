@@ -221,8 +221,16 @@ int run(const char *charge, const char *tool_name) {
   const double time_ms = now_ms() - start;
   const long rss = rss_max_kib();
 
-  printf("{\"tool\":\"%s\",\"variant\":\"reach\",\"charge\":\"%s\",\"parameters\":{\"p\":\"%d\"},\"time_ms\":%.3f,\"rss_max_kib\":%ld,\"nodes\":%lu,\"satisfactions\":%s}\n",
-         tool_name, charge, p, time_ms, rss, nodes, satisfactions.str().c_str());
+  // Representation label: the flat orders run one level per place in
+  // document order (4 contiguous places per philosopher = grouped);
+  // the hierarchical build nests one level per 4-place module.
+#if defined(LIBSDD_HIERARCHICAL)
+  const char *representation = "hierarchical";
+#else
+  const char *representation = "grouped";
+#endif
+  printf("{\"tool\":\"%s\",\"variant\":\"reach\",\"representation\":\"%s\",\"charge\":\"%s\",\"parameters\":{\"p\":\"%d\"},\"time_ms\":%.3f,\"rss_max_kib\":%ld,\"nodes\":%lu,\"satisfactions\":%s}\n",
+         tool_name, representation, charge, p, time_ms, rss, nodes, satisfactions.str().c_str());
   fflush(stdout);
   sdd::stats::dump(tool_name, charge, time_ms);
   pnml_mini_free(&net);
