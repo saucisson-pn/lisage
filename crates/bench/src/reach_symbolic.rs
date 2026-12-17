@@ -431,10 +431,94 @@ fn count_markings(
     counted
 }
 
+/// Merged image of `node` under ALL transitions in one memoized descent:
+/// `image_sum(node) = union_t image_t(node)`, but each node of the input is
+/// resolved once and every transition is applied at that node (the
+/// per-transition child images stay memoized and shared across rounds).
+/// Replaces the per-round `T` separate image descents plus `T-1` unions of
+/// accumulated DDs by a single descent with per-node key-grouped unions.
+fn image_sum(
+    pool: &mut MarkingPool,
+    node: NodeId,
+    weights: &[(Vec<u64>, Vec<u64>)],
+    image_memos: &mut [Memo<NodeId>],
+    union_memo: &mut Memo<(NodeId, NodeId)>,
+    sum_memo: &mut Memo<NodeId>,
+) -> NodeId {
+    if let Some(&cached) = sum_memo.get(&node) {
+        if trace_enabled() {
+            OpTrace::global().image.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        return cached;
+    }
+    if trace_enabled() {
+        OpTrace::global().image.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    let false_terminal = terminal(pool, false);
+    let result = match pool.resolve(node).expect("the lane interns only live nodes") {
+        Form::Terminal(value) => terminal(pool, value),
+        Form::Node { level, arcs } => {
+            let place = level.0 as usize;
+            // group the produced arcs by rewritten key: several transitions
+            // may rewrite the same source key to the same value with
+            // different successors, those successors are unioned.
+            let mut by_key: Vec<(u32, NodeId)> = Vec::new();
+            for (key, child) in arcs.iter() {
+                let value = u64::from(*key);
+                for (index, (pre, post)) in weights.iter().enumerate() {
+                    if place < pre.len() && value < pre[place] {
+                        continue; // not enough tokens on this place
+                    }
+                    let next_value = if place < pre.len() {
+                        value - pre[place] + post[place]
+                    } else {
+                        value
+                    };
+                    let child_image = image(pool, *child, pre, post, &mut image_memos[index]);
+                    if child_image == false_terminal {
+                        continue;
+                    }
+                    let next_key = u32::try_from(next_value).expect("token bound exceeded");
+                    match by_key.iter_mut().find(|(k, _)| *k == next_key) {
+                        Some((_, acc)) => {
+                            *acc = union(pool, *acc, child_image, union_memo);
+                        }
+                        None => by_key.push((next_key, child_image)),
+                    }
+                }
+            }
+            by_key.retain(|(_, child)| *child != false_terminal);
+            if by_key.is_empty() {
+                false_terminal
+            } else {
+                pool.intern(ANCHOR, Form::Node { level, arcs: ArcRun::from_pairs(by_key) })
+            }
+        }
+    };
+    sum_memo.insert(node, result);
+    result
+}
+
 /// Symbolic reachable-state space of the net: returns the node count
 /// of the DD and the number of reachable markings.
 pub fn reachable_symbolic(
     network: &NetworkPetri,
+) -> Result<(u64, u64), ChargeError> {
+    reachable_symbolic_impl(network, false)
+}
+
+/// Same frontier fixpoint, but each round applies one merged image descent
+/// (`image_sum`) instead of one image per transition plus accumulated
+/// unions (`REACH_ENGINE=merged`).
+pub fn reachable_symbolic_merged(
+    network: &NetworkPetri,
+) -> Result<(u64, u64), ChargeError> {
+    reachable_symbolic_impl(network, true)
+}
+
+fn reachable_symbolic_impl(
+    network: &NetworkPetri,
+    merged: bool,
 ) -> Result<(u64, u64), ChargeError> {
     let places = network.place_count();
     if places == 0 {
@@ -514,6 +598,7 @@ pub fn reachable_symbolic(
         weights.iter().map(|_| Memo::default()).collect();
     let mut union_memo: Memo<(NodeId, NodeId)> = Memo::default();
     let mut difference_memo: Memo<(NodeId, NodeId)> = Memo::default();
+    let mut sum_memo: Memo<NodeId> = Memo::default();
     let mut iterations = 0u32;
     loop {
         iterations += 1;
@@ -526,11 +611,16 @@ pub fn reachable_symbolic(
                 detail: format!("symbolic saturation did not converge in {BOUND_ITERATIONS} rounds (unbounded net?)"),
             });
         }
-        let mut image_union = terminal(&mut pool, false);
-        for (index, (pre, post)) in weights.iter().enumerate() {
-            let image = image(&mut pool, frontier, pre, post, &mut image_memos[index]);
-            image_union = union(&mut pool, image_union, image, &mut union_memo);
-        }
+        let image_union = if merged {
+            image_sum(&mut pool, frontier, &weights, &mut image_memos, &mut union_memo, &mut sum_memo)
+        } else {
+            let mut image_union = terminal(&mut pool, false);
+            for (index, (pre, post)) in weights.iter().enumerate() {
+                let image = image(&mut pool, frontier, pre, post, &mut image_memos[index]);
+                image_union = union(&mut pool, image_union, image, &mut union_memo);
+            }
+            image_union
+        };
         let next = union(&mut pool, reachable, image_union, &mut union_memo);
         if next == reachable {
             break;

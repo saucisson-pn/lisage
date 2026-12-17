@@ -121,6 +121,8 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         let engine = std::env::var("REACH_ENGINE").unwrap_or_default();
         let result = if engine == "relprod" {
             lisage_bench::reach_symbolic::reachable_symbolic_relprod(&network)
+        } else if engine == "merged" {
+            lisage_bench::reach_symbolic::reachable_symbolic_merged(&network)
         } else {
             lisage_bench::reach_symbolic::reachable_symbolic(&network)
         };
