@@ -27,7 +27,7 @@ use lisage_core::transduction::ANCHOR;
 use crate::confrontation::ChargeError;
 use crate::pnml::{NetworkPetri, NodeId as PetriNode};
 use crate::reach_symbolic::{
-    MarkingController, MarkingPool, Memo, OpTrace, count_markings, image, terminal, union,
+    MarkingPool, Memo, OpTrace, count_markings, image, memo_lookup, memo_store, terminal, union,
 };
 
 /// Safety bound of the local fixpoint: a bounded net converges in far
@@ -244,7 +244,7 @@ fn apply_op(pool: &mut MarkingPool, node: NodeId, op: &LocalOp, memo: &mut Memo<
 /// construction: the image of a path depends only on the values read
 /// along that path - no aggregation between paths.
 fn image_up(pool: &mut MarkingPool, node: NodeId, op: &LocalOp, memo: &mut Memo<NodeId>) -> NodeId {
-    if let Some(&cached) = memo.get(&node) {
+    if let Some(cached) = memo_lookup(memo, &node) {
         return cached;
     }
     let false_terminal = terminal(pool, false);
@@ -302,7 +302,7 @@ fn image_up(pool: &mut MarkingPool, node: NodeId, op: &LocalOp, memo: &mut Memo<
             }
         }
     };
-    memo.insert(node, result);
+    memo_store(memo, node, result);
     result
 }
 
@@ -376,7 +376,7 @@ fn saturate_node(pool: &mut MarkingPool, node: NodeId, context: &mut SaturationC
     if let Form::Terminal(_) = pool.resolve(node).expect("live") {
         return node;
     }
-    if let Some(&cached) = context.memos.saturate_memo.get(&node) {
+    if let Some(cached) = memo_lookup(&context.memos.saturate_memo, &node) {
         return cached;
     }
     context.stats.saturate_node.fetch_add(1, Ordering::Relaxed);
@@ -453,7 +453,7 @@ fn saturate_node(pool: &mut MarkingPool, node: NodeId, context: &mut SaturationC
             saturate_node(pool, child, context)
         });
     }
-    context.memos.saturate_memo.insert(node, current);
+    memo_store(&mut context.memos.saturate_memo, node, current);
     current
 }
 
@@ -548,7 +548,7 @@ pub fn reachable_symbolic_saturation_with_stats(
 
     let mut pool = Arena::new(
         lisage_core::interface::ControllerId(0),
-        MarkingController::new(places as u32),
+        crate::reach_symbolic::lane_controller(places as u32),
         Box::new(NoOperationObserver),
     );
 

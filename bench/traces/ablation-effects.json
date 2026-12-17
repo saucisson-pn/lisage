@@ -1,0 +1,3425 @@
+{
+  "schema": "v2",
+  "oracle_failures": [],
+  "effects": [
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "frontier",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.008,
+      "delta_rss_kib": -16,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.112,
+        0.162
+      ],
+      "base_time_off_bounds_ms": [
+        0.117,
+        0.173
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "frontier",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.037,
+      "delta_rss_kib": 8,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.387,
+        0.464
+      ],
+      "base_time_off_bounds_ms": [
+        0.433,
+        0.57
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "frontier",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -1.6,
+      "delta_rss_kib": -26,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        34.1,
+        35.66
+      ],
+      "base_time_off_bounds_ms": [
+        35.523,
+        41.513
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "frontier",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.317,
+      "delta_rss_kib": -22,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        4.74,
+        5.12
+      ],
+      "base_time_off_bounds_ms": [
+        5.046,
+        5.659
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "merged",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.0,
+      "delta_rss_kib": -50,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.114,
+        0.224
+      ],
+      "base_time_off_bounds_ms": [
+        0.113,
+        0.131
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "merged",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.013,
+      "delta_rss_kib": -12,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.357,
+        0.537
+      ],
+      "base_time_off_bounds_ms": [
+        0.375,
+        0.423
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "merged",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.509,
+      "delta_rss_kib": 32,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        33.372,
+        36.187
+      ],
+      "base_time_off_bounds_ms": [
+        34.407,
+        37.982
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "merged",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.162,
+      "delta_rss_kib": 10,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        4.615,
+        4.819
+      ],
+      "base_time_off_bounds_ms": [
+        4.731,
+        5.185
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "relprod",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.001,
+      "delta_rss_kib": 6,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.121,
+        0.222
+      ],
+      "base_time_off_bounds_ms": [
+        0.124,
+        0.144
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "relprod",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.004,
+      "delta_rss_kib": -6,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        1.026,
+        1.145
+      ],
+      "base_time_off_bounds_ms": [
+        1.028,
+        1.169
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "relprod",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.988,
+      "delta_rss_kib": 38,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        28.071,
+        29.626
+      ],
+      "base_time_off_bounds_ms": [
+        29.173,
+        31.205
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "relprod",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.233,
+      "delta_rss_kib": -46,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        6.035,
+        7.032
+      ],
+      "base_time_off_bounds_ms": [
+        6.099,
+        6.512
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "saturation-chained",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.0,
+      "delta_rss_kib": 26,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.117,
+        0.218
+      ],
+      "base_time_off_bounds_ms": [
+        0.115,
+        0.128
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "saturation-chained",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.005,
+      "delta_rss_kib": 4,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.244,
+        0.419
+      ],
+      "base_time_off_bounds_ms": [
+        0.261,
+        0.295
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "saturation-chained",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.018,
+      "delta_rss_kib": -4,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        1.251,
+        1.415
+      ],
+      "base_time_off_bounds_ms": [
+        1.353,
+        1.499
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "saturation-chained",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.005,
+      "delta_rss_kib": 2,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.569,
+        0.651
+      ],
+      "base_time_off_bounds_ms": [
+        0.581,
+        0.651
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "saturation-jacobi",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.002,
+      "delta_rss_kib": 0,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.117,
+        0.131
+      ],
+      "base_time_off_bounds_ms": [
+        0.121,
+        0.145
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "saturation-jacobi",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.004,
+      "delta_rss_kib": 10,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.25,
+        0.329
+      ],
+      "base_time_off_bounds_ms": [
+        0.255,
+        0.307
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.02,
+      "delta_rss_kib": 100,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        1.287,
+        1.498
+      ],
+      "base_time_off_bounds_ms": [
+        1.343,
+        1.657
+      ]
+    },
+    {
+      "factor": "collapse off",
+      "config_id": "no-collapse",
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.012,
+      "delta_rss_kib": 2,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.574,
+        0.67
+      ],
+      "base_time_off_bounds_ms": [
+        0.602,
+        0.655
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "frontier",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.007,
+      "delta_rss_kib": 0,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.116,
+        0.134
+      ],
+      "base_time_off_bounds_ms": [
+        0.117,
+        0.173
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "frontier",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.027,
+      "delta_rss_kib": 86,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.438,
+        0.596
+      ],
+      "base_time_off_bounds_ms": [
+        0.433,
+        0.57
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "frontier",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 1.899,
+      "delta_rss_kib": -6,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        37.724,
+        41.875
+      ],
+      "base_time_off_bounds_ms": [
+        35.523,
+        41.513
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "frontier",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.225,
+      "delta_rss_kib": -6,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        5.347,
+        6.156
+      ],
+      "base_time_off_bounds_ms": [
+        5.046,
+        5.659
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "merged",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.001,
+      "delta_rss_kib": -38,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.115,
+        0.125
+      ],
+      "base_time_off_bounds_ms": [
+        0.113,
+        0.131
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "merged",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.016,
+      "delta_rss_kib": -6,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.396,
+        0.432
+      ],
+      "base_time_off_bounds_ms": [
+        0.375,
+        0.423
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "merged",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 2.908,
+      "delta_rss_kib": -20,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        36.821,
+        38.866
+      ],
+      "base_time_off_bounds_ms": [
+        34.407,
+        37.982
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "merged",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.426,
+      "delta_rss_kib": -6,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        5.12,
+        5.526
+      ],
+      "base_time_off_bounds_ms": [
+        4.731,
+        5.185
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "relprod",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.006,
+      "delta_rss_kib": 4,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.125,
+        0.17
+      ],
+      "base_time_off_bounds_ms": [
+        0.124,
+        0.144
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "relprod",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.125,
+      "delta_rss_kib": 2,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        1.114,
+        1.286
+      ],
+      "base_time_off_bounds_ms": [
+        1.028,
+        1.169
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "relprod",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 1.335,
+      "delta_rss_kib": 38,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        30.575,
+        31.747
+      ],
+      "base_time_off_bounds_ms": [
+        29.173,
+        31.205
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "relprod",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.449,
+      "delta_rss_kib": -10,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        6.538,
+        8.069
+      ],
+      "base_time_off_bounds_ms": [
+        6.099,
+        6.512
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "saturation-chained",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.0,
+      "delta_rss_kib": 8,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.117,
+        0.128
+      ],
+      "base_time_off_bounds_ms": [
+        0.115,
+        0.128
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "saturation-chained",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.008,
+      "delta_rss_kib": 10,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.264,
+        0.299
+      ],
+      "base_time_off_bounds_ms": [
+        0.261,
+        0.295
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "saturation-chained",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.089,
+      "delta_rss_kib": -12,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        1.404,
+        1.514
+      ],
+      "base_time_off_bounds_ms": [
+        1.353,
+        1.499
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "saturation-chained",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.046,
+      "delta_rss_kib": 14,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.616,
+        0.733
+      ],
+      "base_time_off_bounds_ms": [
+        0.581,
+        0.651
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "saturation-jacobi",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.002,
+      "delta_rss_kib": -4,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.122,
+        0.133
+      ],
+      "base_time_off_bounds_ms": [
+        0.121,
+        0.145
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "saturation-jacobi",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.009,
+      "delta_rss_kib": 6,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.267,
+        0.409
+      ],
+      "base_time_off_bounds_ms": [
+        0.255,
+        0.307
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.122,
+      "delta_rss_kib": 8,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        1.436,
+        1.577
+      ],
+      "base_time_off_bounds_ms": [
+        1.343,
+        1.657
+      ]
+    },
+    {
+      "factor": "default on",
+      "config_id": "default-on",
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.034,
+      "delta_rss_kib": 8,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.612,
+        0.74
+      ],
+      "base_time_off_bounds_ms": [
+        0.602,
+        0.655
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "frontier",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.01,
+      "delta_rss_kib": -2,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.113,
+        0.226
+      ],
+      "base_time_off_bounds_ms": [
+        0.117,
+        0.173
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "frontier",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.046,
+      "delta_rss_kib": -10,
+      "delta_calls": {
+        "difference": 5,
+        "fixpoint_round": 0,
+        "image": 120,
+        "memo_invalidate": 0,
+        "union": 19
+      },
+      "time_off_bounds_ms": [
+        0.381,
+        0.466
+      ],
+      "base_time_off_bounds_ms": [
+        0.433,
+        0.57
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "frontier",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 1460.685,
+      "delta_rss_kib": -1624,
+      "delta_calls": {
+        "difference": 180413,
+        "fixpoint_round": 0,
+        "image": 3428981,
+        "memo_invalidate": 0,
+        "union": 1210042
+      },
+      "time_off_bounds_ms": [
+        1466.03,
+        1553.525
+      ],
+      "base_time_off_bounds_ms": [
+        35.523,
+        41.513
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "frontier",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 14.263,
+      "delta_rss_kib": -190,
+      "delta_calls": {
+        "difference": 2801,
+        "fixpoint_round": 0,
+        "image": 36535,
+        "memo_invalidate": 0,
+        "union": 12747
+      },
+      "time_off_bounds_ms": [
+        19.206,
+        20.37
+      ],
+      "base_time_off_bounds_ms": [
+        5.046,
+        5.659
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "merged",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.001,
+      "delta_rss_kib": -40,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.113,
+        0.122
+      ],
+      "base_time_off_bounds_ms": [
+        0.113,
+        0.131
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "merged",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.013,
+      "delta_rss_kib": -8,
+      "delta_calls": {
+        "difference": 5,
+        "fixpoint_round": 0,
+        "image": 120,
+        "memo_invalidate": 0,
+        "union": 21
+      },
+      "time_off_bounds_ms": [
+        0.358,
+        0.401
+      ],
+      "base_time_off_bounds_ms": [
+        0.375,
+        0.423
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "merged",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 1474.479,
+      "delta_rss_kib": -1548,
+      "delta_calls": {
+        "difference": 180413,
+        "fixpoint_round": 0,
+        "image": 3428981,
+        "memo_invalidate": 0,
+        "union": 1222808
+      },
+      "time_off_bounds_ms": [
+        1478.048,
+        1561.431
+      ],
+      "base_time_off_bounds_ms": [
+        34.407,
+        37.982
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "merged",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 14.818,
+      "delta_rss_kib": -170,
+      "delta_calls": {
+        "difference": 2801,
+        "fixpoint_round": 0,
+        "image": 36535,
+        "memo_invalidate": 0,
+        "union": 12992
+      },
+      "time_off_bounds_ms": [
+        19.414,
+        20.785
+      ],
+      "base_time_off_bounds_ms": [
+        4.731,
+        5.185
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "relprod",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.005,
+      "delta_rss_kib": 8,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.127,
+        0.143
+      ],
+      "base_time_off_bounds_ms": [
+        0.124,
+        0.144
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "relprod",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 2.68,
+      "delta_rss_kib": -14,
+      "delta_calls": {
+        "difference": 5,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": 8551
+      },
+      "time_off_bounds_ms": [
+        3.728,
+        3.928
+      ],
+      "base_time_off_bounds_ms": [
+        1.028,
+        1.169
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "saturation-chained",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.006,
+      "delta_rss_kib": 14,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 2,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.117,
+        0.189
+      ],
+      "base_time_off_bounds_ms": [
+        0.115,
+        0.128
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "saturation-chained",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.263,
+      "delta_rss_kib": 20,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 718,
+        "memo_invalidate": 0,
+        "union": 156
+      },
+      "time_off_bounds_ms": [
+        0.497,
+        0.601
+      ],
+      "base_time_off_bounds_ms": [
+        0.261,
+        0.295
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "saturation-chained",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 1126.474,
+      "delta_rss_kib": 10,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 3280840,
+        "memo_invalidate": 0,
+        "union": 381703
+      },
+      "time_off_bounds_ms": [
+        1110.69,
+        1158.673
+      ],
+      "base_time_off_bounds_ms": [
+        1.353,
+        1.499
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "saturation-chained",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 13.306,
+      "delta_rss_kib": 10,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 35192,
+        "memo_invalidate": 0,
+        "union": 6571
+      },
+      "time_off_bounds_ms": [
+        13.702,
+        14.468
+      ],
+      "base_time_off_bounds_ms": [
+        0.581,
+        0.651
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "saturation-jacobi",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.003,
+      "delta_rss_kib": 4,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 2,
+        "memo_invalidate": 0,
+        "union": 3
+      },
+      "time_off_bounds_ms": [
+        0.121,
+        0.135
+      ],
+      "base_time_off_bounds_ms": [
+        0.121,
+        0.145
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "saturation-jacobi",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.251,
+      "delta_rss_kib": 6,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 656,
+        "memo_invalidate": 0,
+        "union": 318
+      },
+      "time_off_bounds_ms": [
+        0.488,
+        0.717
+      ],
+      "base_time_off_bounds_ms": [
+        0.255,
+        0.307
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 1155.742,
+      "delta_rss_kib": 6,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 3254848,
+        "memo_invalidate": 0,
+        "union": 712712
+      },
+      "time_off_bounds_ms": [
+        1149.888,
+        1196.459
+      ],
+      "base_time_off_bounds_ms": [
+        1.343,
+        1.657
+      ]
+    },
+    {
+      "factor": "memo off",
+      "config_id": "no-memo",
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 13.811,
+      "delta_rss_kib": -4,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 34728,
+        "memo_invalidate": 0,
+        "union": 12324
+      },
+      "time_off_bounds_ms": [
+        14.093,
+        14.863
+      ],
+      "base_time_off_bounds_ms": [
+        0.602,
+        0.655
+      ]
+    },
+    {
+      "factor": "memo off (chained engine)",
+      "config_id": "no-memo-chained",
+      "engine": "saturation-chained",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.001,
+      "delta_rss_kib": 16,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 2,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.117,
+        0.142
+      ],
+      "base_time_off_bounds_ms": [
+        0.115,
+        0.128
+      ]
+    },
+    {
+      "factor": "memo off (chained engine)",
+      "config_id": "no-memo-chained",
+      "engine": "saturation-chained",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.257,
+      "delta_rss_kib": 10,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 718,
+        "memo_invalidate": 0,
+        "union": 156
+      },
+      "time_off_bounds_ms": [
+        0.501,
+        0.595
+      ],
+      "base_time_off_bounds_ms": [
+        0.261,
+        0.295
+      ]
+    },
+    {
+      "factor": "memo off (chained engine)",
+      "config_id": "no-memo-chained",
+      "engine": "saturation-chained",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 1145.885,
+      "delta_rss_kib": 6,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 3280840,
+        "memo_invalidate": 0,
+        "union": 381703
+      },
+      "time_off_bounds_ms": [
+        1128.802,
+        1342.642
+      ],
+      "base_time_off_bounds_ms": [
+        1.353,
+        1.499
+      ]
+    },
+    {
+      "factor": "memo off (chained engine)",
+      "config_id": "no-memo-chained",
+      "engine": "saturation-chained",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 13.414,
+      "delta_rss_kib": 6,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 35192,
+        "memo_invalidate": 0,
+        "union": 6571
+      },
+      "time_off_bounds_ms": [
+        13.708,
+        14.849
+      ],
+      "base_time_off_bounds_ms": [
+        0.581,
+        0.651
+      ]
+    },
+    {
+      "factor": "representation tower",
+      "config_id": "tower",
+      "engine": "tower",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.006,
+      "delta_rss_kib": -4,
+      "delta_calls": {
+        "difference": 3,
+        "fixpoint_round": 2,
+        "image": -1,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.113,
+        0.144
+      ],
+      "base_time_off_bounds_ms": [
+        0.115,
+        0.128
+      ]
+    },
+    {
+      "factor": "representation tower",
+      "config_id": "tower",
+      "engine": "tower",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.147,
+      "delta_rss_kib": 4,
+      "delta_calls": {
+        "difference": 70,
+        "fixpoint_round": 9,
+        "image": 430,
+        "memo_invalidate": 0,
+        "union": 168
+      },
+      "time_off_bounds_ms": [
+        0.392,
+        0.488
+      ],
+      "base_time_off_bounds_ms": [
+        0.261,
+        0.295
+      ]
+    },
+    {
+      "factor": "representation tower",
+      "config_id": "tower",
+      "engine": "tower",
+      "model": "philosophers-n10",
+      "delta_nodes": -155,
+      "delta_time_off_ms": -1.255,
+      "delta_rss_kib": 13112,
+      "delta_calls": {},
+      "time_off_bounds_ms": [
+        0.111,
+        0.127
+      ],
+      "base_time_off_bounds_ms": [
+        1.353,
+        1.499
+      ]
+    },
+    {
+      "factor": "representation tower",
+      "config_id": "tower",
+      "engine": "tower",
+      "model": "philosophers-n6",
+      "delta_nodes": -83,
+      "delta_time_off_ms": -0.47,
+      "delta_rss_kib": -6,
+      "delta_calls": {},
+      "time_off_bounds_ms": [
+        0.116,
+        0.145
+      ],
+      "base_time_off_bounds_ms": [
+        0.581,
+        0.651
+      ]
+    },
+    {
+      "factor": "tower + collapse forced on",
+      "config_id": "tower-collapse-on",
+      "engine": "tower",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.036,
+      "delta_rss_kib": 16,
+      "delta_calls": {
+        "difference": 3,
+        "fixpoint_round": 2,
+        "image": -1,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.138,
+        0.226
+      ],
+      "base_time_off_bounds_ms": [
+        0.115,
+        0.128
+      ]
+    },
+    {
+      "factor": "tower + collapse forced on",
+      "config_id": "tower-collapse-on",
+      "engine": "tower",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.153,
+      "delta_rss_kib": 0,
+      "delta_calls": {
+        "difference": 70,
+        "fixpoint_round": 9,
+        "image": 430,
+        "memo_invalidate": 0,
+        "union": 168
+      },
+      "time_off_bounds_ms": [
+        0.411,
+        0.454
+      ],
+      "base_time_off_bounds_ms": [
+        0.261,
+        0.295
+      ]
+    },
+    {
+      "factor": "tower + collapse forced on",
+      "config_id": "tower-collapse-on",
+      "engine": "tower",
+      "model": "philosophers-n10",
+      "delta_nodes": -155,
+      "delta_time_off_ms": -1.256,
+      "delta_rss_kib": 13056,
+      "delta_calls": {},
+      "time_off_bounds_ms": [
+        0.11,
+        0.133
+      ],
+      "base_time_off_bounds_ms": [
+        1.353,
+        1.499
+      ]
+    },
+    {
+      "factor": "tower + collapse forced on",
+      "config_id": "tower-collapse-on",
+      "engine": "tower",
+      "model": "philosophers-n6",
+      "delta_nodes": -83,
+      "delta_time_off_ms": -0.472,
+      "delta_rss_kib": 0,
+      "delta_calls": {},
+      "time_off_bounds_ms": [
+        0.119,
+        0.128
+      ],
+      "base_time_off_bounds_ms": [
+        0.581,
+        0.651
+      ]
+    },
+    {
+      "factor": "tower + collapse off",
+      "config_id": "no-collapse-tower",
+      "engine": "tower",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.005,
+      "delta_rss_kib": -2,
+      "delta_calls": {
+        "difference": 3,
+        "fixpoint_round": 2,
+        "image": -1,
+        "memo_invalidate": 0,
+        "union": 0
+      },
+      "time_off_bounds_ms": [
+        0.115,
+        0.131
+      ],
+      "base_time_off_bounds_ms": [
+        0.115,
+        0.128
+      ]
+    },
+    {
+      "factor": "tower + collapse off",
+      "config_id": "no-collapse-tower",
+      "engine": "tower",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": 0.289,
+      "delta_rss_kib": 20,
+      "delta_calls": {
+        "difference": 70,
+        "fixpoint_round": 9,
+        "image": 430,
+        "memo_invalidate": 0,
+        "union": 168
+      },
+      "time_off_bounds_ms": [
+        0.43,
+        0.789
+      ],
+      "base_time_off_bounds_ms": [
+        0.261,
+        0.295
+      ]
+    },
+    {
+      "factor": "tower + collapse off",
+      "config_id": "no-collapse-tower",
+      "engine": "tower",
+      "model": "philosophers-n10",
+      "delta_nodes": -155,
+      "delta_time_off_ms": -1.255,
+      "delta_rss_kib": 13062,
+      "delta_calls": {},
+      "time_off_bounds_ms": [
+        0.109,
+        0.121
+      ],
+      "base_time_off_bounds_ms": [
+        1.353,
+        1.499
+      ]
+    },
+    {
+      "factor": "tower + collapse off",
+      "config_id": "no-collapse-tower",
+      "engine": "tower",
+      "model": "philosophers-n6",
+      "delta_nodes": -83,
+      "delta_time_off_ms": -0.441,
+      "delta_rss_kib": 42,
+      "delta_calls": {},
+      "time_off_bounds_ms": [
+        0.137,
+        0.197
+      ],
+      "base_time_off_bounds_ms": [
+        0.581,
+        0.651
+      ]
+    }
+  ],
+  "scheduling": [
+    {
+      "factor": "chained vs jacobi",
+      "engine": "saturation-chained vs saturation-jacobi",
+      "model": "collapse-demo",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.004,
+      "delta_rss_kib": -10,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 0,
+        "memo_invalidate": 0,
+        "union": -5
+      },
+      "time_off_bounds_ms": [
+        0.115,
+        0.128
+      ],
+      "base_time_off_bounds_ms": [
+        0.121,
+        0.145
+      ]
+    },
+    {
+      "factor": "chained vs jacobi",
+      "engine": "saturation-chained vs saturation-jacobi",
+      "model": "erk-000001",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.001,
+      "delta_rss_kib": -10,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": 5,
+        "memo_invalidate": 0,
+        "union": -47
+      },
+      "time_off_bounds_ms": [
+        0.261,
+        0.295
+      ],
+      "base_time_off_bounds_ms": [
+        0.255,
+        0.307
+      ]
+    },
+    {
+      "factor": "chained vs jacobi",
+      "engine": "saturation-chained vs saturation-jacobi",
+      "model": "philosophers-n10",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.023,
+      "delta_rss_kib": 10,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": -7,
+        "memo_invalidate": 0,
+        "union": -189
+      },
+      "time_off_bounds_ms": [
+        1.353,
+        1.499
+      ],
+      "base_time_off_bounds_ms": [
+        1.343,
+        1.657
+      ]
+    },
+    {
+      "factor": "chained vs jacobi",
+      "engine": "saturation-chained vs saturation-jacobi",
+      "model": "philosophers-n6",
+      "delta_nodes": 0,
+      "delta_time_off_ms": -0.016,
+      "delta_rss_kib": -10,
+      "delta_calls": {
+        "difference": 0,
+        "fixpoint_round": 0,
+        "image": -3,
+        "memo_invalidate": 0,
+        "union": -105
+      },
+      "time_off_bounds_ms": [
+        0.581,
+        0.651
+      ],
+      "base_time_off_bounds_ms": [
+        0.602,
+        0.655
+      ]
+    }
+  ],
+  "negative_results": [
+    {
+      "factor": "collapse off",
+      "engine": "frontier",
+      "model": "collapse-demo",
+      "delta_time_off_ms": -0.008,
+      "trace_bounds_ms": [
+        0.112,
+        0.162
+      ],
+      "base_bounds_ms": [
+        0.117,
+        0.173
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "frontier",
+      "model": "erk-000001",
+      "delta_time_off_ms": -0.037,
+      "trace_bounds_ms": [
+        0.387,
+        0.464
+      ],
+      "base_bounds_ms": [
+        0.433,
+        0.57
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "frontier",
+      "model": "philosophers-n10",
+      "delta_time_off_ms": -1.6,
+      "trace_bounds_ms": [
+        34.1,
+        35.66
+      ],
+      "base_bounds_ms": [
+        35.523,
+        41.513
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "frontier",
+      "model": "philosophers-n6",
+      "delta_time_off_ms": -0.317,
+      "trace_bounds_ms": [
+        4.74,
+        5.12
+      ],
+      "base_bounds_ms": [
+        5.046,
+        5.659
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "merged",
+      "model": "collapse-demo",
+      "delta_time_off_ms": 0.0,
+      "trace_bounds_ms": [
+        0.114,
+        0.224
+      ],
+      "base_bounds_ms": [
+        0.113,
+        0.131
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "merged",
+      "model": "erk-000001",
+      "delta_time_off_ms": -0.013,
+      "trace_bounds_ms": [
+        0.357,
+        0.537
+      ],
+      "base_bounds_ms": [
+        0.375,
+        0.423
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "merged",
+      "model": "philosophers-n10",
+      "delta_time_off_ms": -0.509,
+      "trace_bounds_ms": [
+        33.372,
+        36.187
+      ],
+      "base_bounds_ms": [
+        34.407,
+        37.982
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "merged",
+      "model": "philosophers-n6",
+      "delta_time_off_ms": -0.162,
+      "trace_bounds_ms": [
+        4.615,
+        4.819
+      ],
+      "base_bounds_ms": [
+        4.731,
+        5.185
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "relprod",
+      "model": "collapse-demo",
+      "delta_time_off_ms": -0.001,
+      "trace_bounds_ms": [
+        0.121,
+        0.222
+      ],
+      "base_bounds_ms": [
+        0.124,
+        0.144
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "relprod",
+      "model": "erk-000001",
+      "delta_time_off_ms": -0.004,
+      "trace_bounds_ms": [
+        1.026,
+        1.145
+      ],
+      "base_bounds_ms": [
+        1.028,
+        1.169
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "relprod",
+      "model": "philosophers-n10",
+      "delta_time_off_ms": -0.988,
+      "trace_bounds_ms": [
+        28.071,
+        29.626
+      ],
+      "base_bounds_ms": [
+        29.173,
+        31.205
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "relprod",
+      "model": "philosophers-n6",
+      "delta_time_off_ms": 0.233,
+      "trace_bounds_ms": [
+        6.035,
+        7.032
+      ],
+      "base_bounds_ms": [
+        6.099,
+        6.512
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "saturation-chained",
+      "model": "collapse-demo",
+      "delta_time_off_ms": 0.0,
+      "trace_bounds_ms": [
+        0.117,
+        0.218
+      ],
+      "base_bounds_ms": [
+        0.115,
+        0.128
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "saturation-chained",
+      "model": "erk-000001",
+      "delta_time_off_ms": -0.005,
+      "trace_bounds_ms": [
+        0.244,
+        0.419
+      ],
+      "base_bounds_ms": [
+        0.261,
+        0.295
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "saturation-chained",
+      "model": "philosophers-n10",
+      "delta_time_off_ms": -0.018,
+      "trace_bounds_ms": [
+        1.251,
+        1.415
+      ],
+      "base_bounds_ms": [
+        1.353,
+        1.499
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "saturation-chained",
+      "model": "philosophers-n6",
+      "delta_time_off_ms": -0.005,
+      "trace_bounds_ms": [
+        0.569,
+        0.651
+      ],
+      "base_bounds_ms": [
+        0.581,
+        0.651
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "saturation-jacobi",
+      "model": "collapse-demo",
+      "delta_time_off_ms": -0.002,
+      "trace_bounds_ms": [
+        0.117,
+        0.131
+      ],
+      "base_bounds_ms": [
+        0.121,
+        0.145
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "saturation-jacobi",
+      "model": "erk-000001",
+      "delta_time_off_ms": -0.004,
+      "trace_bounds_ms": [
+        0.25,
+        0.329
+      ],
+      "base_bounds_ms": [
+        0.255,
+        0.307
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n10",
+      "delta_time_off_ms": -0.02,
+      "trace_bounds_ms": [
+        1.287,
+        1.498
+      ],
+      "base_bounds_ms": [
+        1.343,
+        1.657
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "collapse off",
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n6",
+      "delta_time_off_ms": -0.012,
+      "trace_bounds_ms": [
+        0.574,
+        0.67
+      ],
+      "base_bounds_ms": [
+        0.602,
+        0.655
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "frontier",
+      "model": "collapse-demo",
+      "delta_time_off_ms": -0.007,
+      "trace_bounds_ms": [
+        0.116,
+        0.134
+      ],
+      "base_bounds_ms": [
+        0.117,
+        0.173
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "frontier",
+      "model": "erk-000001",
+      "delta_time_off_ms": 0.027,
+      "trace_bounds_ms": [
+        0.438,
+        0.596
+      ],
+      "base_bounds_ms": [
+        0.433,
+        0.57
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "frontier",
+      "model": "philosophers-n10",
+      "delta_time_off_ms": 1.899,
+      "trace_bounds_ms": [
+        37.724,
+        41.875
+      ],
+      "base_bounds_ms": [
+        35.523,
+        41.513
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "frontier",
+      "model": "philosophers-n6",
+      "delta_time_off_ms": 0.225,
+      "trace_bounds_ms": [
+        5.347,
+        6.156
+      ],
+      "base_bounds_ms": [
+        5.046,
+        5.659
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "merged",
+      "model": "collapse-demo",
+      "delta_time_off_ms": 0.001,
+      "trace_bounds_ms": [
+        0.115,
+        0.125
+      ],
+      "base_bounds_ms": [
+        0.113,
+        0.131
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "merged",
+      "model": "erk-000001",
+      "delta_time_off_ms": 0.016,
+      "trace_bounds_ms": [
+        0.396,
+        0.432
+      ],
+      "base_bounds_ms": [
+        0.375,
+        0.423
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "merged",
+      "model": "philosophers-n10",
+      "delta_time_off_ms": 2.908,
+      "trace_bounds_ms": [
+        36.821,
+        38.866
+      ],
+      "base_bounds_ms": [
+        34.407,
+        37.982
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "merged",
+      "model": "philosophers-n6",
+      "delta_time_off_ms": 0.426,
+      "trace_bounds_ms": [
+        5.12,
+        5.526
+      ],
+      "base_bounds_ms": [
+        4.731,
+        5.185
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "relprod",
+      "model": "collapse-demo",
+      "delta_time_off_ms": 0.006,
+      "trace_bounds_ms": [
+        0.125,
+        0.17
+      ],
+      "base_bounds_ms": [
+        0.124,
+        0.144
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "relprod",
+      "model": "erk-000001",
+      "delta_time_off_ms": 0.125,
+      "trace_bounds_ms": [
+        1.114,
+        1.286
+      ],
+      "base_bounds_ms": [
+        1.028,
+        1.169
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "relprod",
+      "model": "philosophers-n10",
+      "delta_time_off_ms": 1.335,
+      "trace_bounds_ms": [
+        30.575,
+        31.747
+      ],
+      "base_bounds_ms": [
+        29.173,
+        31.205
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "saturation-chained",
+      "model": "collapse-demo",
+      "delta_time_off_ms": 0.0,
+      "trace_bounds_ms": [
+        0.117,
+        0.128
+      ],
+      "base_bounds_ms": [
+        0.115,
+        0.128
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "saturation-chained",
+      "model": "erk-000001",
+      "delta_time_off_ms": 0.008,
+      "trace_bounds_ms": [
+        0.264,
+        0.299
+      ],
+      "base_bounds_ms": [
+        0.261,
+        0.295
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "saturation-chained",
+      "model": "philosophers-n10",
+      "delta_time_off_ms": 0.089,
+      "trace_bounds_ms": [
+        1.404,
+        1.514
+      ],
+      "base_bounds_ms": [
+        1.353,
+        1.499
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "saturation-chained",
+      "model": "philosophers-n6",
+      "delta_time_off_ms": 0.046,
+      "trace_bounds_ms": [
+        0.616,
+        0.733
+      ],
+      "base_bounds_ms": [
+        0.581,
+        0.651
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "saturation-jacobi",
+      "model": "collapse-demo",
+      "delta_time_off_ms": -0.002,
+      "trace_bounds_ms": [
+        0.122,
+        0.133
+      ],
+      "base_bounds_ms": [
+        0.121,
+        0.145
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "saturation-jacobi",
+      "model": "erk-000001",
+      "delta_time_off_ms": 0.009,
+      "trace_bounds_ms": [
+        0.267,
+        0.409
+      ],
+      "base_bounds_ms": [
+        0.255,
+        0.307
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n10",
+      "delta_time_off_ms": 0.122,
+      "trace_bounds_ms": [
+        1.436,
+        1.577
+      ],
+      "base_bounds_ms": [
+        1.343,
+        1.657
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "default on",
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n6",
+      "delta_time_off_ms": 0.034,
+      "trace_bounds_ms": [
+        0.612,
+        0.74
+      ],
+      "base_bounds_ms": [
+        0.602,
+        0.655
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "memo off",
+      "engine": "frontier",
+      "model": "collapse-demo",
+      "delta_time_off_ms": -0.01,
+      "trace_bounds_ms": [
+        0.113,
+        0.226
+      ],
+      "base_bounds_ms": [
+        0.117,
+        0.173
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "memo off",
+      "engine": "frontier",
+      "model": "erk-000001",
+      "delta_time_off_ms": -0.046,
+      "trace_bounds_ms": [
+        0.381,
+        0.466
+      ],
+      "base_bounds_ms": [
+        0.433,
+        0.57
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "memo off",
+      "engine": "merged",
+      "model": "collapse-demo",
+      "delta_time_off_ms": -0.001,
+      "trace_bounds_ms": [
+        0.113,
+        0.122
+      ],
+      "base_bounds_ms": [
+        0.113,
+        0.131
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "memo off",
+      "engine": "merged",
+      "model": "erk-000001",
+      "delta_time_off_ms": -0.013,
+      "trace_bounds_ms": [
+        0.358,
+        0.401
+      ],
+      "base_bounds_ms": [
+        0.375,
+        0.423
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "memo off",
+      "engine": "relprod",
+      "model": "collapse-demo",
+      "delta_time_off_ms": 0.005,
+      "trace_bounds_ms": [
+        0.127,
+        0.143
+      ],
+      "base_bounds_ms": [
+        0.124,
+        0.144
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "memo off",
+      "engine": "saturation-chained",
+      "model": "collapse-demo",
+      "delta_time_off_ms": 0.006,
+      "trace_bounds_ms": [
+        0.117,
+        0.189
+      ],
+      "base_bounds_ms": [
+        0.115,
+        0.128
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "memo off",
+      "engine": "saturation-jacobi",
+      "model": "collapse-demo",
+      "delta_time_off_ms": -0.003,
+      "trace_bounds_ms": [
+        0.121,
+        0.135
+      ],
+      "base_bounds_ms": [
+        0.121,
+        0.145
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "memo off (chained engine)",
+      "engine": "saturation-chained",
+      "model": "collapse-demo",
+      "delta_time_off_ms": -0.001,
+      "trace_bounds_ms": [
+        0.117,
+        0.142
+      ],
+      "base_bounds_ms": [
+        0.115,
+        0.128
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "representation tower",
+      "engine": "tower",
+      "model": "collapse-demo",
+      "delta_time_off_ms": -0.006,
+      "trace_bounds_ms": [
+        0.113,
+        0.144
+      ],
+      "base_bounds_ms": [
+        0.115,
+        0.128
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    },
+    {
+      "factor": "tower + collapse off",
+      "engine": "tower",
+      "model": "collapse-demo",
+      "delta_time_off_ms": -0.005,
+      "trace_bounds_ms": [
+        0.115,
+        0.131
+      ],
+      "base_bounds_ms": [
+        0.115,
+        0.128
+      ],
+      "note": "repetition intervals overlap; the time effect is not measurable beyond noise"
+    }
+  ],
+  "instrumentation_overhead": [
+    {
+      "engine": "frontier",
+      "model": "collapse-demo",
+      "config_id": "base",
+      "time_stats_on_ms": 0.239,
+      "time_stats_off_ms": 0.127,
+      "overhead_ms": 0.112,
+      "overhead_pct": 88.2
+    },
+    {
+      "engine": "frontier",
+      "model": "collapse-demo",
+      "config_id": "default-on",
+      "time_stats_on_ms": 0.244,
+      "time_stats_off_ms": 0.12,
+      "overhead_ms": 0.124,
+      "overhead_pct": 103.3
+    },
+    {
+      "engine": "frontier",
+      "model": "collapse-demo",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 0.237,
+      "time_stats_off_ms": 0.119,
+      "overhead_ms": 0.118,
+      "overhead_pct": 99.2
+    },
+    {
+      "engine": "frontier",
+      "model": "collapse-demo",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 0.243,
+      "time_stats_off_ms": 0.117,
+      "overhead_ms": 0.126,
+      "overhead_pct": 107.7
+    },
+    {
+      "engine": "frontier",
+      "model": "erk-000001",
+      "config_id": "base",
+      "time_stats_on_ms": 0.669,
+      "time_stats_off_ms": 0.442,
+      "overhead_ms": 0.227,
+      "overhead_pct": 51.4
+    },
+    {
+      "engine": "frontier",
+      "model": "erk-000001",
+      "config_id": "default-on",
+      "time_stats_on_ms": 0.621,
+      "time_stats_off_ms": 0.469,
+      "overhead_ms": 0.152,
+      "overhead_pct": 32.4
+    },
+    {
+      "engine": "frontier",
+      "model": "erk-000001",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 0.578,
+      "time_stats_off_ms": 0.405,
+      "overhead_ms": 0.173,
+      "overhead_pct": 42.7
+    },
+    {
+      "engine": "frontier",
+      "model": "erk-000001",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 0.599,
+      "time_stats_off_ms": 0.396,
+      "overhead_ms": 0.203,
+      "overhead_pct": 51.3
+    },
+    {
+      "engine": "frontier",
+      "model": "philosophers-n10",
+      "config_id": "base",
+      "time_stats_on_ms": 40.979,
+      "time_stats_off_ms": 36.327,
+      "overhead_ms": 4.652,
+      "overhead_pct": 12.8
+    },
+    {
+      "engine": "frontier",
+      "model": "philosophers-n10",
+      "config_id": "default-on",
+      "time_stats_on_ms": 43.013,
+      "time_stats_off_ms": 38.226,
+      "overhead_ms": 4.787,
+      "overhead_pct": 12.5
+    },
+    {
+      "engine": "frontier",
+      "model": "philosophers-n10",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 40.41,
+      "time_stats_off_ms": 34.727,
+      "overhead_ms": 5.683,
+      "overhead_pct": 16.4
+    },
+    {
+      "engine": "frontier",
+      "model": "philosophers-n10",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 1785.481,
+      "time_stats_off_ms": 1497.012,
+      "overhead_ms": 288.469,
+      "overhead_pct": 19.3
+    },
+    {
+      "engine": "frontier",
+      "model": "philosophers-n6",
+      "config_id": "base",
+      "time_stats_on_ms": 6.317,
+      "time_stats_off_ms": 5.285,
+      "overhead_ms": 1.032,
+      "overhead_pct": 19.5
+    },
+    {
+      "engine": "frontier",
+      "model": "philosophers-n6",
+      "config_id": "default-on",
+      "time_stats_on_ms": 6.268,
+      "time_stats_off_ms": 5.51,
+      "overhead_ms": 0.758,
+      "overhead_pct": 13.8
+    },
+    {
+      "engine": "frontier",
+      "model": "philosophers-n6",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 5.683,
+      "time_stats_off_ms": 4.968,
+      "overhead_ms": 0.715,
+      "overhead_pct": 14.4
+    },
+    {
+      "engine": "frontier",
+      "model": "philosophers-n6",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 23.398,
+      "time_stats_off_ms": 19.548,
+      "overhead_ms": 3.85,
+      "overhead_pct": 19.7
+    },
+    {
+      "engine": "merged",
+      "model": "collapse-demo",
+      "config_id": "base",
+      "time_stats_on_ms": 0.247,
+      "time_stats_off_ms": 0.118,
+      "overhead_ms": 0.129,
+      "overhead_pct": 109.3
+    },
+    {
+      "engine": "merged",
+      "model": "collapse-demo",
+      "config_id": "default-on",
+      "time_stats_on_ms": 0.244,
+      "time_stats_off_ms": 0.119,
+      "overhead_ms": 0.125,
+      "overhead_pct": 105.0
+    },
+    {
+      "engine": "merged",
+      "model": "collapse-demo",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 0.243,
+      "time_stats_off_ms": 0.118,
+      "overhead_ms": 0.125,
+      "overhead_pct": 105.9
+    },
+    {
+      "engine": "merged",
+      "model": "collapse-demo",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 0.242,
+      "time_stats_off_ms": 0.117,
+      "overhead_ms": 0.125,
+      "overhead_pct": 106.8
+    },
+    {
+      "engine": "merged",
+      "model": "erk-000001",
+      "config_id": "base",
+      "time_stats_on_ms": 0.554,
+      "time_stats_off_ms": 0.383,
+      "overhead_ms": 0.171,
+      "overhead_pct": 44.6
+    },
+    {
+      "engine": "merged",
+      "model": "erk-000001",
+      "config_id": "default-on",
+      "time_stats_on_ms": 0.578,
+      "time_stats_off_ms": 0.399,
+      "overhead_ms": 0.179,
+      "overhead_pct": 44.9
+    },
+    {
+      "engine": "merged",
+      "model": "erk-000001",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 0.551,
+      "time_stats_off_ms": 0.37,
+      "overhead_ms": 0.181,
+      "overhead_pct": 48.9
+    },
+    {
+      "engine": "merged",
+      "model": "erk-000001",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 0.548,
+      "time_stats_off_ms": 0.37,
+      "overhead_ms": 0.178,
+      "overhead_pct": 48.1
+    },
+    {
+      "engine": "merged",
+      "model": "philosophers-n10",
+      "config_id": "base",
+      "time_stats_on_ms": 39.613,
+      "time_stats_off_ms": 35.182,
+      "overhead_ms": 4.431,
+      "overhead_pct": 12.6
+    },
+    {
+      "engine": "merged",
+      "model": "philosophers-n10",
+      "config_id": "default-on",
+      "time_stats_on_ms": 42.136,
+      "time_stats_off_ms": 38.09,
+      "overhead_ms": 4.046,
+      "overhead_pct": 10.6
+    },
+    {
+      "engine": "merged",
+      "model": "philosophers-n10",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 39.204,
+      "time_stats_off_ms": 34.673,
+      "overhead_ms": 4.531,
+      "overhead_pct": 13.1
+    },
+    {
+      "engine": "merged",
+      "model": "philosophers-n10",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 1791.166,
+      "time_stats_off_ms": 1509.661,
+      "overhead_ms": 281.505,
+      "overhead_pct": 18.6
+    },
+    {
+      "engine": "merged",
+      "model": "philosophers-n6",
+      "config_id": "base",
+      "time_stats_on_ms": 5.572,
+      "time_stats_off_ms": 4.894,
+      "overhead_ms": 0.678,
+      "overhead_pct": 13.9
+    },
+    {
+      "engine": "merged",
+      "model": "philosophers-n6",
+      "config_id": "default-on",
+      "time_stats_on_ms": 5.963,
+      "time_stats_off_ms": 5.32,
+      "overhead_ms": 0.643,
+      "overhead_pct": 12.1
+    },
+    {
+      "engine": "merged",
+      "model": "philosophers-n6",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 5.503,
+      "time_stats_off_ms": 4.732,
+      "overhead_ms": 0.771,
+      "overhead_pct": 16.3
+    },
+    {
+      "engine": "merged",
+      "model": "philosophers-n6",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 23.27,
+      "time_stats_off_ms": 19.712,
+      "overhead_ms": 3.558,
+      "overhead_pct": 18.0
+    },
+    {
+      "engine": "relprod",
+      "model": "collapse-demo",
+      "config_id": "base",
+      "time_stats_on_ms": 0.244,
+      "time_stats_off_ms": 0.128,
+      "overhead_ms": 0.116,
+      "overhead_pct": 90.6
+    },
+    {
+      "engine": "relprod",
+      "model": "collapse-demo",
+      "config_id": "default-on",
+      "time_stats_on_ms": 0.243,
+      "time_stats_off_ms": 0.134,
+      "overhead_ms": 0.109,
+      "overhead_pct": 81.3
+    },
+    {
+      "engine": "relprod",
+      "model": "collapse-demo",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 0.246,
+      "time_stats_off_ms": 0.127,
+      "overhead_ms": 0.119,
+      "overhead_pct": 93.7
+    },
+    {
+      "engine": "relprod",
+      "model": "collapse-demo",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 0.255,
+      "time_stats_off_ms": 0.133,
+      "overhead_ms": 0.122,
+      "overhead_pct": 91.7
+    },
+    {
+      "engine": "relprod",
+      "model": "erk-000001",
+      "config_id": "base",
+      "time_stats_on_ms": 1.229,
+      "time_stats_off_ms": 1.058,
+      "overhead_ms": 0.171,
+      "overhead_pct": 16.2
+    },
+    {
+      "engine": "relprod",
+      "model": "erk-000001",
+      "config_id": "default-on",
+      "time_stats_on_ms": 1.34,
+      "time_stats_off_ms": 1.183,
+      "overhead_ms": 0.157,
+      "overhead_pct": 13.3
+    },
+    {
+      "engine": "relprod",
+      "model": "erk-000001",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 1.217,
+      "time_stats_off_ms": 1.054,
+      "overhead_ms": 0.163,
+      "overhead_pct": 15.5
+    },
+    {
+      "engine": "relprod",
+      "model": "erk-000001",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 4.381,
+      "time_stats_off_ms": 3.738,
+      "overhead_ms": 0.643,
+      "overhead_pct": 17.2
+    },
+    {
+      "engine": "relprod",
+      "model": "philosophers-n10",
+      "config_id": "base",
+      "time_stats_on_ms": 31.782,
+      "time_stats_off_ms": 29.849,
+      "overhead_ms": 1.933,
+      "overhead_pct": 6.5
+    },
+    {
+      "engine": "relprod",
+      "model": "philosophers-n10",
+      "config_id": "default-on",
+      "time_stats_on_ms": 33.761,
+      "time_stats_off_ms": 31.184,
+      "overhead_ms": 2.577,
+      "overhead_pct": 8.3
+    },
+    {
+      "engine": "relprod",
+      "model": "philosophers-n10",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 30.722,
+      "time_stats_off_ms": 28.861,
+      "overhead_ms": 1.861,
+      "overhead_pct": 6.4
+    },
+    {
+      "engine": "relprod",
+      "model": "philosophers-n6",
+      "config_id": "base",
+      "time_stats_on_ms": 6.683,
+      "time_stats_off_ms": 6.2,
+      "overhead_ms": 0.483,
+      "overhead_pct": 7.8
+    },
+    {
+      "engine": "relprod",
+      "model": "philosophers-n6",
+      "config_id": "default-on",
+      "time_stats_on_ms": 7.146,
+      "time_stats_off_ms": 6.649,
+      "overhead_ms": 0.497,
+      "overhead_pct": 7.5
+    },
+    {
+      "engine": "relprod",
+      "model": "philosophers-n6",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 6.484,
+      "time_stats_off_ms": 6.433,
+      "overhead_ms": 0.051,
+      "overhead_pct": 0.8
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "collapse-demo",
+      "config_id": "base",
+      "time_stats_on_ms": 0.237,
+      "time_stats_off_ms": 0.123,
+      "overhead_ms": 0.114,
+      "overhead_pct": 92.7
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "collapse-demo",
+      "config_id": "default-on",
+      "time_stats_on_ms": 0.237,
+      "time_stats_off_ms": 0.123,
+      "overhead_ms": 0.114,
+      "overhead_pct": 92.7
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "collapse-demo",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 0.234,
+      "time_stats_off_ms": 0.123,
+      "overhead_ms": 0.111,
+      "overhead_pct": 90.2
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "collapse-demo",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 0.247,
+      "time_stats_off_ms": 0.129,
+      "overhead_ms": 0.118,
+      "overhead_pct": 91.5
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "collapse-demo",
+      "config_id": "no-memo-chained",
+      "time_stats_on_ms": 0.248,
+      "time_stats_off_ms": 0.122,
+      "overhead_ms": 0.126,
+      "overhead_pct": 103.3
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "erk-000001",
+      "config_id": "base",
+      "time_stats_on_ms": 0.406,
+      "time_stats_off_ms": 0.265,
+      "overhead_ms": 0.141,
+      "overhead_pct": 53.2
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "erk-000001",
+      "config_id": "default-on",
+      "time_stats_on_ms": 0.412,
+      "time_stats_off_ms": 0.273,
+      "overhead_ms": 0.139,
+      "overhead_pct": 50.9
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "erk-000001",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 0.405,
+      "time_stats_off_ms": 0.26,
+      "overhead_ms": 0.145,
+      "overhead_pct": 55.8
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "erk-000001",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 0.716,
+      "time_stats_off_ms": 0.528,
+      "overhead_ms": 0.188,
+      "overhead_pct": 35.6
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "erk-000001",
+      "config_id": "no-memo-chained",
+      "time_stats_on_ms": 0.718,
+      "time_stats_off_ms": 0.522,
+      "overhead_ms": 0.196,
+      "overhead_pct": 37.5
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "philosophers-n10",
+      "config_id": "base",
+      "time_stats_on_ms": 1.657,
+      "time_stats_off_ms": 1.371,
+      "overhead_ms": 0.286,
+      "overhead_pct": 20.9
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "philosophers-n10",
+      "config_id": "default-on",
+      "time_stats_on_ms": 1.757,
+      "time_stats_off_ms": 1.46,
+      "overhead_ms": 0.297,
+      "overhead_pct": 20.3
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "philosophers-n10",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 1.615,
+      "time_stats_off_ms": 1.353,
+      "overhead_ms": 0.262,
+      "overhead_pct": 19.4
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "philosophers-n10",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 1342.502,
+      "time_stats_off_ms": 1127.845,
+      "overhead_ms": 214.657,
+      "overhead_pct": 19.0
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "philosophers-n10",
+      "config_id": "no-memo-chained",
+      "time_stats_on_ms": 1340.649,
+      "time_stats_off_ms": 1147.256,
+      "overhead_ms": 193.393,
+      "overhead_pct": 16.9
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "philosophers-n6",
+      "config_id": "base",
+      "time_stats_on_ms": 0.792,
+      "time_stats_off_ms": 0.593,
+      "overhead_ms": 0.199,
+      "overhead_pct": 33.6
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "philosophers-n6",
+      "config_id": "default-on",
+      "time_stats_on_ms": 0.806,
+      "time_stats_off_ms": 0.639,
+      "overhead_ms": 0.167,
+      "overhead_pct": 26.1
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "philosophers-n6",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 0.764,
+      "time_stats_off_ms": 0.588,
+      "overhead_ms": 0.176,
+      "overhead_pct": 29.9
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "philosophers-n6",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 16.645,
+      "time_stats_off_ms": 13.899,
+      "overhead_ms": 2.746,
+      "overhead_pct": 19.8
+    },
+    {
+      "engine": "saturation-chained",
+      "model": "philosophers-n6",
+      "config_id": "no-memo-chained",
+      "time_stats_on_ms": 16.577,
+      "time_stats_off_ms": 14.007,
+      "overhead_ms": 2.57,
+      "overhead_pct": 18.3
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "collapse-demo",
+      "config_id": "base",
+      "time_stats_on_ms": 0.234,
+      "time_stats_off_ms": 0.127,
+      "overhead_ms": 0.107,
+      "overhead_pct": 84.3
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "collapse-demo",
+      "config_id": "default-on",
+      "time_stats_on_ms": 0.233,
+      "time_stats_off_ms": 0.125,
+      "overhead_ms": 0.108,
+      "overhead_pct": 86.4
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "collapse-demo",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 0.238,
+      "time_stats_off_ms": 0.125,
+      "overhead_ms": 0.113,
+      "overhead_pct": 90.4
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "collapse-demo",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 0.253,
+      "time_stats_off_ms": 0.124,
+      "overhead_ms": 0.129,
+      "overhead_pct": 104.0
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "erk-000001",
+      "config_id": "base",
+      "time_stats_on_ms": 0.412,
+      "time_stats_off_ms": 0.266,
+      "overhead_ms": 0.146,
+      "overhead_pct": 54.9
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "erk-000001",
+      "config_id": "default-on",
+      "time_stats_on_ms": 0.438,
+      "time_stats_off_ms": 0.275,
+      "overhead_ms": 0.163,
+      "overhead_pct": 59.3
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "erk-000001",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 0.407,
+      "time_stats_off_ms": 0.262,
+      "overhead_ms": 0.145,
+      "overhead_pct": 55.3
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "erk-000001",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 0.713,
+      "time_stats_off_ms": 0.517,
+      "overhead_ms": 0.196,
+      "overhead_pct": 37.9
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n10",
+      "config_id": "base",
+      "time_stats_on_ms": 1.683,
+      "time_stats_off_ms": 1.394,
+      "overhead_ms": 0.289,
+      "overhead_pct": 20.7
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n10",
+      "config_id": "default-on",
+      "time_stats_on_ms": 1.757,
+      "time_stats_off_ms": 1.516,
+      "overhead_ms": 0.241,
+      "overhead_pct": 15.9
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n10",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 1.704,
+      "time_stats_off_ms": 1.374,
+      "overhead_ms": 0.33,
+      "overhead_pct": 24.0
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n10",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 1381.75,
+      "time_stats_off_ms": 1157.136,
+      "overhead_ms": 224.614,
+      "overhead_pct": 19.4
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n6",
+      "config_id": "base",
+      "time_stats_on_ms": 0.813,
+      "time_stats_off_ms": 0.609,
+      "overhead_ms": 0.204,
+      "overhead_pct": 33.5
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n6",
+      "config_id": "default-on",
+      "time_stats_on_ms": 0.824,
+      "time_stats_off_ms": 0.643,
+      "overhead_ms": 0.181,
+      "overhead_pct": 28.1
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n6",
+      "config_id": "no-collapse",
+      "time_stats_on_ms": 0.787,
+      "time_stats_off_ms": 0.597,
+      "overhead_ms": 0.19,
+      "overhead_pct": 31.8
+    },
+    {
+      "engine": "saturation-jacobi",
+      "model": "philosophers-n6",
+      "config_id": "no-memo",
+      "time_stats_on_ms": 17.313,
+      "time_stats_off_ms": 14.42,
+      "overhead_ms": 2.893,
+      "overhead_pct": 20.1
+    },
+    {
+      "engine": "tower",
+      "model": "collapse-demo",
+      "config_id": "no-collapse-tower",
+      "time_stats_on_ms": 0.248,
+      "time_stats_off_ms": 0.118,
+      "overhead_ms": 0.13,
+      "overhead_pct": 110.2
+    },
+    {
+      "engine": "tower",
+      "model": "collapse-demo",
+      "config_id": "tower",
+      "time_stats_on_ms": 0.239,
+      "time_stats_off_ms": 0.117,
+      "overhead_ms": 0.122,
+      "overhead_pct": 104.3
+    },
+    {
+      "engine": "tower",
+      "model": "collapse-demo",
+      "config_id": "tower-collapse-on",
+      "time_stats_on_ms": 0.274,
+      "time_stats_off_ms": 0.159,
+      "overhead_ms": 0.115,
+      "overhead_pct": 72.3
+    },
+    {
+      "engine": "tower",
+      "model": "erk-000001",
+      "config_id": "no-collapse-tower",
+      "time_stats_on_ms": 0.796,
+      "time_stats_off_ms": 0.554,
+      "overhead_ms": 0.242,
+      "overhead_pct": 43.7
+    },
+    {
+      "engine": "tower",
+      "model": "erk-000001",
+      "config_id": "tower",
+      "time_stats_on_ms": 0.591,
+      "time_stats_off_ms": 0.412,
+      "overhead_ms": 0.179,
+      "overhead_pct": 43.4
+    },
+    {
+      "engine": "tower",
+      "model": "erk-000001",
+      "config_id": "tower-collapse-on",
+      "time_stats_on_ms": 0.615,
+      "time_stats_off_ms": 0.418,
+      "overhead_ms": 0.197,
+      "overhead_pct": 47.1
+    },
+    {
+      "engine": "tower",
+      "model": "philosophers-n10",
+      "config_id": "no-collapse-tower",
+      "time_stats_on_ms": 0.119,
+      "time_stats_off_ms": 0.116,
+      "overhead_ms": 0.003,
+      "overhead_pct": 2.6
+    },
+    {
+      "engine": "tower",
+      "model": "philosophers-n10",
+      "config_id": "tower",
+      "time_stats_on_ms": 0.114,
+      "time_stats_off_ms": 0.116,
+      "overhead_ms": -0.002,
+      "overhead_pct": -1.7
+    },
+    {
+      "engine": "tower",
+      "model": "philosophers-n10",
+      "config_id": "tower-collapse-on",
+      "time_stats_on_ms": 0.115,
+      "time_stats_off_ms": 0.115,
+      "overhead_ms": 0.0,
+      "overhead_pct": 0.0
+    },
+    {
+      "engine": "tower",
+      "model": "philosophers-n6",
+      "config_id": "no-collapse-tower",
+      "time_stats_on_ms": 0.153,
+      "time_stats_off_ms": 0.152,
+      "overhead_ms": 0.001,
+      "overhead_pct": 0.7
+    },
+    {
+      "engine": "tower",
+      "model": "philosophers-n6",
+      "config_id": "tower",
+      "time_stats_on_ms": 0.123,
+      "time_stats_off_ms": 0.123,
+      "overhead_ms": 0.0,
+      "overhead_pct": 0.0
+    },
+    {
+      "engine": "tower",
+      "model": "philosophers-n6",
+      "config_id": "tower-collapse-on",
+      "time_stats_on_ms": 0.124,
+      "time_stats_off_ms": 0.121,
+      "overhead_ms": 0.003,
+      "overhead_pct": 2.5
+    }
+  ]
+}

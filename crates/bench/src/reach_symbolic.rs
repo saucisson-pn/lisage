@@ -37,6 +37,57 @@ impl std::hash::Hasher for FnvHasher {
 
 pub type Memo<K> = HashMap<K, NodeId, std::hash::BuildHasherDefault<FnvHasher>>;
 
+// ---------------------------------------------------------------------------
+// Ablation switches (iteration 4, issue #167): environment flags read
+// once per process. The defaults are the historical behavior; a switch
+// only activates or deactivates an existing reduction or cache, it
+// never changes the semantics of the lane.
+// ---------------------------------------------------------------------------
+
+/// Parse an on/off environment flag; `None` when unset or unreadable.
+fn ablation_switch(name: &str) -> Option<bool> {
+    match std::env::var(name).as_deref() {
+        Ok("on") | Ok("1") | Ok("true") => Some(true),
+        Ok("off") | Ok("0") | Ok("false") => Some(false),
+        _ => None,
+    }
+}
+
+/// REACH_MEMO=off turns every memo table into a pass-through: the same
+/// computation runs, uncached. The memos are pure caches keyed by
+/// interned nodes, so the results are identical.
+pub(crate) fn memo_enabled() -> bool {
+    static SWITCH: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SWITCH.get_or_init(|| ablation_switch("REACH_MEMO").unwrap_or(true))
+}
+
+/// Memo lookup honoring the REACH_MEMO switch.
+#[inline]
+pub(crate) fn memo_lookup<K, V, S>(memo: &HashMap<K, V, S>, key: &K) -> Option<V>
+where
+    K: Eq + std::hash::Hash,
+    V: Copy,
+    S: std::hash::BuildHasher,
+{
+    if memo_enabled() {
+        memo.get(key).copied()
+    } else {
+        None
+    }
+}
+
+/// Memo store honoring the REACH_MEMO switch.
+#[inline]
+pub(crate) fn memo_store<K, V, S>(memo: &mut HashMap<K, V, S>, key: K, value: V)
+where
+    K: Eq + std::hash::Hash,
+    S: std::hash::BuildHasher,
+{
+    if memo_enabled() {
+        memo.insert(key, value);
+    }
+}
+
 // Operation trace export (M11-8, issue #167): per-op counters, dumped as
 // one JSON line on stderr when REACH_STATS=1.
 #[derive(Default)]
@@ -191,15 +242,38 @@ impl KeyAlgebra for MarkingKeys {
 /// axes as the classic BDD controller (collapse active, absorb off).
 pub struct MarkingController {
     keys: MarkingKeys,
+    collapse: bool,
+    default_active: bool,
 }
 
 impl MarkingController {
-    /// Controller for `number_variables` ordered places.
+    /// Controller for `number_variables` ordered places, with the
+    /// historical reductions: collapse active, default off.
     pub fn new(number_variables: u32) -> Self {
+        MarkingController::with_reductions(number_variables, true, false)
+    }
+
+    /// Controller with explicit reduction switches (ablation factor,
+    /// iteration 4): `collapse` is the transparency reduction,
+    /// `default_active` the implicit default arc (vanishing terminals).
+    pub fn with_reductions(number_variables: u32, collapse: bool, default_active: bool) -> Self {
         MarkingController {
             keys: MarkingKeys { number_variables },
+            collapse,
+            default_active,
         }
     }
+}
+
+/// Controller of the reach lane under the ablation switches:
+/// REACH_COLLAPSE (default on) and REACH_DEFAULT (default off) select
+/// the reductions; the defaults reproduce the historical controller.
+pub fn lane_controller(number_variables: u32) -> MarkingController {
+    static COLLAPSE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static DEFAULT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let collapse = *COLLAPSE.get_or_init(|| ablation_switch("REACH_COLLAPSE").unwrap_or(true));
+    let default_active = *DEFAULT.get_or_init(|| ablation_switch("REACH_DEFAULT").unwrap_or(false));
+    MarkingController::with_reductions(number_variables, collapse, default_active)
 }
 
 impl Controller for MarkingController {
@@ -221,11 +295,11 @@ impl Controller for MarkingController {
     }
 
     fn collapse_active(&self) -> bool {
-        true
+        self.collapse
     }
 
     fn default_active(&self) -> bool {
-        false
+        self.default_active
     }
 }
 
@@ -254,7 +328,7 @@ pub(crate) fn image(
             .calls
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
-    if let Some(&cached) = memo.get(&node) {
+    if let Some(cached) = memo_lookup(memo, &node) {
         if trace {
             OpTrace::global()
                 .image
@@ -303,7 +377,7 @@ pub(crate) fn image(
             }
         }
     };
-    memo.insert(node, result);
+    memo_store(memo, node, result);
     if trace {
         OpTrace::global().image.nanos.fetch_add(
             t0.expect("traced").elapsed().as_nanos() as u64,
@@ -332,7 +406,7 @@ pub fn union(
     if left == right {
         return left; // hash-consed ids: A union A is O(1)
     }
-    if let Some(&cached) = memo.get(&(left, right)) {
+    if let Some(cached) = memo_lookup(memo, &(left, right)) {
         if trace {
             OpTrace::global()
                 .union
@@ -424,7 +498,7 @@ pub fn union(
             }
         }
     };
-    memo.insert((left, right), result);
+    memo_store(memo, (left, right), result);
     if trace {
         OpTrace::global().union.nanos.fetch_add(
             t0.expect("traced").elapsed().as_nanos() as u64,
@@ -452,7 +526,7 @@ fn difference(
     if left == right {
         return terminal(pool, false);
     }
-    if let Some(&cached) = memo.get(&(left, right)) {
+    if let Some(cached) = memo_lookup(memo, &(left, right)) {
         if trace {
             OpTrace::global()
                 .difference
@@ -545,7 +619,7 @@ fn difference(
             }
         }
     };
-    memo.insert((left, right), result);
+    memo_store(memo, (left, right), result);
     if trace {
         OpTrace::global().difference.nanos.fetch_add(
             t0.expect("traced").elapsed().as_nanos() as u64,
@@ -562,7 +636,7 @@ pub(crate) fn count_markings(
     node: NodeId,
     memo: &mut HashMap<NodeId, u64, std::hash::BuildHasherDefault<FnvHasher>>,
 ) -> u64 {
-    if let Some(&cached) = memo.get(&node) {
+    if let Some(cached) = memo_lookup(memo, &node) {
         return cached;
     }
     let counted = match pool
@@ -576,7 +650,7 @@ pub(crate) fn count_markings(
             .map(|(_, child)| count_markings(pool, *child, memo))
             .sum(),
     };
-    memo.insert(node, counted);
+    memo_store(memo, node, counted);
     counted
 }
 
@@ -594,7 +668,7 @@ fn image_sum(
     union_memo: &mut Memo<(NodeId, NodeId)>,
     sum_memo: &mut Memo<NodeId>,
 ) -> NodeId {
-    if let Some(&cached) = sum_memo.get(&node) {
+    if let Some(cached) = memo_lookup(sum_memo, &node) {
         if trace_enabled() {
             OpTrace::global()
                 .image
@@ -659,7 +733,7 @@ fn image_sum(
             }
         }
     };
-    sum_memo.insert(node, result);
+    memo_store(sum_memo, node, result);
     result
 }
 
@@ -727,7 +801,7 @@ fn reachable_symbolic_impl(
 
     let mut pool = Arena::new(
         lisage_core::interface::ControllerId(0),
-        MarkingController::new(places as u32),
+        lane_controller(places as u32),
         Box::new(NoOperationObserver),
     );
 
@@ -835,7 +909,7 @@ fn and(pool: &mut MarkingPool, left: NodeId, right: NodeId, memo: &mut PairMemo)
     if left == right {
         return left;
     }
-    if let Some(&cached) = memo.get(&(left, right)) {
+    if let Some(cached) = memo_lookup(memo, &(left, right)) {
         return cached;
     }
     let false_terminal = terminal(pool, false);
@@ -918,14 +992,14 @@ fn and(pool: &mut MarkingPool, left: NodeId, right: NodeId, memo: &mut PairMemo)
             }
         }
     };
-    memo.insert((left, right), result);
+    memo_store(memo, (left, right), result);
     result
 }
 
 /// Existentially quantify the current (even) levels: result over the next
 /// (odd) levels only.
 fn exists_cur(pool: &mut MarkingPool, node: NodeId, memo: &mut Memo<NodeId>) -> NodeId {
-    if let Some(&cached) = memo.get(&node) {
+    if let Some(cached) = memo_lookup(memo, &node) {
         return cached;
     }
     let false_terminal = terminal(pool, false);
@@ -961,13 +1035,13 @@ fn exists_cur(pool: &mut MarkingPool, node: NodeId, memo: &mut Memo<NodeId>) -> 
             }
         }
     };
-    memo.insert(node, result);
+    memo_store(memo, node, result);
     result
 }
 
 /// Rename the next levels (2i+1) onto the current levels (2i).
 fn rename_nxt_to_cur(pool: &mut MarkingPool, node: NodeId, memo: &mut Memo<NodeId>) -> NodeId {
-    if let Some(&cached) = memo.get(&node) {
+    if let Some(cached) = memo_lookup(memo, &node) {
         return cached;
     }
     let false_terminal = terminal(pool, false);
@@ -997,7 +1071,7 @@ fn rename_nxt_to_cur(pool: &mut MarkingPool, node: NodeId, memo: &mut Memo<NodeI
             }
         }
     };
-    memo.insert(node, result);
+    memo_store(memo, node, result);
     result
 }
 
@@ -1047,7 +1121,7 @@ pub fn reachable_symbolic_relprod(network: &NetworkPetri) -> Result<(u64, u64), 
 
     let mut pool = Arena::new(
         lisage_core::interface::ControllerId(0),
-        MarkingController::new(2 * p as u32),
+        lane_controller(2 * p as u32),
         Box::new(NoOperationObserver),
     );
 

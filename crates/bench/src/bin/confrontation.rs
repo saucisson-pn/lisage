@@ -120,6 +120,11 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         let symbolic_started = Instant::now();
         let representation =
             std::env::var("REACH_REPRESENTATION").unwrap_or_else(|_| "flat".to_string());
+        // Ablation configuration (iteration 4): the named configuration of
+        // the bench registry, echoed verbatim in every trace line.
+        let config_id = std::env::var("REACH_CONFIG_ID").unwrap_or_else(|_| "base".to_string());
+        let configuration =
+            std::env::var("REACH_CONFIGURATION").unwrap_or_else(|_| "{}".to_string());
         // Tower representation (iteration 3): when the net decomposes
         // into replicated modules of 4 places (the ring), the reachable
         // set is represented by the constant-size tower and counted by
@@ -134,13 +139,15 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                     }
                 };
                 let tower_time_ms = symbolic_started.elapsed().as_secs_f64() * 1000.0;
-                if let Err(failure) = cross_check_oracle(argument, tower.states, network.place_count()) {
+                if let Err(failure) =
+                    cross_check_oracle(argument, tower.states, network.place_count())
+                {
                     eprintln!("confrontation: {failure}");
                     return ExitCode::FAILURE;
                 }
                 if lisage_bench::reach_symbolic::trace_enabled() {
                     eprintln!(
-                        "{{\"schema\":\"v2\",\"tool\":\"lisage\",\"engine\":\"tower\",\"representation\":\"hierarchical\",\"model\":\"{argument}\",\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"stats_enabled\":true,\"repeats\":1,\"time_ms\":{tower_time_ms:.3},\"time_min_ms\":{tower_time_ms:.3},\"time_max_ms\":{tower_time_ms:.3},\"time_stats_off_ms\":{tower_time_ms:.3},\"representation_detail\":{{\"controller_nodes\":{},\"dd_nodes\":{},\"residual_diversity\":{}}},\"ops\":[],\"firings_by_level\":[],\"op_annotations\":[]}}",
+                        "{{\"schema\":\"v2\",\"tool\":\"lisage\",\"engine\":\"tower\",\"representation\":\"hierarchical\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"model\":\"{argument}\",\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"stats_enabled\":true,\"repeats\":1,\"time_ms\":{tower_time_ms:.3},\"time_min_ms\":{tower_time_ms:.3},\"time_max_ms\":{tower_time_ms:.3},\"time_stats_off_ms\":{tower_time_ms:.3},\"representation_detail\":{{\"controller_nodes\":{},\"dd_nodes\":{},\"residual_diversity\":{}}},\"ops\":[],\"firings_by_level\":[],\"op_annotations\":[]}}",
                         charge.label(),
                         tower.controller_nodes,
                         tower.dd_nodes,
@@ -148,7 +155,7 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                     );
                 }
                 println!(
-                    "{{\"tool\":\"lisage\",\"variant\":\"reach-tower\",\"representation\":\"hierarchical\",\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"time_ms\":{tower_time_ms:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+                    "{{\"tool\":\"lisage\",\"variant\":\"reach-tower\",\"representation\":\"hierarchical\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"time_ms\":{tower_time_ms:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
                     charge.label(),
                     peak_rss_kib(),
                     tower.dd_nodes,
@@ -250,7 +257,7 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                     None => ("[]".to_string(), 0),
                 };
             eprintln!(
-                "{{\"schema\":\"v2\",\"tool\":\"lisage\",\"engine\":\"{engine_name}\",\"representation\":\"{representation}\",\"model\":\"{argument}\",\"charge\":\"{}\",\"parameters\":{{}},\"stats_enabled\":true,\"repeats\":1,\"time_ms\":{symbolic_time_ms:.3},\"time_min_ms\":{symbolic_time_ms:.3},\"time_max_ms\":{symbolic_time_ms:.3},\"time_stats_off_ms\":{symbolic_time_ms:.3},\"ops\":[{},{},{},{},{{\"op\":\"memo_invalidate\",\"calls\":{memo_invalidate},\"hits\":null,\"misses\":null,\"nodes\":0,\"time_ms\":0.0}}],\"firings_by_level\":{firings},\"op_annotations\":{op_annotations}}}",
+                "{{\"schema\":\"v2\",\"tool\":\"lisage\",\"engine\":\"{engine_name}\",\"representation\":\"{representation}\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"model\":\"{argument}\",\"charge\":\"{}\",\"parameters\":{{}},\"stats_enabled\":true,\"repeats\":1,\"time_ms\":{symbolic_time_ms:.3},\"time_min_ms\":{symbolic_time_ms:.3},\"time_max_ms\":{symbolic_time_ms:.3},\"time_stats_off_ms\":{symbolic_time_ms:.3},\"ops\":[{},{},{},{},{{\"op\":\"memo_invalidate\",\"calls\":{memo_invalidate},\"hits\":null,\"misses\":null,\"nodes\":0,\"time_ms\":0.0}}],\"firings_by_level\":{firings},\"op_annotations\":{op_annotations}}}",
                 charge.label(),
                 dump("image", &trace.image),
                 dump("union", &trace.union),
@@ -266,7 +273,7 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         }
         let _ = started;
         println!(
-            "{{\"tool\":\"lisage\",\"variant\":\"{}\",\"representation\":\"{}\",\"charge\":\"{}\",\"parameters\":{{\"model\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+            "{{\"tool\":\"lisage\",\"variant\":\"{}\",\"representation\":\"{}\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"charge\":\"{}\",\"parameters\":{{\"model\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
             charge.variant(),
             representation,
             charge.label(),

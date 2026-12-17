@@ -112,11 +112,11 @@ pub fn tower_ring_size(place_count: usize, module_size: usize) -> Option<u64> {
 // (THINK,PREVIOUS), (HUNGRY,PREVIOUS).
 // ---------------------------------------------------------------------------
 
+use crate::reach_symbolic::{MarkingController, MarkingPool, count_markings, terminal};
 use crate::saturation::{DemoOp, SaturationVariant, demo_saturate};
 use lisage_core::arena::Arena;
 use lisage_core::interface::ControllerId;
 use lisage_core::observer::NoOperationObserver;
-use crate::reach_symbolic::{MarkingController, MarkingPool, count_markings, terminal};
 
 /// Number of boolean places of the cell encoding: one per legal cell.
 const MODULE_PLACES: usize = 5;

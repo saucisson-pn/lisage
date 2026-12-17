@@ -78,14 +78,20 @@ fn test_tower_saturation_engines_compute_the_module() {
     use lisage_bench::tower_reach::{module_by_saturation, reach_tower_saturated};
     for variant in [SaturationVariant::Jacobi, SaturationVariant::Chained] {
         let cells = module_by_saturation(variant);
-        assert_eq!(cells, 5, "the saturated module has its 5 cells ({variant:?})");
+        assert_eq!(
+            cells, 5,
+            "the saturated module has its 5 cells ({variant:?})"
+        );
         for n in [6u64, 10, 12] {
             let tower = reach_tower_saturated(n, variant).expect("tower");
             assert_eq!(tower.dd_nodes, 6, "constant DD nodes ({variant:?}, n={n})");
             let path = format!("models/philosophers-n{n}.pnml");
             let network = load_pnml_network(&path).expect("parsed");
             let oracle = reachable_count(&network).expect("explicit oracle");
-            assert_eq!(tower.states, oracle, "saturated tower bijection ({variant:?}, n={n})");
+            assert_eq!(
+                tower.states, oracle,
+                "saturated tower bijection ({variant:?}, n={n})"
+            );
         }
     }
 }
