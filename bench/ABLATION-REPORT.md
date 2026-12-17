@@ -85,3 +85,52 @@ engine). Full per-config table in `ablation-effects.md`.
 - remontee-demo, n12+ and the external tools are out of scope for the
   ablation (the matrix is lisage-vs-lisage by construction).
 - relprod + memo off is infeasible (>30 s at n6): reported, not measured.
+
+## Reading the cross-tool comparison honestly (2026-12-17 review notes)
+
+### The representation scale: only libsdd-hsdd measures the hierarchical bar
+
+`libsdd_sdd_reach` and `libsdd_ddd_reach` are both flat builds of the same
+source (`docker/libsdd/Dockerfile`: `-DLIBSDD_FLAT` for ddd, no
+hierarchical flag for sdd) - both report `representation: "grouped"`, hence
+sdd ~ ddd (1.24 vs 1.33 ms, 196 nodes both at n12): **the SDD mode adds
+nothing on this campaign because both encode flat**. The hierarchical
+O(log n) bar is measured only by the `libsdd-hsdd` lane
+(`-DLIBSDD_HIERARCHICAL`, `representation: "hierarchical"`): 32 / 48 / 56
+nodes at n6 / n10 / n12 against 88-90 / 160-162 / 196-198 for every flat or
+grouped lane, 0.82 ms at n12. So the campaign compares lisage-tower (6 nodes,
+constant) against tools that all sit at the bottom of the representation
+scale except libsdd-hsdd - legitimate for a state of the art, and now said:
+the harness expresses the SDD hierarchy only through the hsdd lane.
+
+### Attributing the 12x between lisage flat (1.88 ms) and lisage sweep (0.154 ms)
+
+The 12x is the combined effect of two factors - engine (saturation-chained
+vs in-place position sweeps) and representation (flat DD vs tower) - and the
+measured cells do not fully separate them:
+
+| cell | time at n12 | status |
+|---|---|---|
+| flat + saturation-chained | 1.877 ms / 197 nodes | measured |
+| tower + fold (closed form) | 0.069 ms / 6 nodes | measured |
+| tower + bottom-up sweep | 0.154 ms / 6 nodes | measured |
+| tower materialized + generalist engine | = flat + saturation-chained (materializing the tower IS the flat lane) | measured, by identity |
+| flat + sweeps | **not expressible** - the sweeps operate on the tower arc data (bitmask positions, shared module), there is no flat sweep | inexpressible, said |
+| tower + saturation engine over the cyclic controller | the open point (no lowest level on a cycle); the sweep with a cut is the implemented substitute | substituted, documented |
+
+Within the tower representation the counting method costs 2.2x (sweep
+0.154 vs fold 0.069 ms); the remaining ~5.5x of the 12x is the representation
+change itself (constant 6-node structure plus an O(n) in-place sweep,
+against operations over a 197-node flat DD). Until the ablation runs the
+missing cells, the split between engine and representation inside the 12x
+is a bound, not a measurement.
+
+### Memory: floor, not a 3x win
+
+RSS here is the weakest of the three metrics. oxidd and sylvan show a
+~25 MiB plateau from the first analysis (preallocated arenas, constant in n);
+the external tools run in 1 GiB-capped docker containers; lisage at 3.6 MiB
+is at the process floor. The defensible conclusion is **"no memory anomaly
+anywhere, and lisage has the lowest floor"** - not "3x less memory than
+libsdd": the gap to libsdd (9.4 MiB) is arena preallocation vs process floor,
+not an algorithmic memory advantage.
