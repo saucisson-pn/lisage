@@ -348,6 +348,22 @@ fn test_shared_guards_pinned_against_mutants() {
     assert_eq!(lane_threads_from(Some("0".to_string()), 2), 2);
     assert_eq!(lane_threads_from(Some("x".to_string()), 2), 2);
     assert_eq!(lane_threads_from(None, 2), 2);
+    // the wrapped variant preserves its cause (Error::source)
+    use std::error::Error;
+    let cause = std::io::Error::other("boom");
+    let error = ChargeError::Wrapped {
+        detail: "wrap".to_string(),
+        source: Box::new(cause),
+    };
+    assert!(error.source().is_some());
+    assert!(
+        ChargeError::GuardViolated {
+            charge: "x",
+            detail: "y".to_string()
+        }
+        .source()
+        .is_none()
+    );
 }
 
 /// The pnml charge: a 13-place net exceeds the 2p <= 24 guard (a typed
