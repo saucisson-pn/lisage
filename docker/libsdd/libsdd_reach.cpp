@@ -146,9 +146,22 @@ int run(const char *charge, const char *tool_name) {
   auto manager = sdd::init<conf>();
   const double start = now_ms();
 
+#ifdef LIBSDD_HIERARCHICAL
+  // Hierarchical order: places grouped into modules of 4, one nested
+  // level per module - identical modules share their nested SDD (fold).
+  constexpr int MODULE_SIZE = 4;
+  obuilder ob;
+  for (int base = 0; base < p; base += MODULE_SIZE) {
+    obuilder sub;
+    const int end = (base + MODULE_SIZE < p) ? base + MODULE_SIZE : p;
+    for (int i = base; i < end; i++) sub = sub << place_identifier<conf>(i);
+    ob = ob << obuilder(place_identifier<conf>(p + base / MODULE_SIZE), sub);
+  }
+#else
   // Flat order: one level per place.
   obuilder ob;
   for (int i = 0; i < p; i++) ob = ob << place_identifier<conf>(i);
+#endif
   order ord{ob};
 
   // Initial marking: each place level maps to {marking}.
@@ -249,8 +262,10 @@ struct conf2_tuned : sdd::flat_set_default_configuration {
 
 int main(int argc, char **argv) {
   const char *charge = argc > 1 ? argv[1] : "stdin";
-#ifdef LIBSDD_FLAT
+#if defined(LIBSDD_FLAT)
   return run<conf1_tuned>(charge, "libsdd-ddd");
+#elif defined(LIBSDD_HIERARCHICAL)
+  return run<conf2_tuned>(charge, "libsdd-hsdd");
 #else
   return run<conf2_tuned>(charge, "libsdd-sdd");
 #endif

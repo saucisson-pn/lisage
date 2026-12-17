@@ -20,12 +20,13 @@ import sys
 def generate(number: int) -> str:
     if number < 3:
         raise SystemExit("n must be >= 3")
+    # One module per philosopher: its three state places plus its fork,
+    # contiguous so a hierarchical order with modules of 4 folds the ring.
     places: list[tuple[str, int]] = []
     for i in range(number):
         places.append((f"thinking_{i}", 1))
         places.append((f"hungry_{i}", 0))
         places.append((f"eating_{i}", 0))
-    for i in range(number):
         places.append((f"fork_{i}", 1))
     transitions: list[tuple[str, list[str], list[str]]] = []
     for i in range(number):

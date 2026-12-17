@@ -52,9 +52,18 @@ from scripts._shared import (
 # The witness tool set is closed (checklist section 3): a literal union
 # carries it at the type level, the parser narrows CLI tokens into it.
 Tool = Literal[
-    "oxidd", "cudd", "libddd", "sylvan", "libsdd-ddd", "libsdd-sdd", "lisage"
+    "oxidd",
+    "cudd",
+    "libddd",
+    "sylvan",
+    "libsdd-ddd",
+    "libsdd-sdd",
+    "libsdd-hsdd",
+    "lisage",
 ]
-WitnessTool = Literal["oxidd", "cudd", "libddd", "sylvan", "libsdd-ddd", "libsdd-sdd"]
+WitnessTool = Literal[
+    "oxidd", "cudd", "libddd", "sylvan", "libsdd-ddd", "libsdd-sdd", "libsdd-hsdd"
+]
 # The charge kinds of the repository's own dumper
 # (crates/bench/src/confrontation.rs), a closed set.
 ChargeKind = Literal["alea-lcg", "cnf", "pnml", "pnml-reach"]
@@ -73,6 +82,7 @@ ACCEPTED_TOOLS: tuple[Tool, ...] = (
     *WITNESS_TOOLS,
     "libsdd-ddd",
     "libsdd-sdd",
+    "libsdd-hsdd",
     "lisage",
 )
 VARIANTS: tuple[Variant, ...] = ("bdd", "reach")
@@ -154,6 +164,7 @@ WITNESS_IMAGES: dict[WitnessTool, str] = {
     # libsdd ships both flavors in one image (flat DDD + hierarchical SDD).
     "libsdd-ddd": "lisage-libsdd:latest",
     "libsdd-sdd": "lisage-libsdd:latest",
+    "libsdd-hsdd": "lisage-libsdd:latest",
 }
 WITNESS_COMMANDS: dict[WitnessTool, list[str]] = {
     "oxidd": ["oxidd_count"],
@@ -170,6 +181,7 @@ WITNESS_REACH_COMMANDS: dict[str, list[str]] = {
     "libddd": ["libddd_reach"],
     "libsdd-ddd": ["libsdd_ddd_reach"],
     "libsdd-sdd": ["libsdd_sdd_reach"],
+    "libsdd-hsdd": ["libsdd_hsdd_reach"],
 }
 
 MEASURE_KEYS = (
@@ -348,6 +360,7 @@ REACH_CHARGES: tuple[Charge, ...] = (
             "libddd",
             "libsdd-ddd",
             "libsdd-sdd",
+            "libsdd-hsdd",
             "lisage",
         ),
     ),
@@ -362,6 +375,7 @@ REACH_CHARGES: tuple[Charge, ...] = (
             "libddd",
             "libsdd-ddd",
             "libsdd-sdd",
+            "libsdd-hsdd",
             "lisage",
         ),
     ),
@@ -376,6 +390,7 @@ REACH_CHARGES: tuple[Charge, ...] = (
             "libddd",
             "libsdd-ddd",
             "libsdd-sdd",
+            "libsdd-hsdd",
             "lisage",
         ),
     ),
@@ -390,6 +405,7 @@ REACH_CHARGES: tuple[Charge, ...] = (
             "libddd",
             "libsdd-ddd",
             "libsdd-sdd",
+            "libsdd-hsdd",
             "lisage",
         ),
     ),
