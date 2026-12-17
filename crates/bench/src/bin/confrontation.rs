@@ -118,7 +118,13 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         // The measured block is the symbolic lane only; the explicit
         // oracle cross-check runs after the timer stops.
         let symbolic_started = Instant::now();
-        let (nodes, states) = match lisage_bench::reach_symbolic::reachable_symbolic(&network) {
+        let engine = std::env::var("REACH_ENGINE").unwrap_or_default();
+        let result = if engine == "relprod" {
+            lisage_bench::reach_symbolic::reachable_symbolic_relprod(&network)
+        } else {
+            lisage_bench::reach_symbolic::reachable_symbolic(&network)
+        };
+        let (nodes, states) = match result {
             Ok(measured) => measured,
             Err(error) => {
                 eprintln!("confrontation: {error}");

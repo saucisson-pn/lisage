@@ -424,8 +424,6 @@ pub fn reachable_symbolic(
         );
     }
 
-    let dbg = std::env::var("REACH_DEBUG").is_ok();
-    let t0 = std::time::Instant::now();
     // Fixpoint over a frontier: only the newly reached markings are
     // imaged each round. The image memo (per transition) and the union
     // memo persist across rounds - nodes are interned, so a memo entry
@@ -452,12 +450,6 @@ pub fn reachable_symbolic(
             image_union = union(&mut pool, image_union, image, &mut union_memo);
         }
         let next = union(&mut pool, reachable, image_union, &mut union_memo);
-        if std::env::var("REACH_DEBUG").is_ok() {
-            let mut m: HashMap<NodeId, u64, std::hash::BuildHasherDefault<FnvHasher>> = HashMap::default();
-            eprintln!("DBG round {iterations}: markings={} pool_nodes={} img_memo={} union_memo={}",
-                count_markings(&pool, next, &mut m), pool.node_count(),
-                image_memos.iter().map(|m| m.len()).sum::<usize>(), union_memo.len());
-        }
         if next == reachable {
             break;
         }
@@ -466,14 +458,278 @@ pub fn reachable_symbolic(
         reachable = next;
     }
 
-    if dbg {
-        eprintln!("DBG fixpoint: {:?} iterations={iterations} pool_nodes={}", t0.elapsed(), pool.node_count());
-    }
     let mut memo: HashMap<NodeId, u64, std::hash::BuildHasherDefault<FnvHasher>> = HashMap::default();
     let states = count_markings(&pool, reachable, &mut memo);
     let nodes = lisage_core::bdd::count_nodes(&pool, reachable).map_err(|error| ChargeError::Wrapped {
         detail: "node count failed".to_string(),
         source: Box::new(error),
+    })?;
+    Ok((nodes, states))
+}
+
+// ---------------------------------------------------------------------------
+// Relprod engine: merged transition relation over 2p interleaved levels
+// (level 2i = current place i, 2i+1 = next place i), then per round
+// image = rename_nxt_to_cur(exists_cur(relation AND frontier)).
+// ---------------------------------------------------------------------------
+
+type PairMemo = Memo<(NodeId, NodeId)>;
+
+fn and(pool: &mut MarkingPool, left: NodeId, right: NodeId, memo: &mut PairMemo) -> NodeId {
+    if left == right {
+        return left;
+    }
+    if let Some(&cached) = memo.get(&(left, right)) {
+        return cached;
+    }
+    let false_terminal = terminal(pool, false);
+    let result = match (
+        pool.resolve(left).expect("live"),
+        pool.resolve(right).expect("live"),
+    ) {
+        (Form::Terminal(a), Form::Terminal(b)) => terminal(pool, a && b),
+        (Form::Terminal(false), _) | (_, Form::Terminal(false)) => false_terminal,
+        (Form::Terminal(true), _) => right,
+        (_, Form::Terminal(true)) => left,
+        (Form::Node { level: la, arcs: aa }, Form::Node { level: lb, arcs: ab }) => {
+            if la < lb {
+                let pairs = aa
+                    .iter()
+                    .map(|(k, c)| (*k, and(pool, *c, right, memo)))
+                    .filter(|(_, c)| *c != false_terminal)
+                    .collect::<Vec<_>>();
+                if pairs.is_empty() {
+                    false_terminal
+                } else {
+                    pool.intern(ANCHOR, Form::Node { level: la, arcs: ArcRun::from_pairs(pairs) })
+                }
+            } else if lb < la {
+                let pairs = ab
+                    .iter()
+                    .map(|(k, c)| (*k, and(pool, left, *c, memo)))
+                    .filter(|(_, c)| *c != false_terminal)
+                    .collect::<Vec<_>>();
+                if pairs.is_empty() {
+                    false_terminal
+                } else {
+                    pool.intern(ANCHOR, Form::Node { level: lb, arcs: ArcRun::from_pairs(pairs) })
+                }
+            } else {
+                let mut keys: Vec<u32> = aa.keys().chain(ab.keys()).copied().collect();
+                keys.sort_unstable();
+                keys.dedup();
+                let pairs = keys
+                    .into_iter()
+                    .map(|k| {
+                        let cl = aa.get(&k).copied().unwrap_or(false_terminal);
+                        let cr = ab.get(&k).copied().unwrap_or(false_terminal);
+                        (k, and(pool, cl, cr, memo))
+                    })
+                    .filter(|(_, c)| *c != false_terminal)
+                    .collect::<Vec<_>>();
+                if pairs.is_empty() {
+                    false_terminal
+                } else {
+                    pool.intern(ANCHOR, Form::Node { level: la, arcs: ArcRun::from_pairs(pairs) })
+                }
+            }
+        }
+    };
+    memo.insert((left, right), result);
+    result
+}
+
+/// Existentially quantify the current (even) levels: result over the next
+/// (odd) levels only.
+fn exists_cur(pool: &mut MarkingPool, node: NodeId, memo: &mut Memo<NodeId>) -> NodeId {
+    if let Some(&cached) = memo.get(&node) {
+        return cached;
+    }
+    let false_terminal = terminal(pool, false);
+    let result = match pool.resolve(node).expect("live") {
+        Form::Terminal(v) => terminal(pool, v),
+        Form::Node { level, arcs } => {
+            if level.0 % 2 == 0 {
+                // current level: OR over the arcs
+                let mut acc = false_terminal;
+                let mut um = Memo::default();
+                for (_, child) in arcs.iter() {
+                    let child_ex = exists_cur(pool, *child, memo);
+                    acc = union(pool, acc, child_ex, &mut um);
+                }
+                acc
+            } else {
+                let pairs = arcs
+                    .iter()
+                    .map(|(k, c)| (*k, exists_cur(pool, *c, memo)))
+                    .filter(|(_, c)| *c != false_terminal)
+                    .collect::<Vec<_>>();
+                if pairs.is_empty() {
+                    false_terminal
+                } else {
+                    pool.intern(ANCHOR, Form::Node { level, arcs: ArcRun::from_pairs(pairs) })
+                }
+            }
+        }
+    };
+    memo.insert(node, result);
+    result
+}
+
+/// Rename the next levels (2i+1) onto the current levels (2i).
+fn rename_nxt_to_cur(pool: &mut MarkingPool, node: NodeId, memo: &mut Memo<NodeId>) -> NodeId {
+    if let Some(&cached) = memo.get(&node) {
+        return cached;
+    }
+    let false_terminal = terminal(pool, false);
+    let result = match pool.resolve(node).expect("live") {
+        Form::Terminal(v) => terminal(pool, v),
+        Form::Node { level, arcs } => {
+            let new_level = if level.0 % 2 == 1 { Level(level.0 - 1) } else { level }; // 2i+1 -> 2i
+            let pairs = arcs
+                .iter()
+                .map(|(k, c)| (*k, rename_nxt_to_cur(pool, *c, memo)))
+                .filter(|(_, c)| *c != false_terminal)
+                .collect::<Vec<_>>();
+            if pairs.is_empty() {
+                false_terminal
+            } else {
+                pool.intern(ANCHOR, Form::Node { level: new_level, arcs: ArcRun::from_pairs(pairs) })
+            }
+        }
+    };
+    memo.insert(node, result);
+    result
+}
+
+/// Symbolic reachability via the merged relation (relprod engine).
+pub fn reachable_symbolic_relprod(network: &NetworkPetri) -> Result<(u64, u64), ChargeError> {
+    let places = network.place_count();
+    if places == 0 || places > 1024 {
+        return Err(ChargeError::InvalidInput {
+            detail: format!("bad place count (p={places})"),
+        });
+    }
+    let p = places;
+    let mut weights: Vec<(Vec<u64>, Vec<u64>)> = Vec::with_capacity(network.transition_count());
+    for transition in &network.transitions {
+        let mut pre = vec![0u64; p];
+        let mut post = vec![0u64; p];
+        for arc in &network.arcs {
+            let (place, is_pre) = match (&arc.source, &arc.target) {
+                (PetriNode::Place(id), PetriNode::Transition(t)) if t == &transition.identifier => (id, true),
+                (PetriNode::Transition(t), PetriNode::Place(id)) if t == &transition.identifier => (id, false),
+                _ => continue,
+            };
+            let Some(index) = network.place_index(place) else {
+                return Err(ChargeError::InvalidInput { detail: format!("arc on unknown place {}", place.0) });
+            };
+            if is_pre { pre[index] += 1; } else { post[index] += 1; }
+        }
+        weights.push((pre, post));
+    }
+    // Per-place upper bound of the reachable markings.
+    let total_post: Vec<u64> = (0..p)
+        .map(|i| weights.iter().map(|(_, post)| post[i]).sum())
+        .collect();
+    let bound: Vec<u64> = (0..p)
+        .map(|i| network.places[i].initial_marking + total_post[i])
+        .collect();
+
+    let mut pool = Arena::new(
+        lisage_core::interface::ControllerId(0),
+        MarkingController::new(2 * p as u32),
+        Box::new(NoOperationObserver),
+    );
+
+    // Merged relation over the interleaved levels.
+    let mut relation = terminal(&mut pool, false);
+    let mut rel_memo: PairMemo = Memo::default();
+    for (pre, post) in &weights {
+        let mut node = terminal(&mut pool, true);
+        for i in (0..p).rev() {
+            let false_terminal = terminal(&mut pool, false);
+            let mut cur_arcs: Vec<(u32, NodeId)> = Vec::new();
+            for v in 0..=bound[i] {
+                let nv = if v < pre[i] {
+                    false_terminal // not enabled
+                } else {
+                    let nv = v - pre[i] + post[i];
+                    pool.intern(
+                        ANCHOR,
+                        Form::Node {
+                            level: Level(2 * i as u32 + 1),
+                            arcs: ArcRun::from_pairs([(u32::try_from(nv).unwrap(), node)]),
+                        },
+                    )
+                };
+                if nv != false_terminal {
+                    cur_arcs.push((u32::try_from(v).unwrap(), nv));
+                }
+            }
+            if cur_arcs.is_empty() {
+                node = false_terminal;
+            } else {
+                node = pool.intern(
+                    ANCHOR,
+                    Form::Node {
+                        level: Level(2 * i as u32),
+                        arcs: ArcRun::from_pairs(cur_arcs),
+                    },
+                );
+            }
+        }
+        relation = union(&mut pool, relation, node, &mut rel_memo);
+    }
+
+    // Initial marking over the current (even) levels.
+    let mut initial = terminal(&mut pool, true);
+    for i in (0..p).rev() {
+        let m = u32::try_from(network.places[i].initial_marking).unwrap();
+        initial = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(2 * i as u32),
+                arcs: ArcRun::from_pairs([(m, initial)]),
+            },
+        );
+    }
+
+    // Fixpoint over a frontier.
+    let mut reachable = initial;
+    let mut frontier = initial;
+    let mut union_memo: PairMemo = Memo::default();
+    // Persistent across rounds: nodes are interned, so a memo entry stays
+    // valid forever (same trick as the per-transition engine).
+    let mut and_memo: PairMemo = Memo::default();
+    let mut ex_memo: Memo<NodeId> = Memo::default();
+    let mut rn_memo: Memo<NodeId> = Memo::default();
+    let mut diff_memo: PairMemo = Memo::default();
+    let mut iterations = 0u32;
+    loop {
+        iterations += 1;
+        if iterations > BOUND_ITERATIONS {
+            return Err(ChargeError::GuardViolated {
+                charge: crate::confrontation::Charge::PnmlReach.label(),
+                detail: "relprod saturation did not converge".to_string(),
+            });
+        }
+        let conj = and(&mut pool, relation, frontier, &mut and_memo);
+        let quantified = exists_cur(&mut pool, conj, &mut ex_memo);
+        let image = rename_nxt_to_cur(&mut pool, quantified, &mut rn_memo);
+        let next = union(&mut pool, reachable, image, &mut union_memo);
+        if next == reachable {
+            break;
+        }
+        frontier = difference(&mut pool, next, reachable, &mut diff_memo);
+        reachable = next;
+    }
+
+    let mut memo: HashMap<NodeId, u64, std::hash::BuildHasherDefault<FnvHasher>> = HashMap::default();
+    let states = count_markings(&pool, reachable, &mut memo);
+    let nodes = lisage_core::bdd::count_nodes(&pool, reachable).map_err(|e| ChargeError::Wrapped {
+        detail: "node count failed".to_string(),
+        source: Box::new(e),
     })?;
     Ok((nodes, states))
 }
