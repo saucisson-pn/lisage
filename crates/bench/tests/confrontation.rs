@@ -341,6 +341,13 @@ fn test_shared_guards_pinned_against_mutants() {
         cross_check_symbolic_oracle(&Charge::PnmlReach, 13, 14).unwrap_err(),
         ChargeError::GuardViolated { .. }
     ));
+    // lane_threads_from: a positive integer wins, 0 / garbage / missing
+    // fall back to the disclosed default budget.
+    use lisage_bench::confrontation::lane_threads_from;
+    assert_eq!(lane_threads_from(Some("4".to_string()), 2), 4);
+    assert_eq!(lane_threads_from(Some("0".to_string()), 2), 2);
+    assert_eq!(lane_threads_from(Some("x".to_string()), 2), 2);
+    assert_eq!(lane_threads_from(None, 2), 2);
 }
 
 /// The pnml charge: a 13-place net exceeds the 2p <= 24 guard (a typed

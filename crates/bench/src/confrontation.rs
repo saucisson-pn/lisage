@@ -73,6 +73,15 @@ pub fn cross_check_symbolic_oracle(
     }
 }
 
+/// Thread budget of the measured lane, parsed from its environment value:
+/// a positive integer wins, anything else falls back to the default. In the
+/// library so the binary edge and the tests share one pinned parse.
+pub fn lane_threads_from(raw: Option<String>, default_budget: usize) -> usize {
+    raw.and_then(|value| value.parse::<usize>().ok())
+        .filter(|threads| *threads > 0)
+        .unwrap_or(default_budget)
+}
+
 impl Charge {
     /// Parses a charge name (the `dump-charge` binary edge); `None`
     /// if unknown.
@@ -174,3 +183,19 @@ pub use crate::charges::{
     load_cnf, load_pnml, load_pnml_network, load_pnml_reach, parse_cnf, reachable_count,
     serialize_charge, serialize_charge_stdin, table_cnf, table_lcg, table_relation,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::lane_threads_from;
+
+    /// The lane thread budget parse is pinned against mutants: a
+    /// positive value wins, while zero, garbage and a missing value
+    /// all fall back to the default budget.
+    #[test]
+    fn lane_threads_parse_pins_positive_and_fallback() {
+        assert_eq!(lane_threads_from(Some("4".to_string()), 2), 4);
+        assert_eq!(lane_threads_from(Some("0".to_string()), 2), 2);
+        assert_eq!(lane_threads_from(Some("many".to_string()), 2), 2);
+        assert_eq!(lane_threads_from(None, 2), 2);
+    }
+}

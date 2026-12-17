@@ -1167,3 +1167,68 @@ pub fn reachable_symbolic_relprod(network: &NetworkPetri) -> Result<(u64, u64), 
         })?;
     Ok((nodes, states))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lisage_core::interface::KeyAlgebra;
+    use std::hash::Hasher;
+
+    /// FNV-1a 64 of "hello" is pinned: the memo hasher must stay the
+    /// canonical FNV-1a (a `^` -> `&` mutant changes it).
+    #[test]
+    fn fnv_hasher_is_canonical_fnv1a() {
+        let mut hasher = FnvHasher::default();
+        hasher.write(b"hello");
+        assert_eq!(hasher.finish(), 0xa837_5b79_486d_6cd8);
+    }
+
+    /// The key algebra ranks keys by their own value.
+    #[test]
+    fn marking_keys_rank_unrank_roundtrip() {
+        let keys = MarkingKeys {
+            number_variables: 4,
+        };
+        assert_eq!(keys.rank(Level(2), &7), Some(7));
+        assert_eq!(keys.unrank(Level(2), 7), Some(7));
+        assert_eq!(keys.unrank(Level(2), u64::from(u32::MAX) + 1), None);
+    }
+
+    /// union of nodes at different levels keeps the shallower level's
+    /// arcs and unions the successors (the la < lb branch).
+    #[test]
+    fn union_across_levels_merges_correctly() {
+        let mut pool = Arena::new(
+            lisage_core::interface::ControllerId(0),
+            MarkingController::new(2),
+            Box::new(NoOperationObserver),
+        );
+        let true_t = terminal(&mut pool, true);
+        let false_t = terminal(&mut pool, false);
+        // right: level-1 node 1 -> true
+        let right = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(1),
+                arcs: ArcRun::from_pairs([(1, true_t)]),
+            },
+        );
+        // left: level-0 node with arcs 0 -> false, 2 -> true
+        let left = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(0),
+                arcs: ArcRun::from_pairs([(0, false_t), (2, true_t)]),
+            },
+        );
+        let mut memo: PairMemo = PairMemo::default();
+        let merged = union(&mut pool, left, right, &mut memo);
+        let mut count_memo: HashMap<NodeId, u64, std::hash::BuildHasherDefault<FnvHasher>> =
+            HashMap::default();
+        // markings: (0, *) with level-1 value 1 -> true, and (2, *) -> true:
+        // paths: 0->1 (via right), 2->1 (right), 2->... left's arc 2->true
+        // merged = level0 {0: union(false, right)=right, 2: union(true, right)=true}
+        // count = paths: 0->1->true (1) + 2->true (1) = 2
+        assert_eq!(count_markings(&pool, merged, &mut count_memo), 2);
+    }
+}
