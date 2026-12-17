@@ -23,6 +23,7 @@ next free, recorded in this map before the pull request opens.
 | 0112 | Two-tier mutation gate: diff-scoped per PR, full audit periodic | CI discipline | draft (date-opened 2026-12-12, PR #91 follow-up) |
 | 0111 | Web surface for lisage.linard.fr | M7-1 (moved from draft to accepted at M10-2) | proposed |
 | 0113 | Independent pools and the merge of their reachable forms (M2-17) | M2-17 | draft (date-opened 2026-12-15, issue #29) |
+| 0114 | Measurement data (bench/traces, bench/results) excluded from the review bundle like tests | PR #187 | draft (date-opened 2026-12-17, issue #167) |
 
 Correspondence with the original repository's project ADRs (old to new):
 
