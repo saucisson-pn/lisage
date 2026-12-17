@@ -177,6 +177,16 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                         tower.residual_diversity,
                     );
                 }
+                // The count prints as an exact integer while it fits
+                // u128, as a float beyond, and as null beyond f64
+                // (n > ~1020): always a valid JSON number or null.
+                let satisfactions_json = match tower.states {
+                    lisage_bench::hsdd::RingCount::Exact(value) => value.to_string(),
+                    lisage_bench::hsdd::RingCount::Approx(value) if value.is_finite() => {
+                        format!("{value:e}")
+                    }
+                    lisage_bench::hsdd::RingCount::Approx(_) => "null".to_string(),
+                };
                 let variant_label = if representation == "tower-sweep" {
                     "reach-tower-sweep"
                 } else {
@@ -187,7 +197,7 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                     charge.label(),
                     peak_rss_kib(),
                     tower.dd_nodes,
-                    tower.states
+                    satisfactions_json
                 );
                 return ExitCode::SUCCESS;
             }
@@ -295,9 +305,11 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                 ),
             );
         }
-        if let Err(failure) =
-            cross_check_oracle(argument, u128::from(states), network.place_count())
-        {
+        if let Err(failure) = cross_check_oracle(
+            argument,
+            lisage_bench::hsdd::RingCount::Exact(u128::from(states)),
+            network.place_count(),
+        ) {
             eprintln!("confrontation: {failure}");
             return ExitCode::FAILURE;
         }
@@ -365,7 +377,11 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
 /// reported on stderr, never silent.
 const ORACLE_PLACE_BOUND: usize = 48;
 
-fn cross_check_oracle(argument: &str, counted: u128, place_count: usize) -> Result<(), String> {
+fn cross_check_oracle(
+    argument: &str,
+    counted: lisage_bench::hsdd::RingCount,
+    place_count: usize,
+) -> Result<(), String> {
     match std::env::var("REACH_ORACLE").as_deref() {
         Ok("off") => {
             eprintln!("confrontation: explicit oracle cross-check skipped (REACH_ORACLE=off)");
@@ -381,7 +397,7 @@ fn cross_check_oracle(argument: &str, counted: u128, place_count: usize) -> Resu
         _ => {}
     }
     match load_pnml_reach(argument) {
-        Ok(oracle) if u128::from(oracle) == counted => Ok(()),
+        Ok(oracle) if counted == lisage_bench::hsdd::RingCount::Exact(u128::from(oracle)) => Ok(()),
         Ok(oracle) => Err(format!(
             "symbolic lane counted {counted} reachable markings, the explicit oracle counts {oracle}"
         )),

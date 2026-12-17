@@ -18,8 +18,8 @@ use lisage_core::interface::{ArcRun, Form, Level, NodeId, Pool};
 use lisage_core::transduction::ANCHOR;
 
 use crate::hsdd::{
-    ErrorHsdd, LIMIT_POSITIONS, build_module, build_ring, count_ring, coupling, pool_tower,
-    read_cells,
+    ErrorHsdd, LIMIT_POSITIONS, RingCount, build_module, build_ring, count_ring, coupling,
+    pool_tower, read_cells,
 };
 
 /// Level of the saturation node above the ring (the firing set as a
@@ -36,20 +36,21 @@ pub struct TowerReach {
     /// Distinct residual functions per position (the module cells):
     /// constant in n - the key diagnostic.
     pub residual_diversity: u64,
-    /// Reachable markings, computed by the structural fold (u128: the
-    /// count overflows u64 around n=45, the structure stays constant).
-    pub states: u128,
+    /// Reachable markings, computed by the structural fold (exact u128,
+    /// f64 approximation beyond n~88; the structure stays constant).
+    pub states: RingCount,
 }
 
 /// Build the saturation node above the ring: one arc whose key is the
-/// firing set (the bitmask of the 3n events of the ring) pointing at
-/// the ring root - the record of the saturated instance.
+/// firing count (the 3n events of the ring, carried as data - not a
+/// bitmask) pointing at the ring root - the record of the saturated
+/// instance.
 fn build_saturation(
     pool: &mut lisage_core::arena::Arena<crate::hsdd::TowerController>,
     ring: NodeId,
     n: u64,
 ) -> NodeId {
-    let firings = (1u64 << (3 * n)) - 1;
+    let firings = 3 * n; // event count as arc data, not a bitmask
     pool.intern(
         ANCHOR,
         Form::Node {
@@ -306,8 +307,9 @@ pub struct RingSaturation {
     /// independent of n).
     pub sweeps_to_fixpoint: usize,
     /// Reachable circular words, counted by the forward DP over the
-    /// positions closed by the wrap-around pair (u128, same reason).
-    pub states: u128,
+    /// positions closed by the wrap-around pair (exact u128, f64
+    /// approximation beyond n~88).
+    pub states: RingCount,
     /// Nodes of the tower DD itself (constant in n).
     pub dd_nodes: u64,
     /// Cells of the module derived by the generalist engine.
@@ -386,6 +388,7 @@ pub fn saturate_ring_bottom_up(
                 .collect()
         })
         .collect();
+    let mut overflow = false;
     for &allowed_here in &sets[1..] {
         // next_ways[s][c] = sum_p ways[s][p] * adjacent[p][c]
         let mut next_ways = vec![vec![0u128; k]; k];
@@ -397,7 +400,13 @@ pub fn saturate_ring_bottom_up(
                 let mut acc = 0u128;
                 for p in 0..k {
                     if adjacent[p][c] {
-                        acc += ways[s][p];
+                        acc = match acc.checked_add(ways[s][p]) {
+                            Some(sum) => sum,
+                            None => {
+                                overflow = true;
+                                0
+                            }
+                        };
                     }
                 }
                 next_ways[s][c] = acc;
@@ -406,8 +415,65 @@ pub fn saturate_ring_bottom_up(
         ways = next_ways;
     }
     // Close the ring: (w_{n-1}, w_0) must be legal - the trace of
-    // ways . adjacent over the start cell.
-    let mut states: u128 = 0;
+    // ways . adjacent over the start cell. On u128 overflow, redo the
+    // DP in f64 and report an approximation.
+    let states = if !overflow {
+        let mut total: Option<u128> = Some(0);
+        for s in 0..k {
+            if sets[0] & (1 << s) == 0 {
+                continue;
+            }
+            for last in 0..k {
+                if sets[n_positions - 1] & (1 << last) != 0 && adjacent[last][s] {
+                    total = total.and_then(|acc| acc.checked_add(ways[s][last]));
+                }
+            }
+        }
+        match total {
+            Some(total) => RingCount::Exact(total),
+            None => sweep_dp_f64(&sets, &adjacent, k, n_positions),
+        }
+    } else {
+        sweep_dp_f64(&sets, &adjacent, k, n_positions)
+    };
+    let dd_nodes = reach_tower(n)?.dd_nodes;
+    Ok(RingSaturation {
+        sweeps_to_fixpoint: sweeps,
+        states,
+        dd_nodes,
+        module_cells: k,
+    })
+}
+
+/// f64 fallback of the forward DP: same sweep, floating point, for ring
+/// sizes whose exact count overflows u128 (n > ~88).
+fn sweep_dp_f64(sets: &[u32], adjacent: &[Vec<bool>], k: usize, n_positions: usize) -> RingCount {
+    let mut ways: Vec<Vec<f64>> = (0..k)
+        .map(|s| {
+            (0..k)
+                .map(|c| f64::from(s == c && sets[0] & (1 << c) != 0))
+                .collect()
+        })
+        .collect();
+    for &allowed_here in &sets[1..] {
+        let mut next_ways = vec![vec![0.0f64; k]; k];
+        for s in 0..k {
+            for c in 0..k {
+                if allowed_here & (1 << c) == 0 {
+                    continue;
+                }
+                let mut acc = 0.0f64;
+                for p in 0..k {
+                    if adjacent[p][c] {
+                        acc += ways[s][p];
+                    }
+                }
+                next_ways[s][c] = acc;
+            }
+        }
+        ways = next_ways;
+    }
+    let mut states = 0.0f64;
     for s in 0..k {
         if sets[0] & (1 << s) == 0 {
             continue;
@@ -418,11 +484,5 @@ pub fn saturate_ring_bottom_up(
             }
         }
     }
-    let dd_nodes = reach_tower(n)?.dd_nodes;
-    Ok(RingSaturation {
-        sweeps_to_fixpoint: sweeps,
-        states,
-        dd_nodes,
-        module_cells: k,
-    })
+    RingCount::Approx(states)
 }

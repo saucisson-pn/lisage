@@ -83,3 +83,14 @@ Co-Authored-By: Mistral Vibe <vibe@mistral.ai>
   fits u128. The misleading "instantiation bound" error on overflow was
   replaced by a dedicated (then removed) variant during the widening.
   Suite: 168 passed, 4 skipped.
+
+## Structural bound lifted: the instantiation arc key is n, not a bitmask
+
+- `build_ring` now stores the ring size n as plain arc data (Key stays
+  u64, LIMIT_POSITIONS 2^20); the HSDD-spike 63-position bitmask limit is
+  gone, as is the saturation node's `(1<<(3n))-1` key (now 3n as data).
+  lisage sweep now runs the same parameters as libsdd-hsdd: to n1024
+  (6 nodes, 3.3 ms, 26 MiB at n1024 vs hsdd 4104 nodes, 2.27 s, 45 MiB).
+- Count type RingCount: exact u128 to n~88, f64 approximation beyond,
+  null beyond f64 (n>~1020); counts match libsdd-hsdd's big numbers at
+  n96/n128/n256/n512. Suite: 168 passed, 4 skipped.

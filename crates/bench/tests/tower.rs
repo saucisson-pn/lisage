@@ -3,6 +3,7 @@
 //! count in n over the range 4..=16.
 
 use lisage_bench::charges::{load_pnml_network, reachable_count};
+use lisage_bench::hsdd::RingCount;
 use lisage_bench::reach_symbolic::reachable_symbolic;
 use lisage_bench::tower_reach::{reach_tower, tower_ring_size};
 
@@ -17,7 +18,7 @@ fn test_tower_counts_match_the_flat_oracle() {
         let tower = reach_tower(u64::from(n)).expect("tower");
         assert_eq!(
             tower.states,
-            u128::from(oracle),
+            RingCount::Exact(u128::from(oracle)),
             "bijection broken at n={n}"
         );
     }
@@ -43,7 +44,7 @@ fn test_tower_dd_nodes_constant_in_n() {
     }
     // The counts still grow with n (no symmetry reduction: the
     // markings stay distinguished, only the representation is shared).
-    let states: Vec<u128> = counts.iter().map(|(_, _, _, s)| *s).collect();
+    let states: Vec<f64> = counts.iter().map(|(_, _, _, s)| s.value_f64()).collect();
     assert!(states.windows(2).all(|w| w[1] > w[0]), "states grow with n");
 }
 
@@ -94,7 +95,7 @@ fn test_tower_saturation_engines_compute_the_module() {
             let oracle = reachable_count(&network).expect("explicit oracle");
             assert_eq!(
                 tower.states,
-                u128::from(oracle),
+                RingCount::Exact(u128::from(oracle)),
                 "saturated tower bijection ({variant:?}, n={n})"
             );
         }
@@ -137,7 +138,7 @@ fn test_tower_bottom_up_saturation_matches_fold_and_oracle() {
             let oracle = reachable_count(&network).expect("explicit oracle");
             assert_eq!(
                 saturated.states,
-                u128::from(oracle),
+                RingCount::Exact(u128::from(oracle)),
                 "bottom-up saturation == flat oracle ({variant:?}, n={n})"
             );
         }

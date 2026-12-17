@@ -135,6 +135,14 @@ anywhere, and lisage has the lowest floor"** - not "3x less memory than
 libsdd": the gap to libsdd (9.4 MiB) is arena preallocation vs process floor,
 not an algorithmic memory advantage.
 
+## Same parameters on both sides (2026-12-17, after the key change)
+
+- The instantiation arc key now carries n as plain data (not a bitmask),
+  so lisage and libsdd-hsdd run the SAME n values: sweep to n1024 with
+  6 nodes / 3.3 ms / 26 MiB; hsdd 4n+8 nodes / 2.27 s / 45 MiB at n1024.
+  Counts agree (exact both sides to n63; f64 approximations beyond,
+  e.g. n512: 3.0356455339750066e223 vs hsdd 3.0356455339750083e223).
+
 ## pnml_mini ceiling raised + what libsdd-hsdd really encodes (2026-12-17)
 
 - `pnml_mini` (all four docker copies) now accepts up to 4096 places - the
