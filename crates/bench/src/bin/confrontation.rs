@@ -131,9 +131,9 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
     };
     let time_ms = started.elapsed().as_secs_f64() * 1000.0;
     println!(
-        "{{\"tool\":\"lisage\",\"variant\":\"classic-bdd\",\"charge\":\"{}\",\"parameters\":\"{}\",\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+        "{{\"tool\":\"lisage\",\"variant\":\"bdd\",\"charge\":\"{}\",\"parameters\":{{\"n\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
         charge.label(),
-        escape_json(argument),
+        number_variables,
         time_ms,
         peak_rss_kib(),
         nodes,
@@ -180,12 +180,6 @@ fn charge_table(charge: &Charge, argument: &str) -> Result<(u32, Vec<bool>), Cha
         Charge::Cnf => load_cnf(argument),
         Charge::Pnml => load_pnml(argument),
     }
-}
-
-/// Escapes a string for the JSON protocol line (the charge arguments
-/// are plain paths; the escape stays minimal and honest).
-fn escape_json(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 /// Peak resident set of the process in KiB - the whole-process peak
