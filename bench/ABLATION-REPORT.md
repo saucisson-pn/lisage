@@ -134,3 +134,42 @@ is at the process floor. The defensible conclusion is **"no memory anomaly
 anywhere, and lisage has the lowest floor"** - not "3x less memory than
 libsdd": the gap to libsdd (9.4 MiB) is arena preallocation vs process floor,
 not an algorithmic memory advantage.
+
+## pnml_mini ceiling raised + what libsdd-hsdd really encodes (2026-12-17)
+
+- `pnml_mini` (all four docker copies) now accepts up to 4096 places - the
+  old `> 63` was a shared parser constant, not a structural limit. The lanes
+  that keep places in u64 bitmasks now enforce their own structural bound:
+  `cudd_reach` / `sylvan_reach` refuse > 64 places with an explicit message
+  (verified: n20 rejected), oxidd keeps its `2p <= 128` bound. The
+  index-based lanes (libsdd, libddd) go as high as the parser allows.
+- **The harness encodes the paper's figure-3 base encoding, not the
+  section-7 recursive fold.** Verified in `docker/libsdd/libsdd_reach.cpp`
+  (`LIBSDD_HIERARCHICAL`): one nested level per 4-place module, composed
+  linearly (`ob = ob << obuilder(position_var, sub)` per module) - one
+  level of hierarchy, shared module DDDs referenced by arc labels, exactly
+  the paper's base encoding. There is no balanced parenthesization anywhere
+  in the lane. The depth argument confirms it from the measurements:
+  n10 (8+2) and n12 (8+4) have the same depth under balanced folding, yet
+  the harness counts 48 and 56 nodes. Measured node counts are exactly
+  **4n+8** at every n (32/48/56/64/72/88/104/136/200/260 for n6..n63) - the
+  linear regime of figure 3, with the shared module and per-position outer
+  variables (the correction to the earlier "copied module" reading: the
+  internal DDD nodes ARE shared; what costs 4n is the outer column).
+  The O(log n) recursive-folding claim of the paper (section 7, very
+  symmetric systems) remains **neither measured nor falsified**: pinning it
+  down needs a harness expressing the balanced fold; n16/n24 would then
+  separate the two slopes (4n+8 vs ~const x log2 n).
+- Extended head-to-head (10 reps, medians, docker 1 GiB cap vs release binary,
+  oracle off): libsdd-hsdd n16 1.16 ms/72 nodes, n20 1.33/88, n24 1.59/104,
+  n32 2.46/136, n48 4.07/200, n63 6.17/260, RSS ~9.8-10.3 MiB (arena);
+  lisage sweep n16 0.167 ms/6 nodes, n20 0.142/6, RSS ~3.8-3.9 MiB, counts
+  exact and equal to hsdd's big-number counts (9 634 304 at n16,
+  536 754 176 at n20). lisage sweep is ~8-9x faster at n20 and constant-size;
+  it refuses n > 20 (count overflows u64 - clean error, documented limit).
+- Consolidated representation scale: O(n) at 18/philosopher (flat lanes),
+  O(n) at 4/philosopher = 4n+8 (SDD one level, figure 3, measured), O(log n)
+  (recursive fold, claimed by the paper, not measured), O(1) at 6 nodes
+  (lisage tower in-arc, measured). No SDD bar reaches the constant because
+  in the SDD the positions stay structural variables (at best folded to
+  log); the lisage in-arc puts the whole position set in one arc's data.

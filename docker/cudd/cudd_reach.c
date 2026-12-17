@@ -128,6 +128,11 @@ int main(int argc, char **argv) {
     /* Library initialization, outside the measured block. */
     PnmlNet net;
     if (pnml_mini_parse(&net) != 0) return 1;
+    /* Structural limit of this lane: pre/post masks are u64, one bit per place. */
+    if (net.place_count > 64) {
+        fprintf(stderr, "cudd_reach: u64 place masks support at most 64 places (got %zu)\n", net.place_count);
+        return 1;
+    }
     int p = (int)net.place_count;
     int n = 2 * p;
     DdManager *manager = Cudd_Init(
