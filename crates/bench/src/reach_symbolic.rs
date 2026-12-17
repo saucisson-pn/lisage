@@ -13,7 +13,7 @@ use std::collections::HashMap;
 /// FNV-1a hasher: the memo maps are keyed by interned node ids, a plain
 /// integer hash is enough and much cheaper than the default SipHash.
 #[derive(Default)]
-pub(crate) struct FnvHasher(u64);
+pub struct FnvHasher(u64);
 
 impl std::hash::Hasher for FnvHasher {
     fn finish(&self) -> u64 {
@@ -35,7 +35,7 @@ impl std::hash::Hasher for FnvHasher {
     }
 }
 
-pub(crate) type Memo<K> = HashMap<K, NodeId, std::hash::BuildHasherDefault<FnvHasher>>;
+pub type Memo<K> = HashMap<K, NodeId, std::hash::BuildHasherDefault<FnvHasher>>;
 
 // Operation trace export (M11-8, issue #167): per-op counters, dumped as
 // one JSON line on stderr when REACH_STATS=1.
@@ -232,7 +232,7 @@ impl Controller for MarkingController {
 /// The pool of the lane: an integer-keyed DD arena.
 pub type MarkingPool = Arena<MarkingController>;
 
-pub(crate) fn terminal(pool: &mut MarkingPool, value: bool) -> NodeId {
+pub fn terminal(pool: &mut MarkingPool, value: bool) -> NodeId {
     pool.intern(ANCHOR, Form::Terminal(value))
 }
 
@@ -315,7 +315,7 @@ pub(crate) fn image(
 
 /// Union of two DD nodes: the merge walks the shallower level first,
 /// a missing arc on one side reads as the false terminal.
-pub(crate) fn union(
+pub fn union(
     pool: &mut MarkingPool,
     left: NodeId,
     right: NodeId,

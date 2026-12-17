@@ -7,10 +7,10 @@
   "parameters": {},
   "stats_enabled": true,
   "repeats": 10,
-  "time_ms": 0.291,
-  "time_min_ms": 0.284,
-  "time_max_ms": 0.407,
-  "time_stats_off_ms": 0.272,
+  "time_ms": 0.43,
+  "time_min_ms": 0.405,
+  "time_max_ms": 0.504,
+  "time_stats_off_ms": 0.273,
   "ops": [
     {
       "op": "difference",
@@ -34,7 +34,15 @@
       "hits": 46,
       "misses": 284,
       "nodes": 0,
-      "time_ms": 0.49
+      "time_ms": 0.495
+    },
+    {
+      "op": "memo_invalidate",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
     },
     {
       "op": "union",

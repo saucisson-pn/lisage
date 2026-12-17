@@ -7,10 +7,10 @@
   "parameters": {},
   "stats_enabled": true,
   "repeats": 10,
-  "time_ms": 1.571,
-  "time_min_ms": 1.521,
-  "time_max_ms": 1.754,
-  "time_stats_off_ms": 1.37,
+  "time_ms": 1.765,
+  "time_min_ms": 1.726,
+  "time_max_ms": 1.944,
+  "time_stats_off_ms": 1.42,
   "ops": [
     {
       "op": "difference",
@@ -34,7 +34,15 @@
       "hits": 496,
       "misses": 2260,
       "nodes": 0,
-      "time_ms": 15.577
+      "time_ms": 16.328
+    },
+    {
+      "op": "memo_invalidate",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
     },
     {
       "op": "union",
@@ -42,7 +50,7 @@
       "hits": 131,
       "misses": 517,
       "nodes": 0,
-      "time_ms": 0.925
+      "time_ms": 0.949
     }
   ],
   "firings_by_level": [

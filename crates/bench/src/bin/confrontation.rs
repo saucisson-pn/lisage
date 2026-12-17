@@ -187,8 +187,31 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
             let rounds = trace.rounds.load(relaxed);
             let engine_name =
                 std::env::var("REACH_ENGINE").unwrap_or_else(|_| "frontier".to_string());
+            // op_annotations and memo_invalidate are filled only by the
+            // saturation engines (iteration 2 of issue #167).
+            let (op_annotations, memo_invalidate) =
+                match lisage_bench::saturation::SaturationTrace::global().stats() {
+                    Some(guard) => {
+                        let stats = guard.as_ref().expect("installed");
+                        let annotations = stats
+                            .op_annotations
+                            .iter()
+                            .map(|(index, reads_below_writes)| {
+                                format!(
+                                    "{{\"op\":{index},\"reads_below_writes\":{reads_below_writes}}}"
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join(",");
+                        (
+                            format!("[{annotations}]"),
+                            stats.memo_invalidate.load(relaxed),
+                        )
+                    }
+                    None => ("[]".to_string(), 0),
+                };
             eprintln!(
-                "{{\"schema\":\"v2\",\"tool\":\"lisage\",\"engine\":\"{engine_name}\",\"model\":\"{argument}\",\"charge\":\"{}\",\"parameters\":{{}},\"stats_enabled\":true,\"repeats\":1,\"time_ms\":{symbolic_time_ms:.3},\"time_min_ms\":{symbolic_time_ms:.3},\"time_max_ms\":{symbolic_time_ms:.3},\"time_stats_off_ms\":{symbolic_time_ms:.3},\"ops\":[{},{},{},{}],\"firings_by_level\":{firings}}}",
+                "{{\"schema\":\"v2\",\"tool\":\"lisage\",\"engine\":\"{engine_name}\",\"model\":\"{argument}\",\"charge\":\"{}\",\"parameters\":{{}},\"stats_enabled\":true,\"repeats\":1,\"time_ms\":{symbolic_time_ms:.3},\"time_min_ms\":{symbolic_time_ms:.3},\"time_max_ms\":{symbolic_time_ms:.3},\"time_stats_off_ms\":{symbolic_time_ms:.3},\"ops\":[{},{},{},{},{{\"op\":\"memo_invalidate\",\"calls\":{memo_invalidate},\"hits\":null,\"misses\":null,\"nodes\":0,\"time_ms\":0.0}}],\"firings_by_level\":{firings},\"op_annotations\":{op_annotations}}}",
                 charge.label(),
                 dump("image", &trace.image),
                 dump("union", &trace.union),
