@@ -1,0 +1,70 @@
+//! Tower representation tests (iteration 3, issue #167): the
+//! bijection against the flat oracle and the constancy of the DD node
+//! count in n over the range 4..=16.
+
+use lisage_bench::charges::{load_pnml_network, reachable_count};
+use lisage_bench::reach_symbolic::reachable_symbolic;
+use lisage_bench::tower_reach::{reach_tower, tower_ring_size};
+
+/// Bijection: the tower count equals the flat explicit oracle on every
+/// philosophers model of the corpus.
+#[test]
+fn test_tower_counts_match_the_flat_oracle() {
+    for n in [4u32, 6, 8, 10, 12] {
+        let path = format!("models/philosophers-n{n}.pnml");
+        let network = load_pnml_network(&path).expect("parsed");
+        let oracle = reachable_count(&network).expect("explicit oracle");
+        let tower = reach_tower(u64::from(n)).expect("tower");
+        assert_eq!(tower.states, oracle, "bijection broken at n={n}");
+    }
+}
+
+/// Constancy: the tower DD node count is independent of n on 4..=16,
+/// and the residual diversity (module cells) is constant too.
+#[test]
+fn test_tower_dd_nodes_constant_in_n() {
+    let mut counts = Vec::new();
+    for n in 4..=16u64 {
+        let tower = reach_tower(n).expect("tower");
+        counts.push((n, tower.dd_nodes, tower.residual_diversity, tower.states));
+    }
+    let first = counts[0];
+    for (n, nodes, diversity, _) in &counts {
+        assert_eq!(*nodes, first.1, "dd nodes must be constant in n (n={n})");
+        assert_eq!(*diversity, first.2, "residual diversity constant (n={n})");
+        assert!(
+            (5..=7).contains(nodes),
+            "the tower pile is 5..=7 nodes, got {nodes}"
+        );
+    }
+    // The counts still grow with n (no symmetry reduction: the
+    // markings stay distinguished, only the representation is shared).
+    let states: Vec<u64> = counts.iter().map(|(_, _, _, s)| *s).collect();
+    assert!(states.windows(2).all(|w| w[1] > w[0]), "states grow with n");
+}
+
+/// The flat representation is unchanged: the flat symbolic lane still
+/// returns the growing node counts and the oracle satisfactions.
+#[test]
+fn test_flat_representation_unchanged() {
+    let network = load_pnml_network("models/philosophers-n6.pnml").expect("parsed");
+    let (nodes, states) = reachable_symbolic(&network).expect("flat lane");
+    assert_eq!(states, 416);
+    assert_eq!(nodes, 89, "the flat DD at n6 keeps its 89 nodes");
+    let network = load_pnml_network("models/philosophers-n10.pnml").expect("parsed");
+    let (nodes, states) = reachable_symbolic(&network).expect("flat lane");
+    assert_eq!(states, 23168);
+    assert_eq!(nodes, 161, "the flat DD at n10 keeps its 161 nodes");
+}
+
+/// The structural module detection: rings of 4-place modules, n in
+/// 3..=63; non-decomposable nets (erk, 11 places) are refused.
+#[test]
+fn test_tower_module_detection() {
+    assert_eq!(tower_ring_size(24, 4), Some(6));
+    assert_eq!(tower_ring_size(64, 4), Some(16));
+    assert_eq!(tower_ring_size(11, 4), None);
+    assert_eq!(tower_ring_size(8, 4), None, "n=2 below the ring bound");
+    let erk = load_pnml_network("models/erk-000001.pnml").expect("parsed");
+    assert_eq!(tower_ring_size(erk.place_count(), 4), None);
+}

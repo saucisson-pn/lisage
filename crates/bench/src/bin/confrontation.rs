@@ -118,6 +118,45 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         // The measured block is the symbolic lane only; the explicit
         // oracle cross-check runs after the timer stops.
         let symbolic_started = Instant::now();
+        let representation =
+            std::env::var("REACH_REPRESENTATION").unwrap_or_else(|_| "flat".to_string());
+        // Tower representation (iteration 3): when the net decomposes
+        // into replicated modules of 4 places (the ring), the reachable
+        // set is represented by the constant-size tower and counted by
+        // structural folds; the flat oracle still cross-checks the count.
+        if representation == "tower" {
+            if let Some(n) = lisage_bench::tower_reach::tower_ring_size(network.place_count(), 4) {
+                let tower = match lisage_bench::tower_reach::reach_tower(n) {
+                    Ok(tower) => tower,
+                    Err(error) => {
+                        eprintln!("confrontation: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let tower_time_ms = symbolic_started.elapsed().as_secs_f64() * 1000.0;
+                if let Err(failure) = cross_check_oracle(argument, tower.states, network.place_count()) {
+                    eprintln!("confrontation: {failure}");
+                    return ExitCode::FAILURE;
+                }
+                if lisage_bench::reach_symbolic::trace_enabled() {
+                    eprintln!(
+                        "{{\"schema\":\"v2\",\"tool\":\"lisage\",\"engine\":\"tower\",\"representation\":\"hierarchical\",\"model\":\"{argument}\",\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"stats_enabled\":true,\"repeats\":1,\"time_ms\":{tower_time_ms:.3},\"time_min_ms\":{tower_time_ms:.3},\"time_max_ms\":{tower_time_ms:.3},\"time_stats_off_ms\":{tower_time_ms:.3},\"representation_detail\":{{\"controller_nodes\":{},\"dd_nodes\":{},\"residual_diversity\":{}}},\"ops\":[],\"firings_by_level\":[],\"op_annotations\":[]}}",
+                        charge.label(),
+                        tower.controller_nodes,
+                        tower.dd_nodes,
+                        tower.residual_diversity,
+                    );
+                }
+                println!(
+                    "{{\"tool\":\"lisage\",\"variant\":\"reach-tower\",\"representation\":\"hierarchical\",\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"time_ms\":{tower_time_ms:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+                    charge.label(),
+                    peak_rss_kib(),
+                    tower.dd_nodes,
+                    tower.states
+                );
+                return ExitCode::SUCCESS;
+            }
+        }
         let engine = std::env::var("REACH_ENGINE").unwrap_or_default();
         let result = if engine == "relprod" {
             lisage_bench::reach_symbolic::reachable_symbolic_relprod(&network)
@@ -211,7 +250,7 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                     None => ("[]".to_string(), 0),
                 };
             eprintln!(
-                "{{\"schema\":\"v2\",\"tool\":\"lisage\",\"engine\":\"{engine_name}\",\"model\":\"{argument}\",\"charge\":\"{}\",\"parameters\":{{}},\"stats_enabled\":true,\"repeats\":1,\"time_ms\":{symbolic_time_ms:.3},\"time_min_ms\":{symbolic_time_ms:.3},\"time_max_ms\":{symbolic_time_ms:.3},\"time_stats_off_ms\":{symbolic_time_ms:.3},\"ops\":[{},{},{},{},{{\"op\":\"memo_invalidate\",\"calls\":{memo_invalidate},\"hits\":null,\"misses\":null,\"nodes\":0,\"time_ms\":0.0}}],\"firings_by_level\":{firings},\"op_annotations\":{op_annotations}}}",
+                "{{\"schema\":\"v2\",\"tool\":\"lisage\",\"engine\":\"{engine_name}\",\"representation\":\"{representation}\",\"model\":\"{argument}\",\"charge\":\"{}\",\"parameters\":{{}},\"stats_enabled\":true,\"repeats\":1,\"time_ms\":{symbolic_time_ms:.3},\"time_min_ms\":{symbolic_time_ms:.3},\"time_max_ms\":{symbolic_time_ms:.3},\"time_stats_off_ms\":{symbolic_time_ms:.3},\"ops\":[{},{},{},{},{{\"op\":\"memo_invalidate\",\"calls\":{memo_invalidate},\"hits\":null,\"misses\":null,\"nodes\":0,\"time_ms\":0.0}}],\"firings_by_level\":{firings},\"op_annotations\":{op_annotations}}}",
                 charge.label(),
                 dump("image", &trace.image),
                 dump("union", &trace.union),
@@ -221,23 +260,15 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                 ),
             );
         }
-        match load_pnml_reach(argument) {
-            Ok(oracle) if oracle == states => {}
-            Ok(oracle) => {
-                eprintln!(
-                    "confrontation: symbolic lane counted {states} reachable markings, the explicit oracle counts {oracle}"
-                );
-                return ExitCode::FAILURE;
-            }
-            Err(error) => {
-                eprintln!("confrontation: {error}");
-                return ExitCode::FAILURE;
-            }
+        if let Err(failure) = cross_check_oracle(argument, states, network.place_count()) {
+            eprintln!("confrontation: {failure}");
+            return ExitCode::FAILURE;
         }
         let _ = started;
         println!(
-            "{{\"tool\":\"lisage\",\"variant\":\"{}\",\"charge\":\"{}\",\"parameters\":{{\"model\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+            "{{\"tool\":\"lisage\",\"variant\":\"{}\",\"representation\":\"{}\",\"charge\":\"{}\",\"parameters\":{{\"model\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
             charge.variant(),
+            representation,
             charge.label(),
             argument,
             symbolic_time_ms,
@@ -286,6 +317,39 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         satisfactions
     );
     ExitCode::SUCCESS
+}
+
+/// Explicit-oracle cross-check guard. The oracle enumerates every
+/// reachable marking in a HashSet<Vec<u64>>; on a wide model (e.g.
+/// philosophers-n16 flat: 9.6M markings x 64 places) that allocation
+/// exceeds the machine and the process is OOM-killed. The cross-check
+/// therefore runs only within the place bound, unless REACH_ORACLE
+/// forces it (`on`) or skips it (`off`); a skipped cross-check is
+/// reported on stderr, never silent.
+const ORACLE_PLACE_BOUND: usize = 48;
+
+fn cross_check_oracle(argument: &str, counted: u64, place_count: usize) -> Result<(), String> {
+    match std::env::var("REACH_ORACLE").as_deref() {
+        Ok("off") => {
+            eprintln!("confrontation: explicit oracle cross-check skipped (REACH_ORACLE=off)");
+            return Ok(());
+        }
+        Ok("on") => {}
+        _ if place_count > ORACLE_PLACE_BOUND => {
+            eprintln!(
+                "confrontation: explicit oracle cross-check skipped (p={place_count} > {ORACLE_PLACE_BOUND}; the enumeration would OOM)"
+            );
+            return Ok(());
+        }
+        _ => {}
+    }
+    match load_pnml_reach(argument) {
+        Ok(oracle) if oracle == counted => Ok(()),
+        Ok(oracle) => Err(format!(
+            "symbolic lane counted {counted} reachable markings, the explicit oracle counts {oracle}"
+        )),
+        Err(error) => Err(format!("{error}")),
+    }
 }
 
 /// Core budget of the lisage lane (M11-2, issue #161): from

@@ -27,6 +27,7 @@ pub mod pnml;
 pub mod reach_symbolic;
 pub mod saturation;
 pub mod sdd;
+pub mod tower_reach;
 pub mod triptych;
 pub mod window;
 pub mod witness_bdd;

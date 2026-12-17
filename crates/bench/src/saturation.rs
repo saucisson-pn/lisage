@@ -641,7 +641,7 @@ pub fn demo_saturate(
     variant: SaturationVariant,
     places: usize,
 ) -> (NodeId, StatsSnapshot) {
-    let mut ops: Vec<LocalOp> = demo_ops
+    let ops: Vec<LocalOp> = demo_ops
         .into_iter()
         .map(|demo| {
             let mut op = LocalOp {
