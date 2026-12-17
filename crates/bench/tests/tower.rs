@@ -95,3 +95,45 @@ fn test_tower_saturation_engines_compute_the_module() {
         }
     }
 }
+
+/// Bottom-up saturation on the cyclic controller: the module is
+/// derived by the generalist saturation engine from the initial cell,
+/// the ring is saturated by position sweeps with the cycle cut at
+/// position 0 and closed by the wrap-around pair. The result must equal
+/// the closed-form fold and the flat PNML oracle exactly, with the
+/// constant 6-node tower DD.
+#[test]
+fn test_tower_bottom_up_saturation_matches_fold_and_oracle() {
+    use lisage_bench::saturation::SaturationVariant;
+    use lisage_bench::tower_reach::{module_cells_by_saturation, saturate_ring_bottom_up};
+    for variant in [SaturationVariant::Jacobi, SaturationVariant::Chained] {
+        // The generalist engine derives the module: the same 5 cells as
+        // the hand-built controller module.
+        let cells = module_cells_by_saturation(variant);
+        assert_eq!(cells.len(), 5, "engine-derived module cells ({variant:?})");
+        for n in [6u64, 10, 12] {
+            let saturated = saturate_ring_bottom_up(n, variant).expect("bottom-up saturation");
+            let fold = lisage_bench::tower_reach::reach_tower(n).expect("tower");
+            assert_eq!(
+                saturated.states, fold.states,
+                "bottom-up sweep == closed-form fold ({variant:?}, n={n})"
+            );
+            assert_eq!(
+                saturated.dd_nodes, 6,
+                "constant tower DD ({variant:?}, n={n})"
+            );
+            assert!(
+                saturated.sweeps_to_fixpoint <= 4,
+                "the regular ring saturates in a handful of sweeps, got {} ({variant:?}, n={n})",
+                saturated.sweeps_to_fixpoint
+            );
+            let path = format!("models/philosophers-n{n}.pnml");
+            let network = load_pnml_network(&path).expect("parsed");
+            let oracle = reachable_count(&network).expect("explicit oracle");
+            assert_eq!(
+                saturated.states, oracle,
+                "bottom-up saturation == flat oracle ({variant:?}, n={n})"
+            );
+        }
+    }
+}

@@ -38,3 +38,26 @@ Co-Authored-By: Mistral Vibe <vibe@mistral.ai>
   automaton); fixed by the one-token-per-cell encoding in
   `tower_reach::module_events`. The ablation runner now runs one process at
   a time with a per-run timeout.
+
+## Iteration 3 follow-up: bottom-up saturation on the cyclic controller
+
+- Scope: `crates/bench/src/tower_reach.rs` (`module_cells_by_saturation`,
+  `saturate_ring_bottom_up`), `crates/bench/tests/tower.rs`.
+- Design: the bottom-up driver of iteration 1 assumes an acyclic level
+  order; the ring has none. Strategy: cut the cycle at position 0 (the
+  lowest level of the cut chain), derive the module with the generalist
+  saturation engine from the initial cell (one-hot cells, NOT
+  hand-coded - `module_cells_by_saturation` reads the 5 cells back from
+  the saturated DD), then saturate the cycle by Gauss-Seidel sweeps over
+  the positions (adjacency i-1/i/i+1 mod n, wrap-around included) until the
+  per-position cell sets reach a fixpoint. The cardinal is accumulated by a
+  forward DP keeping the start cell - the pair matrix grows in place, one
+  product per position, closed by the wrap-around pair (trace of the final
+  product) - never the product expansion, never the closed form.
+- Evidence: `test_tower_bottom_up_saturation_matches_fold_and_oracle`:
+  for both engine variants and n in {6,10,12}, bottom-up sweep ==
+  closed-form fold == flat PNML oracle (416 / 23168 / 172928), tower DD
+  constant at 6 nodes, fixpoint in <= 4 sweeps. Full suite: 168 passed,
+  4 skipped. First version of the count summed over all start cells
+  (1^T A^n 1 = 2120 at n6) instead of the trace - caught by the fold
+  assertion, fixed by keeping the per-start pair matrix.

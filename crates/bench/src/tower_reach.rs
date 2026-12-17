@@ -202,3 +202,226 @@ pub fn reach_tower_saturated(n: u64, variant: SaturationVariant) -> Result<Tower
     reach.residual_diversity = module_cells;
     Ok(reach)
 }
+
+// ---------------------------------------------------------------------------
+// Bottom-up saturation on the cyclic controller (the open point of
+// the design note). The bottom-up driver of iteration 1 assumes an
+// acyclic level order; the ring has none. The strategy here: cut the
+// cycle at position 0 (that position becomes the lowest level of the
+// cut chain), derive the module with the generalist saturation engine
+// from the initial cell (not hand-coded), then saturate the cycle by
+// Gauss-Seidel sweeps over the positions - each sweep enforces the
+// adjacency between i-1, i and i+1 (mod n), the wrap-around pair
+// (n-1, 0) included - until the per-position cell sets reach a
+// fixpoint. The reachable circular words are then counted by a forward
+// DP over the positions (one matrix-vector product per position, the
+// pair matrices growing in place), closed by the wrap-around pair -
+// never by expanding the product, never by the closed-form trace.
+// ---------------------------------------------------------------------------
+
+use crate::hsdd::{EAT, fork_state};
+
+/// (pc, left) of each one-hot place of the cell encoding, in place
+/// order (hsdd constants: THINK=0, HUNGRY=1, EAT=2, FREE=0, HELD=1,
+/// PREVIOUS=2).
+const CELL_PC_LEFT: [(u64, u64); MODULE_PLACES] = [
+    (0, 0), // (THINK, FREE)
+    (1, 0), // (HUNGRY, FREE)
+    (2, 1), // (EAT, HELD)
+    (0, 2), // (THINK, PREVIOUS)
+    (1, 2), // (HUNGRY, PREVIOUS)
+];
+
+/// The reachable cells of the module, derived by the generalist
+/// saturation engine from the initial cell (THINK, FREE): the paths of
+/// the saturated one-hot DD are the cells.
+pub fn module_cells_by_saturation(variant: SaturationVariant) -> Vec<(u64, u64)> {
+    let mut pool: MarkingPool = Arena::new(
+        ControllerId(0),
+        MarkingController::new(MODULE_PLACES as u32),
+        Box::new(NoOperationObserver),
+    );
+    let mut root = terminal(&mut pool, true);
+    for level in (1..MODULE_PLACES as u32).rev() {
+        root = pool.intern(
+            ANCHOR,
+            Form::Node {
+                level: Level(level),
+                arcs: ArcRun::from_pairs([(0, root)]),
+            },
+        );
+    }
+    root = pool.intern(
+        ANCHOR,
+        Form::Node {
+            level: Level(0),
+            arcs: ArcRun::from_pairs([(1, root)]),
+        },
+    );
+    let (saturated, _stats) =
+        demo_saturate(&mut pool, root, module_events(), variant, MODULE_PLACES);
+    // Read the token place of every root-to-true path (one-hot: exactly
+    // one arc key 1 per path).
+    fn paths(
+        pool: &MarkingPool,
+        node: NodeId,
+        level: u32,
+        token: Option<usize>,
+        out: &mut Vec<(u64, u64)>,
+    ) {
+        match pool.resolve(node).expect("live") {
+            Form::Terminal(true) => {
+                let place = token.expect("one-hot path carries its token");
+                out.push(CELL_PC_LEFT[place]);
+            }
+            Form::Terminal(false) => {}
+            Form::Node {
+                level: node_level,
+                arcs,
+            } => {
+                debug_assert_eq!(node_level.0, level);
+                for (key, child) in arcs.iter() {
+                    let next_token = if *key == 1 {
+                        Some(level as usize)
+                    } else {
+                        token
+                    };
+                    paths(pool, *child, level + 1, next_token, out);
+                }
+            }
+        }
+    }
+    let mut cells = Vec::new();
+    paths(&pool, saturated, 0, None, &mut cells);
+    cells.sort();
+    cells.dedup();
+    cells
+}
+
+/// Result of the bottom-up saturation on the cyclic controller.
+pub struct RingSaturation {
+    /// Gauss-Seidel sweeps over the positions until the per-position
+    /// cell sets stabilized (the ring is regular: a handful of sweeps,
+    /// independent of n).
+    pub sweeps_to_fixpoint: usize,
+    /// Reachable circular words, counted by the forward DP over the
+    /// positions closed by the wrap-around pair.
+    pub states: u64,
+    /// Nodes of the tower DD itself (constant in n).
+    pub dd_nodes: u64,
+    /// Cells of the module derived by the generalist engine.
+    pub module_cells: usize,
+}
+
+/// Bottom-up saturation on the cyclic tower controller: the module is
+/// derived by the iteration-1 saturation engine, the ring is saturated
+/// by position sweeps with the cycle cut at position 0 and closed by
+/// the wrap-around pair, and the cardinal is accumulated position by
+/// position. Same result as the closed-form fold and the flat oracle.
+pub fn saturate_ring_bottom_up(
+    n: u64,
+    variant: SaturationVariant,
+) -> Result<RingSaturation, ErrorHsdd> {
+    if !(3..=LIMIT_POSITIONS).contains(&n) {
+        return Err(ErrorHsdd::RingSizeOutOfRange(n));
+    }
+    let cells = module_cells_by_saturation(variant);
+    let k = cells.len();
+    // Adjacency of consecutive cells over the ring: the fork rule plus
+    // the never-written (eat, eat) pair - the same rule as
+    // hsdd::coupling, restated on the engine-derived cells.
+    let mut adjacent = vec![vec![false; k]; k];
+    for (previous, &(previous_pc, _)) in cells.iter().enumerate() {
+        for (current, &(current_pc, current_left)) in cells.iter().enumerate() {
+            let consistent = fork_state(previous_pc, current_pc) == current_left;
+            let mutually_eating = previous_pc == EAT && current_pc == EAT;
+            adjacent[previous][current] = consistent && !mutually_eating;
+        }
+    }
+    // Set fixpoint on the cycle: each position keeps only the cells
+    // that have a legal predecessor and successor (mod n). Sweeps are
+    // Gauss-Seidel over the positions; the sets only shrink, so the
+    // fixpoint is reached in finitely many sweeps.
+    let n_positions = n as usize;
+    let mut sets: Vec<u32> = vec![(1u32 << k) - 1; n_positions];
+    let mut sweeps = 0usize;
+    loop {
+        sweeps += 1;
+        let mut changed = false;
+        for i in 0..n_positions {
+            let previous = sets[(i + n_positions - 1) % n_positions];
+            let next = sets[(i + 1) % n_positions];
+            let mut allowed = 0u32;
+            for (c, _) in cells.iter().enumerate() {
+                let has_previous = (0..k).any(|p| previous & (1 << p) != 0 && adjacent[p][c]);
+                let has_next = (0..k).any(|s| next & (1 << s) != 0 && adjacent[c][s]);
+                if has_previous && has_next {
+                    allowed |= 1 << c;
+                }
+            }
+            let restricted = sets[i] & allowed;
+            changed |= restricted != sets[i];
+            sets[i] = restricted;
+        }
+        if !changed {
+            break;
+        }
+        if sweeps > n_positions {
+            // Cannot happen on a finite shrinking lattice, but a
+            // non-converging driver is a bug, never a silent loop.
+            return Err(ErrorHsdd::RingSizeOutOfRange(n));
+        }
+    }
+    // Cardinal by forward DP over the positions, keeping the start cell:
+    // ways[s][c] = number of chains w_0..w_i with w_0 = s and w_i = c.
+    // The pair matrix grows in place (sweep position i after i-1), one
+    // matrix product per position; the cycle is closed by the
+    // wrap-around pair (w_{n-1}, w_0), i.e. the trace of the final
+    // product - never the product expansion, never the closed form.
+    let mut ways: Vec<Vec<u128>> = (0..k)
+        .map(|s| {
+            (0..k)
+                .map(|c| u128::from(s == c && sets[0] & (1 << c) != 0))
+                .collect()
+        })
+        .collect();
+    for &allowed_here in &sets[1..] {
+        // next_ways[s][c] = sum_p ways[s][p] * adjacent[p][c]
+        let mut next_ways = vec![vec![0u128; k]; k];
+        for s in 0..k {
+            for c in 0..k {
+                if allowed_here & (1 << c) == 0 {
+                    continue;
+                }
+                let mut acc = 0u128;
+                for p in 0..k {
+                    if adjacent[p][c] {
+                        acc += ways[s][p];
+                    }
+                }
+                next_ways[s][c] = acc;
+            }
+        }
+        ways = next_ways;
+    }
+    // Close the ring: (w_{n-1}, w_0) must be legal - the trace of
+    // ways . adjacent over the start cell.
+    let mut states: u128 = 0;
+    for s in 0..k {
+        if sets[0] & (1 << s) == 0 {
+            continue;
+        }
+        for last in 0..k {
+            if sets[n_positions - 1] & (1 << last) != 0 && adjacent[last][s] {
+                states += ways[s][last];
+            }
+        }
+    }
+    let dd_nodes = reach_tower(n)?.dd_nodes;
+    Ok(RingSaturation {
+        sweeps_to_fixpoint: sweeps,
+        states: u64::try_from(states).map_err(|_| ErrorHsdd::RingSizeOutOfRange(n))?,
+        dd_nodes,
+        module_cells: k,
+    })
+}
