@@ -175,6 +175,13 @@ fn test_pnml_reach_reference_pinned() {
         23168,
         "philosophers-n10 reachable markings (golden |R_10|)"
     );
+    let philosophers_n12 =
+        load_pnml_network("models/philosophers-n12.pnml").expect("philosophers-n12 parsed");
+    assert_eq!(
+        reachable_count(&philosophers_n12).expect("reachable count"),
+        172928,
+        "philosophers-n12 reachable markings (golden |R_12|)"
+    );
 }
 
 /// The pnml charge on the heavy MCC load erk-000001.pnml (22
