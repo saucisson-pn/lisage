@@ -1,0 +1,3 @@
+{"charge": "pnml-reach-mcc-angiogenesis-01", "nodes": 115, "parameters": {"p": "39"}, "rss_max_kib": 9524, "satisfactions": 110, "time_ms": 2.453, "tool": "libsdd-hsdd", "variant": "reach"}
+{"charge": "pnml-reach-mcc-angiogenesis-01", "nodes": 115, "parameters": {"p": "39"}, "rss_max_kib": 9592, "satisfactions": 110, "time_ms": 2.359, "tool": "libsdd-hsdd", "variant": "reach"}
+{"charge": "pnml-reach-mcc-angiogenesis-01", "nodes": 115, "parameters": {"p": "39"}, "rss_max_kib": 9516, "satisfactions": 110, "time_ms": 2.625, "tool": "libsdd-hsdd", "variant": "reach"}

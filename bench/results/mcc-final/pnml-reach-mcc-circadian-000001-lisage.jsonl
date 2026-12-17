@@ -1,0 +1,3 @@
+{"charge": "pnml-reach-mcc-circadian-000001", "nodes": 118, "parameters": {"model": "crates/bench/models/mcc-circadian-000001.pnml"}, "rss_max_kib": 3736, "satisfactions": 128, "time_ms": 3.372, "tool": "lisage", "variant": "reach"}
+{"charge": "pnml-reach-mcc-circadian-000001", "nodes": 118, "parameters": {"model": "crates/bench/models/mcc-circadian-000001.pnml"}, "rss_max_kib": 3696, "satisfactions": 128, "time_ms": 3.178, "tool": "lisage", "variant": "reach"}
+{"charge": "pnml-reach-mcc-circadian-000001", "nodes": 118, "parameters": {"model": "crates/bench/models/mcc-circadian-000001.pnml"}, "rss_max_kib": 3696, "satisfactions": 128, "time_ms": 3.261, "tool": "lisage", "variant": "reach"}

@@ -1,0 +1,3 @@
+{"charge": "pnml-reach-mcc-rwmutex-r10w10", "nodes": 1, "parameters": {"p": "50"}, "rss_max_kib": 57568, "satisfactions": 0, "time_ms": 540.418, "tool": "sylvan", "variant": "reach"}
+{"charge": "pnml-reach-mcc-rwmutex-r10w10", "nodes": 1, "parameters": {"p": "50"}, "rss_max_kib": 57936, "satisfactions": 0, "time_ms": 534.813, "tool": "sylvan", "variant": "reach"}
+{"charge": "pnml-reach-mcc-rwmutex-r10w10", "nodes": 1, "parameters": {"p": "50"}, "rss_max_kib": 58812, "satisfactions": 0, "time_ms": 534.579, "tool": "sylvan", "variant": "reach"}

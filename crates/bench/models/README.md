@@ -62,3 +62,29 @@ places, MAPK 22, Philosophers-5 25, Anderson-02 29, GPPP 33 - all
 outside the guard; the two corpus models (9 and 11 places) were
 chosen inside it. Raising the guard is a protocol decision, not a
 corpus one (the witness stdin grows as `2^n` values).
+
+## Diversity corpus (M11-3, issue #162)
+
+P/T instances of the Model Checking Contest 2024
+(https://mcc.lip6.fr/2024/models.php), chosen for structural diversity
+against the symmetric philosophers ring - all feed the `pnml-reach`
+workload (native reachability of every witness, raw model on stdin, no
+`2p` guard):
+
+| File | MCC 2024 instance | Places | Reachable states (explicit enumeration) |
+|---|---|---|---|
+| `mcc-angiogenesis-01.pnml` | `Angiogenesis/PT/angiogenesis-01` (signaling network) | 39 | 110 |
+| `mcc-circadian-000001.pnml` | `CircadianClock/PT/circadian_clock-000001` (oscillator) | 14 | 128 |
+| `mcc-databasewithmutex-2.pnml` | `DatabaseWithMutex/PT/database2UNFOLD` (database with mutex) | 38 | 153 |
+| `mcc-simpleloadbal-2.pnml` | `SimpleLoadBal/PT/simple_lbs-2` (load balancer) | 32 | 832 |
+| `mcc-rwmutex-r10w10.pnml` | `RwMutex/PT/rwmutex-r10w10` (readers/writers mutex) | 50 | 1034 |
+| `mcc-sharedmemory-5.pnml` | `SharedMemory/PT/shared_memory-pt-5` (shared memory protocol) | 41 | 1863 |
+| `mcc-egfr-020.pnml` | `EGFr/PT/Egfr-020-1-0` (receptor model) | 40 | 4200 |
+| `mcc-dekker-10.pnml` | `Dekker/PT/dekker-10` (Dekker mutual exclusion) | 50 | 6144 |
+
+All eight are 1-safe with unit arc weights (verified by explicit
+token-count enumeration), so the Boolean semantics of the DD witnesses
+and the token semantics of the MCC coincide on them; models that are not
+1-safe (Kanban, CSRepetitions, CircularTrains, ...) were screened out
+because the BDD witnesses then answer a different question than the
+P/T semantics.

@@ -1,0 +1,3 @@
+{"charge": "pnml-reach-mcc-simpleloadbal-2", "nodes": 493, "parameters": {"p": "32"}, "rss_max_kib": 17588, "satisfactions": 832, "time_ms": 19.667, "tool": "cudd", "variant": "reach"}
+{"charge": "pnml-reach-mcc-simpleloadbal-2", "nodes": 493, "parameters": {"p": "32"}, "rss_max_kib": 17716, "satisfactions": 832, "time_ms": 21.352, "tool": "cudd", "variant": "reach"}
+{"charge": "pnml-reach-mcc-simpleloadbal-2", "nodes": 493, "parameters": {"p": "32"}, "rss_max_kib": 17464, "satisfactions": 832, "time_ms": 20.556, "tool": "cudd", "variant": "reach"}

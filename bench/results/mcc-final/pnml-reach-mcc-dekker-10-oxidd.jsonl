@@ -1,0 +1,3 @@
+{"charge": "pnml-reach-mcc-dekker-10", "nodes": 11737, "parameters": {"p": "50"}, "rss_max_kib": 35432, "satisfactions": 6144, "time_ms": 135.872, "tool": "oxidd", "variant": "reach"}
+{"charge": "pnml-reach-mcc-dekker-10", "nodes": 11737, "parameters": {"p": "50"}, "rss_max_kib": 35492, "satisfactions": 6144, "time_ms": 136.591, "tool": "oxidd", "variant": "reach"}
+{"charge": "pnml-reach-mcc-dekker-10", "nodes": 11737, "parameters": {"p": "50"}, "rss_max_kib": 35408, "satisfactions": 6144, "time_ms": 149.787, "tool": "oxidd", "variant": "reach"}

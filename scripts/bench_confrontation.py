@@ -426,6 +426,75 @@ REACH_CHARGES: tuple[Charge, ...] = (
     ),
 )
 
+# Diversity corpus (M11-3, issue #162): 1-safe P/T instances of the
+# Model Checking Contest 2024 (unit arcs, <= 64 places, verified safe
+# by explicit token-count enumeration), chosen for structural diversity
+# against the symmetric philosophers ring: a signaling network
+# (Angiogenesis-01), an oscillator (CircadianClock-000001), a database
+# with mutex (DatabaseWithMutex database2 unfolded), a load balancer
+# (SimpleLoadBal-2), a readers/writers mutex (RwMutex r10w10), a shared
+# memory protocol (SharedMemory-5), a receptor model (EGFr-020) and
+# Dekker's mutual exclusion (dekker-10). Sources:
+# https://mcc.lip6.fr/2024/models.php
+REACH_TOOLS: tuple[Tool, ...] = (
+    "oxidd",
+    "cudd",
+    "sylvan",
+    "libddd",
+    "libsdd-ddd",
+    "libsdd-sdd",
+    "libsdd-hsdd",
+    "lisage",
+)
+
+
+def reach_charge(*, label: str, path: str) -> Charge:
+    """One problem-level reach charge over every tool of the lane."""
+    return Charge(
+        label=ChargeLabel(label),
+        kind="pnml-reach",
+        path=Path(path),
+        tools=REACH_TOOLS,
+    )
+
+
+MCC_REACH_CHARGES: tuple[Charge, ...] = (
+    reach_charge(
+        label="pnml-reach-mcc-angiogenesis-01",
+        path="crates/bench/models/mcc-angiogenesis-01.pnml",
+    ),
+    reach_charge(
+        label="pnml-reach-mcc-circadian-000001",
+        path="crates/bench/models/mcc-circadian-000001.pnml",
+    ),
+    reach_charge(
+        label="pnml-reach-mcc-databasewithmutex-2",
+        path="crates/bench/models/mcc-databasewithmutex-2.pnml",
+    ),
+    reach_charge(
+        label="pnml-reach-mcc-simpleloadbal-2",
+        path="crates/bench/models/mcc-simpleloadbal-2.pnml",
+    ),
+    reach_charge(
+        label="pnml-reach-mcc-rwmutex-r10w10",
+        path="crates/bench/models/mcc-rwmutex-r10w10.pnml",
+    ),
+    reach_charge(
+        label="pnml-reach-mcc-sharedmemory-5",
+        path="crates/bench/models/mcc-sharedmemory-5.pnml",
+    ),
+    reach_charge(
+        label="pnml-reach-mcc-egfr-020",
+        path="crates/bench/models/mcc-egfr-020.pnml",
+    ),
+    reach_charge(
+        label="pnml-reach-mcc-dekker-10",
+        path="crates/bench/models/mcc-dekker-10.pnml",
+    ),
+)
+
+REACH_CHARGES = REACH_CHARGES + MCC_REACH_CHARGES
+
 CROSSOVER_CHARGES: tuple[Charge, ...] = (
     Charge(
         label=ChargeLabel("alea-lcg-20"),

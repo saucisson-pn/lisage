@@ -1,0 +1,3 @@
+{"charge": "pnml-reach-mcc-simpleloadbal-2", "nodes": 492, "parameters": {"model": "crates/bench/models/mcc-simpleloadbal-2.pnml"}, "rss_max_kib": 6484, "satisfactions": 832, "time_ms": 32.582, "tool": "lisage", "variant": "reach"}
+{"charge": "pnml-reach-mcc-simpleloadbal-2", "nodes": 492, "parameters": {"model": "crates/bench/models/mcc-simpleloadbal-2.pnml"}, "rss_max_kib": 6484, "satisfactions": 832, "time_ms": 35.09, "tool": "lisage", "variant": "reach"}
+{"charge": "pnml-reach-mcc-simpleloadbal-2", "nodes": 492, "parameters": {"model": "crates/bench/models/mcc-simpleloadbal-2.pnml"}, "rss_max_kib": 6472, "satisfactions": 832, "time_ms": 38.051, "tool": "lisage", "variant": "reach"}

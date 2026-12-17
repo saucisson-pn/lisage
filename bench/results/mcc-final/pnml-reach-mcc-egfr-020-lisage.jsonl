@@ -1,0 +1,3 @@
+{"charge": "pnml-reach-mcc-egfr-020", "nodes": 772, "parameters": {"model": "crates/bench/models/mcc-egfr-020.pnml"}, "rss_max_kib": 11736, "satisfactions": 4200, "time_ms": 80.259, "tool": "lisage", "variant": "reach"}
+{"charge": "pnml-reach-mcc-egfr-020", "nodes": 772, "parameters": {"model": "crates/bench/models/mcc-egfr-020.pnml"}, "rss_max_kib": 11736, "satisfactions": 4200, "time_ms": 80.239, "tool": "lisage", "variant": "reach"}
+{"charge": "pnml-reach-mcc-egfr-020", "nodes": 772, "parameters": {"model": "crates/bench/models/mcc-egfr-020.pnml"}, "rss_max_kib": 11616, "satisfactions": 4200, "time_ms": 76.706, "tool": "lisage", "variant": "reach"}
