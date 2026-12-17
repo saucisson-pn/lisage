@@ -185,6 +185,25 @@ fn test_pnml_reach_reference_pinned() {
     );
 }
 
+/// The symbolic reach engines of the pnml-reach lane (frontier fixpoint,
+/// merged per-round image, merged relation) pinned against the oracle on
+/// erk-000001: every engine must reproduce the same 13 markings.
+#[test]
+fn test_pnml_reach_symbolic_engines_pinned() {
+    use lisage_bench::reach_symbolic::{
+        reachable_symbolic, reachable_symbolic_merged, reachable_symbolic_relprod,
+    };
+    let erk = load_pnml_network("models/erk-000001.pnml").expect("erk-000001 parsed");
+    let oracle = reachable_count(&erk).expect("reachable count");
+    let (_, states) = reachable_symbolic(&erk).expect("frontier engine");
+    assert_eq!(states, oracle, "frontier engine vs oracle");
+    assert_eq!(states, 13, "erk-000001 golden |R|");
+    let (_, states) = reachable_symbolic_merged(&erk).expect("merged engine");
+    assert_eq!(states, 13, "merged engine golden |R|");
+    let (_, states) = reachable_symbolic_relprod(&erk).expect("relprod engine");
+    assert_eq!(states, 13, "relprod engine golden |R|");
+}
+
 /// The pnml charge on the heavy MCC load erk-000001.pnml (22
 /// variables, 2^22-entry truth table): pinned values, ignored by
 /// default - run explicitly with cargo nextest run -p lisage-bench
