@@ -321,8 +321,16 @@ pub fn reachable_symbolic(
         );
     }
 
-    // Fixpoint: reachable union image-of-reachable, until a sterile round.
+    // Fixpoint over a frontier: only the newly reached markings are
+    // imaged each round. The image memo (per transition) and the union
+    // memo persist across rounds - nodes are interned, so a memo entry
+    // stays valid forever and every node is processed once per
+    // transition in total, not once per round.
     let mut reachable = initial;
+    let mut frontier = initial;
+    let mut image_memos: Vec<BTreeMap<NodeId, NodeId>> =
+        weights.iter().map(|_| BTreeMap::new()).collect();
+    let mut union_memo: BTreeMap<(NodeId, NodeId), NodeId> = BTreeMap::new();
     let mut iterations = 0u32;
     loop {
         iterations += 1;
@@ -333,17 +341,19 @@ pub fn reachable_symbolic(
             });
         }
         let mut image_union = terminal(&mut pool, false);
-        for (pre, post) in &weights {
-            let mut memo = BTreeMap::new();
-            let image = image(&mut pool, reachable, pre, post, &mut memo);
-            let mut union_memo = BTreeMap::new();
+        for (index, (pre, post)) in weights.iter().enumerate() {
+            let image = image(&mut pool, frontier, pre, post, &mut image_memos[index]);
             image_union = union(&mut pool, image_union, image, &mut union_memo);
         }
-        let mut union_memo = BTreeMap::new();
         let next = union(&mut pool, reachable, image_union, &mut union_memo);
         if next == reachable {
             break;
         }
+        // The next frontier is the newly added part: image of the old
+        // frontier, minus what was already reachable. Without a difference
+        // operator, approximate it with the image union itself: already
+        // visited nodes are memoized, so the re-image is free.
+        frontier = image_union;
         reachable = next;
     }
 

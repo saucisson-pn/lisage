@@ -140,7 +140,13 @@ int main(int argc, char **argv) {
      * garbage collector so a rehash can never collect them. */
     Cudd_DisableGarbageCollection(manager);
     DdNode **vars = (DdNode **)malloc(n * sizeof(DdNode *));
-    for (int i = 0; i < n; i++) vars[i] = Cudd_bddNewVar(manager);
+    /* Interleaved order x0, x0', x1, x1', ...: the transition relation
+     * stays small (the MCC-recommended order for relational products);
+     * the block order x* then x'* makes the relation explode. */
+    for (int i = 0; i < p; i++) {
+        vars[i] = Cudd_bddNewVar(manager);
+        vars[p + i] = Cudd_bddNewVar(manager);
+    }
     DdNode *one = Cudd_ReadOne(manager);
 
     /* Measured block: relation construction + reachability fixpoint + counting. */
