@@ -24,7 +24,7 @@ machine fingerprint and a deposit layout, so a published number can
 be traced to the machine that produced it, and a reading across
 machines stays ratio-only. Two new top-level entries land with this
 decision: `scripts/` (the local orchestrator and the fingerprint
-driver) and `bench-results/` (the deposits), both claimed in
+driver) and `bench/results/` (the deposits), both claimed in
 `allowed-root.txt` (ADR-0012, ADR-0001).
 
 ## Options considered
@@ -65,7 +65,7 @@ driver) and `bench-results/` (the deposits), both claimed in
 4. **The machine fingerprint is part of the publication**:
    `scripts/machine_fingerprint.py` emits one normalized JSON line;
    a run README without its Machine header is incomplete; the
-   register `bench-results/machines.md` maps a hardware hash to a
+   register `bench/results/machines.md` maps a hardware hash to a
    short identifier and only a human edits it.
 5. **Cross-machine reading stays ratio-only** (issue #27): raw
    wall-clock and RSS values from two machines are never compared; a
@@ -78,7 +78,7 @@ driver) and `bench-results/` (the deposits), both claimed in
    enforces the same campaign-class cap on that report. The asymmetry with
    the container-capped witnesses is the disclosed price of keeping
    the lane in-tree.
-7. **The deposits live in the repository**: `bench-results/<run-id>/`
+7. **The deposits live in the repository**: `bench/results/<run-id>/`
    carries the raw JSONL lines, `aggregates.json` and the run README,
    arriving by pull request like everything else; a divergence in
    the cross-check pair (nodes, satisfactions) across tools

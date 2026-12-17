@@ -31,7 +31,7 @@
                        no network dependency, committable)
 ```
 
-The three building blocks are modules of the `lisage-reader` crate, one more crate in the workspace (see the roadmap, M0-2). The output is a **standalone HTML file** (the SVG and the scrubber are embedded in it): drop it in `bench-results/`, commit it, send it by email, open it in a review.
+The three building blocks are modules of the `lisage-reader` crate, one more crate in the workspace (see the roadmap, M0-2). The output is a **standalone HTML file** (the SVG and the scrubber are embedded in it): drop it in `bench/results/`, commit it, send it by email, open it in a review.
 
 ## 3. The trace format (the contract between the engine and the eye)
 

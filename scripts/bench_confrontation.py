@@ -4,9 +4,9 @@ Runs the charges against each containerized witness - CUDD, Sylvan,
 OxiDD, libDDD - with **one fresh container per measurement** (the
 peak RSS is a whole-process measurement, it does not divide into
 in-process repetitions), each capped at 1 GB of memory. Raw JSONL
-lines are deposited in bench-results/<run-id>/<charge>-<tool>.jsonl,
+lines are deposited in bench/results/<run-id>/<charge>-<tool>.jsonl,
 the aggregates (median, min, max) in
-bench-results/<run-id>/aggregates.json, and the run README carries
+bench/results/<run-id>/aggregates.json, and the run README carries
 the mandatory machine header and fingerprint.
 
 Fairness (protocol): same input, same object built, same cross-check
@@ -67,10 +67,10 @@ WitnessTool = Literal[
 # The charge kinds of the repository's own dumper
 # (crates/bench/src/confrontation.rs), a closed set.
 ChargeKind = Literal["alea-lcg", "cnf", "pnml", "pnml-reach"]
-# A run identifier is one safe path segment under bench-results/.
+# A run identifier is one safe path segment under bench/results/.
 RunIdentifier = NewType("RunIdentifier", str)
 # A charge label is one safe path segment too: it names the deposit
-# files bench-results/<run-id>/<charge>-<tool>.jsonl (no '../evil').
+# files bench/results/<run-id>/<charge>-<tool>.jsonl (no '../evil').
 ChargeLabel = NewType("ChargeLabel", str)
 # The engine variants of the witness protocol: construction-level BDD
 # charges, and the problem-level reach lane (M11-8, issue #167).
@@ -87,9 +87,9 @@ ACCEPTED_TOOLS: tuple[Tool, ...] = (
 )
 VARIANTS: tuple[Variant, ...] = ("bdd", "reach")
 DEFAULT_REPETITIONS = 5
-DEFAULT_OUTPUT_DIRECTORY = Path("bench-results")
+DEFAULT_OUTPUT_DIRECTORY = Path("bench/results")
 DEFAULT_BINARY = Path("target/release/confrontation")
-DEFAULT_REGISTER = Path("bench-results") / "machines.md"
+DEFAULT_REGISTER = Path("bench/results") / "machines.md"
 
 
 def memory_limit_kib(limit: str) -> int:
@@ -277,7 +277,7 @@ def is_witness_tool(tool: Tool) -> TypeGuard[WitnessTool]:
 
 
 def parse_run_identifier(*, raw: str | None) -> RunIdentifier:
-    """Narrow the CLI run id to one safe path segment under bench-results/.
+    """Narrow the CLI run id to one safe path segment under bench/results/.
 
     A bare string would allow path traversal (--run-id '../outside'), so
     the boundary validates the format; the default is the UTC timestamp.

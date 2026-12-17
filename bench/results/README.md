@@ -1,4 +1,4 @@
-# bench-results - the deposits of the confrontation campaigns (M2-15, issue #27)
+# bench/results - the deposits of the confrontation campaigns (M2-15, issue #27)
 
 Every campaign of the witness confrontation (ADR-0107) deposits its
 artifacts here, by pull request like everything else in this
@@ -6,7 +6,7 @@ repository: nothing lives only on the measurement machine.
 
 ## Layout of one run
 
-One directory per run, ``bench-results/<run-id>/`` (a UTC timestamp by
+One directory per run, ``bench/results/<run-id>/`` (a UTC timestamp by
 default, `--run-id` to override), created by
 `scripts/bench_confrontation.py`:
 
