@@ -42,6 +42,7 @@ type Memo<K> = HashMap<K, NodeId, std::hash::BuildHasherDefault<FnvHasher>>;
 #[derive(Default)]
 pub struct OpStats {
     pub calls: std::sync::atomic::AtomicU64,
+    pub hits: std::sync::atomic::AtomicU64,
     pub nodes: std::sync::atomic::AtomicU64,
     pub nanos: std::sync::atomic::AtomicU64,
 }
@@ -190,6 +191,9 @@ fn image(
         OpTrace::global().image.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
     if let Some(&cached) = memo.get(&node) {
+        if trace {
+            OpTrace::global().image.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         return cached;
     }
     let result = match pool.resolve(node).expect("the lane interns only live nodes") {
@@ -249,7 +253,13 @@ fn union(
     if trace {
         OpTrace::global().union.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
+    if left == right {
+        return left; // hash-consed ids: A union A is O(1)
+    }
     if let Some(&cached) = memo.get(&(left, right)) {
+        if trace {
+            OpTrace::global().union.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         return cached;
     }
     let false_terminal = terminal(pool, false);
@@ -332,6 +342,9 @@ fn difference(
         return terminal(pool, false);
     }
     if let Some(&cached) = memo.get(&(left, right)) {
+        if trace {
+            OpTrace::global().difference.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         return cached;
     }
     let false_terminal = terminal(pool, false);

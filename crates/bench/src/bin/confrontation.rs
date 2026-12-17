@@ -136,8 +136,9 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
             let trace = lisage_bench::reach_symbolic::OpTrace::global();
             let dump = |name: &str, st: &lisage_bench::reach_symbolic::OpStats| {
                 format!(
-                    "{{\"op\":\"{name}\",\"calls\":{},\"nodes\":{},\"time_ms\":{:.3}}}",
+                    "{{\"op\":\"{name}\",\"calls\":{},\"hits\":{},\"nodes\":{},\"time_ms\":{:.3}}}",
                     st.calls.load(std::sync::atomic::Ordering::Relaxed),
+                    st.hits.load(std::sync::atomic::Ordering::Relaxed),
                     st.nodes.load(std::sync::atomic::Ordering::Relaxed),
                     st.nanos.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1.0e6
                 )
