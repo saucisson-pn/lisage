@@ -71,3 +71,15 @@ Co-Authored-By: Mistral Vibe <vibe@mistral.ai>
   6 nodes constant (~1.5-2x the fold, sub-ms); flat saturation-chained
   0.38->3.31 ms / 53->269 nodes O(n). Counts identical everywhere
   (56/416/3104/23168/172928/1290752/9634304).
+
+## u128 count field for the tower lanes
+
+- The sweep table was missing rows n>20 only because the bench script capped
+  there; the lane itself now counts in u128 (TowerReach.states,
+  RingSaturation.states, count_ring -> u128), so the sweep runs to n63 with
+  6 nodes / ~0.18 ms and exact counts equal to libsdd-hsdd's big numbers
+  (n48: 894254299208726085632, n63: 3153498369039237875058606080). No
+  bigint needed: the u64 position mask bounds n at 63 and |R_63| ~ 3.2e24
+  fits u128. The misleading "instantiation bound" error on overflow was
+  replaced by a dedicated (then removed) variant during the widening.
+  Suite: 168 passed, 4 skipped.

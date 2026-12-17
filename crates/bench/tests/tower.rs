@@ -15,7 +15,11 @@ fn test_tower_counts_match_the_flat_oracle() {
         let network = load_pnml_network(&path).expect("parsed");
         let oracle = reachable_count(&network).expect("explicit oracle");
         let tower = reach_tower(u64::from(n)).expect("tower");
-        assert_eq!(tower.states, oracle, "bijection broken at n={n}");
+        assert_eq!(
+            tower.states,
+            u128::from(oracle),
+            "bijection broken at n={n}"
+        );
     }
 }
 
@@ -39,7 +43,7 @@ fn test_tower_dd_nodes_constant_in_n() {
     }
     // The counts still grow with n (no symmetry reduction: the
     // markings stay distinguished, only the representation is shared).
-    let states: Vec<u64> = counts.iter().map(|(_, _, _, s)| *s).collect();
+    let states: Vec<u128> = counts.iter().map(|(_, _, _, s)| *s).collect();
     assert!(states.windows(2).all(|w| w[1] > w[0]), "states grow with n");
 }
 
@@ -89,7 +93,8 @@ fn test_tower_saturation_engines_compute_the_module() {
             let network = load_pnml_network(&path).expect("parsed");
             let oracle = reachable_count(&network).expect("explicit oracle");
             assert_eq!(
-                tower.states, oracle,
+                tower.states,
+                u128::from(oracle),
                 "saturated tower bijection ({variant:?}, n={n})"
             );
         }
@@ -131,7 +136,8 @@ fn test_tower_bottom_up_saturation_matches_fold_and_oracle() {
             let network = load_pnml_network(&path).expect("parsed");
             let oracle = reachable_count(&network).expect("explicit oracle");
             assert_eq!(
-                saturated.states, oracle,
+                saturated.states,
+                u128::from(oracle),
                 "bottom-up saturation == flat oracle ({variant:?}, n={n})"
             );
         }

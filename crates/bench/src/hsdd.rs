@@ -376,7 +376,11 @@ pub fn coupling(cells: &[Cell]) -> Vec<Vec<u64>> {
 /// |Ring_n| by circular trace of the coupling matrix (exponentiation
 /// by squaring): polynomial in n and in the number of cells - the
 /// tower is never expanded into the product.
-pub fn count_ring(matrix: &[Vec<u64>], n: u64) -> u64 {
+/// |Ring_n| by circular trace of the coupling matrix
+/// (exponentiation by squaring). The count is u128: |R_n| ~ 2.74^n
+/// overflows u64 around n=45 but stays far inside u128 for every n the
+/// instantiation mask can express (n <= 63).
+pub fn count_ring(matrix: &[Vec<u64>], n: u64) -> u128 {
     let size = matrix.len();
     let mut result = identity_matrix(size);
     let mut base: Vec<Vec<u128>> = matrix
@@ -391,7 +395,7 @@ pub fn count_ring(matrix: &[Vec<u64>], n: u64) -> u64 {
         base = multiply_matrix(&base, &base);
         exponent >>= 1;
     }
-    (0..size).map(|index| result[index][index]).sum::<u128>() as u64
+    (0..size).map(|index| result[index][index]).sum::<u128>()
 }
 
 /// Identity matrix of the trace exponentiation.
@@ -583,7 +587,7 @@ mod tests {
         let cells = read_cells(&pool, module).expect("the module reads back");
         let matrix = coupling(&cells);
         for (n, expected) in RING_COUNTS {
-            assert_eq!(count_ring(&matrix, *n), *expected, "n = {n}");
+            assert_eq!(count_ring(&matrix, *n), u128::from(*expected), "n = {n}");
             assert_eq!(
                 count_words_reference(*n),
                 *expected,
@@ -600,10 +604,14 @@ mod tests {
         let matrix = coupling(&cells);
         for n in 3..=8u32 {
             let counted = count_ring(&matrix, u64::from(n));
-            assert_eq!(counted, philosophers::fold_count(n), "fold oracle, n = {n}");
             assert_eq!(
                 counted,
-                philosophers::reachability(n as usize).len() as u64,
+                u128::from(philosophers::fold_count(n)),
+                "fold oracle, n = {n}"
+            );
+            assert_eq!(
+                counted,
+                u128::from(philosophers::reachability(n as usize).len() as u64),
                 "reachability oracle, n = {n}"
             );
         }

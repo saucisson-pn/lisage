@@ -36,8 +36,9 @@ pub struct TowerReach {
     /// Distinct residual functions per position (the module cells):
     /// constant in n - the key diagnostic.
     pub residual_diversity: u64,
-    /// Reachable markings, computed by the structural fold.
-    pub states: u64,
+    /// Reachable markings, computed by the structural fold (u128: the
+    /// count overflows u64 around n=45, the structure stays constant).
+    pub states: u128,
 }
 
 /// Build the saturation node above the ring: one arc whose key is the
@@ -305,8 +306,8 @@ pub struct RingSaturation {
     /// independent of n).
     pub sweeps_to_fixpoint: usize,
     /// Reachable circular words, counted by the forward DP over the
-    /// positions closed by the wrap-around pair.
-    pub states: u64,
+    /// positions closed by the wrap-around pair (u128, same reason).
+    pub states: u128,
     /// Nodes of the tower DD itself (constant in n).
     pub dd_nodes: u64,
     /// Cells of the module derived by the generalist engine.
@@ -420,7 +421,7 @@ pub fn saturate_ring_bottom_up(
     let dd_nodes = reach_tower(n)?.dd_nodes;
     Ok(RingSaturation {
         sweeps_to_fixpoint: sweeps,
-        states: u64::try_from(states).map_err(|_| ErrorHsdd::RingSizeOutOfRange(n))?,
+        states,
         dd_nodes,
         module_cells: k,
     })

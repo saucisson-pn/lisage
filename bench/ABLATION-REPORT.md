@@ -165,8 +165,14 @@ not an algorithmic memory advantage.
   n32 2.46/136, n48 4.07/200, n63 6.17/260, RSS ~9.8-10.3 MiB (arena);
   lisage sweep n16 0.167 ms/6 nodes, n20 0.142/6, RSS ~3.8-3.9 MiB, counts
   exact and equal to hsdd's big-number counts (9 634 304 at n16,
-  536 754 176 at n20). lisage sweep is ~8-9x faster at n20 and constant-size;
-  it refuses n > 20 (count overflows u64 - clean error, documented limit).
+  536 754 176 at n20). lisage sweep is ~8-9x faster at n20 and constant-size.
+- The count field of the tower lanes is now u128 (bigint not needed: the
+  structural limit is the u64 position mask, n <= 63, and |R_63| ~ 3.2e24
+  fits u128). The sweep therefore runs to n63 with 6 nodes / ~0.18 ms and
+  exact counts equal to libsdd-hsdd's big numbers at n48 (894254299208726085632)
+  and n63 (3153498369039237875058606080). Only the explicit oracle stays
+  u64, capped at 48 places by ORACLE_PLACE_BOUND (enumeration is infeasible
+  beyond n12 anyway).
 - Consolidated representation scale: O(n) at 18/philosopher (flat lanes),
   O(n) at 4/philosopher = 4n+8 (SDD one level, figure 3, measured), O(log n)
   (recursive fold, claimed by the paper, not measured), O(1) at 6 nodes

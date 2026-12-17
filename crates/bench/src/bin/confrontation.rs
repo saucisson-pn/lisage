@@ -295,7 +295,9 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                 ),
             );
         }
-        if let Err(failure) = cross_check_oracle(argument, states, network.place_count()) {
+        if let Err(failure) =
+            cross_check_oracle(argument, u128::from(states), network.place_count())
+        {
             eprintln!("confrontation: {failure}");
             return ExitCode::FAILURE;
         }
@@ -363,7 +365,7 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
 /// reported on stderr, never silent.
 const ORACLE_PLACE_BOUND: usize = 48;
 
-fn cross_check_oracle(argument: &str, counted: u64, place_count: usize) -> Result<(), String> {
+fn cross_check_oracle(argument: &str, counted: u128, place_count: usize) -> Result<(), String> {
     match std::env::var("REACH_ORACLE").as_deref() {
         Ok("off") => {
             eprintln!("confrontation: explicit oracle cross-check skipped (REACH_ORACLE=off)");
@@ -379,7 +381,7 @@ fn cross_check_oracle(argument: &str, counted: u64, place_count: usize) -> Resul
         _ => {}
     }
     match load_pnml_reach(argument) {
-        Ok(oracle) if oracle == counted => Ok(()),
+        Ok(oracle) if u128::from(oracle) == counted => Ok(()),
         Ok(oracle) => Err(format!(
             "symbolic lane counted {counted} reachable markings, the explicit oracle counts {oracle}"
         )),
