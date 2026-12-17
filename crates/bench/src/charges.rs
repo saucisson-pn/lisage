@@ -340,12 +340,14 @@ pub fn serialize_charge(charge: &Charge, argument: &str) -> Result<String, Charg
         }
         // The problem-level lane feeds the raw model: every tool reads
         // the same PNML bytes and solves reachability in its own paradigm.
-        Charge::PnmlReach => Ok(std::fs::read_to_string(argument).map_err(|error| {
-            ChargeError::Wrapped {
-                detail: format!("PNML file {argument} unreadable"),
-                source: Box::new(error),
-            }
-        })?),
+        Charge::PnmlReach => {
+            Ok(
+                std::fs::read_to_string(argument).map_err(|error| ChargeError::Wrapped {
+                    detail: format!("PNML file {argument} unreadable"),
+                    source: Box::new(error),
+                })?,
+            )
+        }
         Charge::AleaLcg => {
             let number_variables =
                 argument

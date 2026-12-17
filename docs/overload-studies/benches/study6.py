@@ -135,7 +135,9 @@ def class_stats(states: set[bytes], n: int) -> tuple[int, int, int, int, int]:
         classes_set.setdefault(ss, set()).add((o, nn + (n - o - nn) >= o))
     for m in classes_ms.values():
         if len(m) != 1:
-            raise RuntimeError("the multiset must give the exact count (central margin)")
+            raise RuntimeError(
+                "the multiset must give the exact count (central margin)"
+            )
     amb = dec_amb = k_max = 0
     for members in classes_set.values():
         counts = {c[0] for c in members}
@@ -262,7 +264,9 @@ def fingerprint(s: bytes, n: int) -> Register:
     return (frozenset(rows), frozenset(cols), frozenset(d1), frozenset(d2))
 
 
-def window_signatures(states: set[bytes], n: int, v8: list[tuple[int, ...]]) -> set[object]:
+def window_signatures(
+    states: set[bytes], n: int, v8: list[tuple[int, ...]]
+) -> set[object]:
     """Bounded-window signatures.
 
     Capped distances to the 4 borders, own cell, and the 8 Moore neighbours.

@@ -270,7 +270,7 @@ fn main() -> AllocResult<()> {
         eprintln!("{trace}");
     }
     println!(
-        "{{\"tool\":\"oxidd\",\"variant\":\"reach\",\"charge\":\"{}\",\"parameters\":{{\"p\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+        "{{\"tool\":\"oxidd\",\"variant\":\"reach\",\"representation\":\"grouped\",\"charge\":\"{}\",\"parameters\":{{\"p\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
         charge, p, time_ms, rss, nodes, satisfactions
     );
     Ok(())

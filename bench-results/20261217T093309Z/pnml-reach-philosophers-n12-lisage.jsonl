@@ -1,0 +1,3 @@
+{"charge": "pnml-reach-philosophers-n12", "nodes": 197, "parameters": {"model": "crates/bench/models/philosophers-n12.pnml"}, "rss_max_kib": 123368, "satisfactions": 172928, "time_ms": 71.736, "tool": "lisage", "variant": "reach"}
+{"charge": "pnml-reach-philosophers-n12", "nodes": 197, "parameters": {"model": "crates/bench/models/philosophers-n12.pnml"}, "rss_max_kib": 123416, "satisfactions": 172928, "time_ms": 71.274, "tool": "lisage", "variant": "reach"}
+{"charge": "pnml-reach-philosophers-n12", "nodes": 197, "parameters": {"model": "crates/bench/models/philosophers-n12.pnml"}, "rss_max_kib": 123448, "satisfactions": 172928, "time_ms": 69.964, "tool": "lisage", "variant": "reach"}

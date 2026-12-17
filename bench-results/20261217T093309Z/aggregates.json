@@ -1,0 +1,96 @@
+{
+  "run": "20261217T093309Z",
+  "aggregates": [
+    {
+      "tool": "oxidd",
+      "variant": "reach",
+      "charge": "pnml-reach-philosophers-n12",
+      "repetitions": 3,
+      "time_ms": {
+        "median": 17.169,
+        "min": 17.123,
+        "max": 17.226
+      },
+      "rss_max_kib": {
+        "median": 26768,
+        "min": 26748,
+        "max": 26864
+      },
+      "nodes": 198,
+      "satisfactions": 172928
+    },
+    {
+      "tool": "cudd",
+      "variant": "reach",
+      "charge": "pnml-reach-philosophers-n12",
+      "repetitions": 3,
+      "time_ms": {
+        "median": 21.201,
+        "min": 20.947,
+        "max": 24.259
+      },
+      "rss_max_kib": {
+        "median": 18520,
+        "min": 18504,
+        "max": 18668
+      },
+      "nodes": 198,
+      "satisfactions": 172928
+    },
+    {
+      "tool": "libddd",
+      "variant": "reach",
+      "charge": "pnml-reach-philosophers-n12",
+      "repetitions": 3,
+      "time_ms": {
+        "median": 113.282,
+        "min": 110.696,
+        "max": 121.398
+      },
+      "rss_max_kib": {
+        "median": 10708,
+        "min": 10696,
+        "max": 10740
+      },
+      "nodes": 197,
+      "satisfactions": 172928
+    },
+    {
+      "tool": "sylvan",
+      "variant": "reach",
+      "charge": "pnml-reach-philosophers-n12",
+      "repetitions": 3,
+      "time_ms": {
+        "median": 41.05,
+        "min": 40.742,
+        "max": 41.706
+      },
+      "rss_max_kib": {
+        "median": 21828,
+        "min": 21780,
+        "max": 21860
+      },
+      "nodes": 196,
+      "satisfactions": 172928
+    },
+    {
+      "tool": "lisage",
+      "variant": "reach",
+      "charge": "pnml-reach-philosophers-n12",
+      "repetitions": 3,
+      "time_ms": {
+        "median": 71.274,
+        "min": 69.964,
+        "max": 71.736
+      },
+      "rss_max_kib": {
+        "median": 123416,
+        "min": 123368,
+        "max": 123448
+      },
+      "nodes": 197,
+      "satisfactions": 172928
+    }
+  ],
+  "divergences": []
+}

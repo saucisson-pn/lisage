@@ -266,7 +266,7 @@ int main(int argc, char **argv) {
     double time_ms = now_ms() - start;
     long rss = rss_max_kib();
 
-    printf("{\"tool\":\"cudd\",\"variant\":\"reach\",\"charge\":\"%s\",\"parameters\":{\"p\":\"%d\"},\"time_ms\":%.3f,\"rss_max_kib\":%ld,\"nodes\":%lu,\"satisfactions\":%ld}\n",
+    printf("{\"tool\":\"cudd\",\"variant\":\"reach\",\"representation\":\"flat\",\"charge\":\"%s\",\"parameters\":{\"p\":\"%d\"},\"time_ms\":%.3f,\"rss_max_kib\":%ld,\"nodes\":%lu,\"satisfactions\":%ld}\n",
            charge, p, time_ms, rss, seen_count, satisfactions);
     fflush(stdout);
     Cudd_RecursiveDeref(manager, reachable);

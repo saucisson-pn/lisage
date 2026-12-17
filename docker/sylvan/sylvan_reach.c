@@ -168,7 +168,7 @@ int main(int argc, char **argv) {
     RUN(reach_task);
 
     long rss = rss_max_kib();
-    printf("{\"tool\":\"sylvan\",\"variant\":\"reach\",\"charge\":\"%s\",\"parameters\":{\"p\":\"%d\"},\"time_ms\":%.3f,\"rss_max_kib\":%ld,\"nodes\":%zu,\"satisfactions\":%llu}\n",
+    printf("{\"tool\":\"sylvan\",\"variant\":\"reach\",\"representation\":\"flat\",\"charge\":\"%s\",\"parameters\":{\"p\":\"%d\"},\"time_ms\":%.3f,\"rss_max_kib\":%ld,\"nodes\":%zu,\"satisfactions\":%llu}\n",
            charge, g_p, g_time_ms, rss, g_nodes, (unsigned long long)g_satisfactions);
     fflush(stdout);
     pnml_mini_free(&g_net);
