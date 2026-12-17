@@ -38,7 +38,7 @@ use lisage_algebra::interface::{
 };
 use lisage_algebra::reduction::{self, Reduced};
 
-use crate::biplan::{IndexLevels, MetricsPool, Plan, StatsCollection, threshold_reached};
+use crate::biplan::{IndexLevels, MetricsPool, Plane, StatsCollection, threshold_reached};
 use crate::classes::{ClassArenaDyn, ClassMap, ClassMetrics, mark_of, new_arena, set_mark};
 use crate::observer::{CoreEvent, Observer, ReductionRule};
 use crate::unique::{TableUnique, hash_key};
@@ -234,18 +234,18 @@ where
     }
 
     /// Plane of a live node.
-    pub fn plan_of(&self, node: NodeId) -> Option<Plan> {
+    pub fn plane_of(&self, node: NodeId) -> Option<Plane> {
         let (class, index) = self.decode(node);
-        self.arena_of(class).and_then(|arena| arena.plan_of(index))
+        self.arena_of(class).and_then(|arena| arena.plane_of(index))
     }
 
     /// Interning into a given plane: on a hash-consing hit the
-    /// existing node is returned and moved to `plan`.
-    pub fn intern_plan(
+    /// existing node is returned and moved to `plane`.
+    pub fn intern_plane(
         &mut self,
         anchor: Anchor,
         form: Form<C::Key, C::Payload>,
-        plan: Plan,
+        plane: Plane,
     ) -> NodeId {
         let node = self.chain(anchor, form).0;
         let (class, index) = self.decode(node);
@@ -254,7 +254,7 @@ where
             .get_mut(class as usize)
             .and_then(|arena| arena.as_mut())
         {
-            arena.set_plan(index, plan);
+            arena.set_plane(index, plane);
         }
         node
     }
@@ -497,7 +497,7 @@ where
             .expect("the terminal class is within the frozen map")
             .get_or_insert_with(|| new_arena(TERMINAL_CLASS, &map));
         let index = arena
-            .push_form(Plan::Principal, Form::Terminal(payload.clone()), keys)
+            .push_form(Plane::Main, Form::Terminal(payload.clone()), keys)
             .expect("the terminal form is representable in the terminal class");
         let node = NodeId::encode(TERMINAL_CLASS, index, self.class_map.class_bits);
         self.terminals.insert(payload, node);
@@ -695,7 +695,7 @@ where
             .expect("the class is within the frozen map")
             .get_or_insert_with(|| new_arena(class, &map));
         let index = arena
-            .push_form(Plan::Principal, form.clone(), keys)
+            .push_form(Plane::Main, form.clone(), keys)
             .expect("the form is representable in its class");
         let node = NodeId::encode(class, index, self.class_map.class_bits);
         self.index_levels.entry(level).or_default().push(node);
@@ -1670,16 +1670,16 @@ mod tests {
         let mut arena = conventional_arena();
         arena.intern(Anchor(0), Form::Terminal(true));
         let node = arena.intern(Anchor(1), node_form(&[(1, 1)]));
-        assert_eq!(arena.plan_of(node), Some(Plan::Principal));
+        assert_eq!(arena.plane_of(node), Some(Plane::Main));
         assert_eq!(
-            arena.plan_of(arena.default_terminal()),
-            Some(Plan::Principal),
+            arena.plane_of(arena.default_terminal()),
+            Some(Plane::Main),
             "the terminal singleton sits in the principal plane"
         );
         assert_eq!(arena.index_level(Level(0)), &[node], "the shadow index");
-        let moved = arena.intern_plan(Anchor(1), node_form(&[(1, 1)]), Plan::Shadow);
+        let moved = arena.intern_plane(Anchor(1), node_form(&[(1, 1)]), Plane::Shadow);
         assert_eq!(moved, node, "the plane move lands on the same node");
-        assert_eq!(arena.plan_of(node), Some(Plan::Shadow));
+        assert_eq!(arena.plane_of(node), Some(Plane::Shadow));
         assert_eq!(
             arena.intern(Anchor(1), node_form(&[(1, 1)])),
             node,

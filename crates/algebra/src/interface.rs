@@ -15,7 +15,7 @@
 //! these types.
 //!
 //! Amended at M2-11 (issue #23): the arc storage becomes a port
-//! ([`ArcStore`], [`ArcRun`], re-carried as ADR-0105, proposed) - the
+//! ([`ArcStore`], [`ArcRun`], carried over as ADR-0105, proposed) - the
 //! two run families behind one type, the family chosen in
 //! normalization - and the key algebra gains the ordinal rank contract
 //! of the dense family plus the per-level key width (MEM-16): every

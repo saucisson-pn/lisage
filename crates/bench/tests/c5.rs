@@ -17,7 +17,7 @@ use common::RingReading;
 use common::map_diagram;
 use common::ring_axis;
 use lisage_core::arena::Arena;
-use lisage_core::biplan::Plan;
+use lisage_core::biplan::Plane;
 use lisage_core::biplan::StatsCollection;
 use lisage_core::interface::ControllerId;
 use lisage_core::interface::Form;
@@ -164,11 +164,11 @@ fn test_c5_colocation_keeps_the_planes_local() {
     // The planes survive the compaction: the terminals sit in the
     // principal plane, and a hash-consing hit moves a node to the
     // shadow plane without leaving the shared storage.
-    assert_eq!(pool.plan_of(pool.default_terminal()), Some(Plan::Principal));
+    assert_eq!(pool.plane_of(pool.default_terminal()), Some(Plane::Main));
     let stored = pool.resolve(new_root).expect("the remapped root resolves");
-    let moved = pool.intern_plan(ANCHOR, stored, Plan::Shadow);
+    let moved = pool.intern_plane(ANCHOR, stored, Plane::Shadow);
     assert_eq!(moved, new_root, "the plane move lands on the same node");
-    assert_eq!(pool.plan_of(new_root), Some(Plan::Shadow));
+    assert_eq!(pool.plane_of(new_root), Some(Plane::Shadow));
     let again_shadow = map_diagram(&mut pool, &axis, &[4, 4]);
     assert_eq!(
         again_shadow, new_root,

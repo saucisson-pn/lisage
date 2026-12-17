@@ -1,5 +1,5 @@
 //! Unique table without form clone (MEM-14, ADR-0105, proposed,
-//! re-carried at M2-11, issue #23): open addressing of
+//! carried over at M2-11, issue #23): open addressing of
 //! `(hash, anchor, NodeId)` records at load factor 0.5 - 12-byte slots
 //! thanks to the `NonZero<u32>` hash niche (ALIGN-1), against the
 //! cloned-form `HashMap` key of M2-5. The hash-consing key is still
@@ -8,7 +8,7 @@
 //! form into the key. `ControllerId` is dropped from the key - it is
 //! constant per pool (`Arena<C>` is per-controller).
 //!
-//! Adaptation note of the re-carrier: the compaction of the pool
+//! Adaptation note of the carry-over: the compaction of the pool
 //! rebuilds this table from its records - a remap that only rewrote
 //! the stored `NodeId`s would leave the hash tags stale, and a
 //! re-intern after compaction would miss the bucket, duplicate the

@@ -100,7 +100,7 @@ pub(crate) fn emit_to(observer: &dyn Observer, mut event: TraceEvent) {
 /// carries integers, texts, sets, maps and elisions, nothing else.
 /// The caps keep a traced value bounded whatever the step traces, and
 /// the elision marks what the caps dropped. The lazy fragments of
-/// the original vocabulary are not re-carried: the emission is
+/// the original vocabulary are not carried over: the emission is
 /// observer-gated, so the values are formatted eagerly on the
 /// observed path only.
 #[derive(Clone, PartialEq, Eq, Debug)]

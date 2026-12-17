@@ -15,7 +15,7 @@
 //! slabs chunked at 64 KiB. The class map is frozen at pool
 //! construction (assertion).
 //!
-//! Adaptation notes of the re-carrier: the owned resolve of the
+//! Adaptation notes of the carry-over: the owned resolve of the
 //! rebuild rebuilds the sorted family of an exact entry (no dense
 //! reapplication - the inline storage is a memory layout, and the
 //! chain of M2-5 hashes the submitted form, which for an exact class
@@ -29,7 +29,7 @@ use std::mem::size_of;
 use lisage_algebra::class_bits::{CLASS_BITS_MAX, class_bits_of};
 use lisage_algebra::interface::{ArcRun, Form, KeyAlgebra, Level, NodeId};
 
-use crate::biplan::{NodeEntry, Plan};
+use crate::biplan::{NodeEntry, Plane};
 
 /// Slab size: 64 KiB chunks.
 pub const SLAB_SIZE: usize = 64 * 1024;
@@ -118,7 +118,7 @@ pub struct ClassMetrics {
 /// `HEADER + 8·D`.
 pub(crate) struct InlineEntry<const D: usize> {
     /// Plane of the node.
-    pub plan: Plan,
+    pub plane: Plane,
     /// Live flag: `false` marks a tombstone.
     pub live: bool,
     /// Level of the node.
@@ -127,7 +127,7 @@ pub(crate) struct InlineEntry<const D: usize> {
     pub arcs: [(u32, NodeId); D],
 }
 
-/// Header size of an inline entry: `plan` + `live` + `level`, padded.
+/// Header size of an inline entry: `plane` + `live` + `level`, padded.
 #[cfg(test)]
 pub(crate) const INLINE_HEADER: usize = size_of::<InlineEntry<0>>();
 
@@ -152,13 +152,13 @@ where
     /// Build an entry from a form; `None` when the form is not
     /// representable in this entry kind (an exact entry whose keys do
     /// not narrow, or a degree mismatch).
-    fn from_form(plan: Plan, form: Form<A::Key, Payload>, keys: &A) -> Option<Self>;
+    fn from_form(plane: Plane, form: Form<A::Key, Payload>, keys: &A) -> Option<Self>;
 
     /// Plane of the node.
-    fn plan(&self) -> Plan;
+    fn plane(&self) -> Plane;
 
     /// Move the node to another plane.
-    fn set_plan(&mut self, plan: Plan);
+    fn set_plane(&mut self, plane: Plane);
 
     /// Targets of the arcs, for garbage-collection marking.
     fn targets(&self) -> Vec<NodeId>;
@@ -190,19 +190,19 @@ impl<A: KeyAlgebra, Payload> EntrySpec<A, Payload> for NodeEntry<A::Key, Payload
 where
     Payload: Clone + Eq + std::hash::Hash + std::fmt::Debug + Send + Sync,
 {
-    fn from_form(plan: Plan, form: Form<A::Key, Payload>, _keys: &A) -> Option<Self> {
+    fn from_form(plane: Plane, form: Form<A::Key, Payload>, _keys: &A) -> Option<Self> {
         Some(NodeEntry {
-            plan,
+            plane,
             form: Some(form),
         })
     }
 
-    fn plan(&self) -> Plan {
-        self.plan
+    fn plane(&self) -> Plane {
+        self.plane
     }
 
-    fn set_plan(&mut self, plan: Plan) {
-        self.plan = plan;
+    fn set_plane(&mut self, plane: Plane) {
+        self.plane = plane;
     }
 
     fn targets(&self) -> Vec<NodeId> {
@@ -251,7 +251,7 @@ impl<A: KeyAlgebra, Payload, const D: usize> EntrySpec<A, Payload> for InlineEnt
 where
     Payload: Clone + Eq + std::hash::Hash + std::fmt::Debug + Send + Sync,
 {
-    fn from_form(plan: Plan, form: Form<A::Key, Payload>, keys: &A) -> Option<Self> {
+    fn from_form(plane: Plane, form: Form<A::Key, Payload>, keys: &A) -> Option<Self> {
         let Form::Node { level, arcs } = form else {
             return None;
         };
@@ -263,19 +263,19 @@ where
             *slot = (keys.narrow(level, key)?, *target);
         }
         Some(InlineEntry {
-            plan,
+            plane,
             live: true,
             level,
             arcs: narrowed,
         })
     }
 
-    fn plan(&self) -> Plan {
-        self.plan
+    fn plane(&self) -> Plane {
+        self.plane
     }
 
-    fn set_plan(&mut self, plan: Plan) {
-        self.plan = plan;
+    fn set_plane(&mut self, plane: Plane) {
+        self.plane = plane;
     }
 
     fn targets(&self) -> Vec<NodeId> {
@@ -360,15 +360,15 @@ where
     fn is_live(&self, index: u32) -> bool;
 
     /// Plane of a live node.
-    fn plan_of(&self, index: u32) -> Option<Plan>;
+    fn plane_of(&self, index: u32) -> Option<Plane>;
 
     /// Move a live node to another plane.
-    fn set_plan(&mut self, index: u32, plan: Plan);
+    fn set_plane(&mut self, index: u32, plane: Plane);
 
     /// Push a form, returns its index; `None` when the form is not
     /// representable in this arena (an exact arena whose keys do not
     /// narrow).
-    fn push_form(&mut self, plan: Plan, form: Form<A::Key, Payload>, keys: &A) -> Option<u32>;
+    fn push_form(&mut self, plane: Plane, form: Form<A::Key, Payload>, keys: &A) -> Option<u32>;
 
     /// Targets of a live slot, for garbage-collection marking.
     fn targets(&self, index: u32) -> Vec<NodeId>;
@@ -599,22 +599,22 @@ where
         self.get(index).is_some_and(|entry| entry.is_live())
     }
 
-    fn plan_of(&self, index: u32) -> Option<Plan> {
+    fn plane_of(&self, index: u32) -> Option<Plane> {
         self.get(index)
             .filter(|entry| entry.is_live())
-            .map(|entry| entry.plan())
+            .map(|entry| entry.plane())
     }
 
-    fn set_plan(&mut self, index: u32, plan: Plan) {
+    fn set_plane(&mut self, index: u32, plane: Plane) {
         if let Some(entry) = self.get_mut(index)
             && entry.is_live()
         {
-            entry.set_plan(plan);
+            entry.set_plane(plane);
         }
     }
 
-    fn push_form(&mut self, plan: Plan, form: Form<A::Key, Payload>, keys: &A) -> Option<u32> {
-        let entry = E::from_form(plan, form, keys)?;
+    fn push_form(&mut self, plane: Plane, form: Form<A::Key, Payload>, keys: &A) -> Option<u32> {
+        let entry = E::from_form(plane, form, keys)?;
         Some(self.push(entry))
     }
 
@@ -709,7 +709,7 @@ mod tests {
     /// issue.
     #[test]
     fn test_inline_entry_stride_8d_plus_header() {
-        assert_eq!(INLINE_HEADER, 8, "header: plan + live + level, padded");
+        assert_eq!(INLINE_HEADER, 8, "header: plane + live + level, padded");
         macro_rules! check_stride {
             ($($d:literal),+) => {
                 $(assert_eq!(
@@ -816,7 +816,7 @@ mod tests {
         let keys = SmallKeys;
         let form = node_form(&[(0, 10), (1, 11)]);
         let mut entry: NodeEntry<u32, bool> = NodeEntry {
-            plan: Plan::Principal,
+            plane: Plane::Main,
             form: Some(form.clone()),
         };
         assert!(entry.is_live());
@@ -858,7 +858,7 @@ mod tests {
         );
         // A terminal entry survives the remap unchanged.
         let mut terminal: NodeEntry<u32, bool> = NodeEntry {
-            plan: Plan::Principal,
+            plane: Plane::Main,
             form: Some(Form::Terminal(false)),
         };
         <NodeEntry<u32, bool> as EntrySpec<SmallKeys, bool>>::remap_targets(
@@ -888,13 +888,13 @@ mod tests {
     /// Tier-1 mutation pin (ADR-0112): the inline entry of an exact
     /// class - construction narrows the keys, `same_form` compares
     /// level, degree, targets and widened keys, the remap rewrites the
-    /// stored targets, `set_plan` moves the plane.
+    /// stored targets, `set_plane` moves the plane.
     #[test]
     fn test_pins_inline_entry_operations() {
         let keys = SmallKeys;
         let form = node_form(&[(0, 10), (2, 12)]);
         let mut entry: InlineEntry<2> = <InlineEntry<2> as EntrySpec<SmallKeys, bool>>::from_form(
-            Plan::Principal,
+            Plane::Main,
             form.clone(),
             &keys,
         )
@@ -902,8 +902,8 @@ mod tests {
         type ISpec = InlineEntry<2>;
         assert!(entry.is_live());
         assert_eq!(
-            <ISpec as EntrySpec<SmallKeys, bool>>::plan(&entry),
-            Plan::Principal
+            <ISpec as EntrySpec<SmallKeys, bool>>::plane(&entry),
+            Plane::Main
         );
         assert!(<ISpec as EntrySpec<SmallKeys, bool>>::same_form(
             &entry, &form, &keys
@@ -954,11 +954,11 @@ mod tests {
             &node_form(&[(0, 110), (2, 112)]),
             &keys
         ));
-        // set_plan moves the entry to the shadow plane.
-        <ISpec as EntrySpec<SmallKeys, bool>>::set_plan(&mut entry, Plan::Shadow);
+        // set_plane moves the entry to the shadow plane.
+        <ISpec as EntrySpec<SmallKeys, bool>>::set_plane(&mut entry, Plane::Shadow);
         assert_eq!(
-            <ISpec as EntrySpec<SmallKeys, bool>>::plan(&entry),
-            Plan::Shadow
+            <ISpec as EntrySpec<SmallKeys, bool>>::plane(&entry),
+            Plane::Shadow
         );
         // The tombstone flips the live flag.
         entry.tombstone();
@@ -975,7 +975,7 @@ mod tests {
         let mut arena: ClassArena<InlineEntry<2>> = ClassArena::new();
         let form = node_form(&[(0, 10), (2, 12)]);
         let entry: InlineEntry<2> = <InlineEntry<2> as EntrySpec<SmallKeys, bool>>::from_form(
-            Plan::Principal,
+            Plane::Main,
             form.clone(),
             &keys,
         )
@@ -1002,7 +1002,7 @@ mod tests {
             "one word covers 0 slots"
         );
         let entry = NodeEntry {
-            plan: Plan::Principal,
+            plane: Plane::Main,
             form: Some(Form::Terminal(true)),
         };
         arena.push(entry.clone());
@@ -1061,7 +1061,7 @@ mod tests {
         let mut arena = new_arena::<U32Keys, bool>(0, &map);
         assert!(
             arena
-                .push_form(Plan::Principal, Form::Terminal(true), &keys)
+                .push_form(Plane::Main, Form::Terminal(true), &keys)
                 .is_some()
         );
         assert_eq!(arena.live_count(), 1);

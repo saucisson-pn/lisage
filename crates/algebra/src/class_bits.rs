@@ -1,5 +1,5 @@
 //! Class and tag bits of the `NodeId` budget (MEM-8, MEM-13,
-//! ADR-0105, proposed, re-carried at M2-11, issue #23):
+//! ADR-0105, proposed, carried over at M2-11, issue #23):
 //! `NodeId(u32)` = **tag bits (highest) + class bits + index bits
 //! (low)**. The tag field (MEM-13 arbitration) is [`TAG_BITS`] wide:
 //! bit 0 is the CUDD-style complement bit ([`TAG_COMPLEMENT`]), bits
