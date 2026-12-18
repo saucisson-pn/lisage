@@ -40,6 +40,9 @@ MCC_MODELS = [
     "mcc-simpleloadbal-2", "mcc-rwmutex-r10w10", "mcc-sharedmemory-5",
     "mcc-egfr-020", "mcc-dekker-10", "mcc-peterson-2",
     "mcc-kanban-5", "mcc-csrepetitions-2",
+    # bigger instances (Phase 4 follow-up): deeper/larger MCC models
+    "mcc-peterson-5", "mcc-kanban-500", "mcc-csrepetitions-5",
+    "mcc-philodyn-3", "mcc-ringsingle-d0m005", "mcc-ringsingle-d0m080",
 ]
 PHILOSOPHERS = [6, 12, 63, 256, 1024]
 WINDOW_MODEL = "SwimmingPool-1"  # crates/bench/models/SwimmingPool-1.pnml
@@ -78,7 +81,7 @@ def run(cmd, **kw):
 
 def witness_run(tool, label, charge, reps, stats_on=False, timeout=None):
     if timeout is None:
-        timeout = 300 if tool == "cudd" else 900
+        timeout = 60  # uniform 1-minute timeout, every lane
     image, argv, env = WITNESSES[tool]
     records = []
     for rep in range(reps):
@@ -137,13 +140,13 @@ def lisage_run(label, pnml_path, reps, stats_on=False, representation="flat", en
                 time.sleep(0.2)
         threading.Thread(target=watch, daemon=True).start()
         try:
-            stdout, stderr = proc.communicate(timeout=900)
+            stdout, stderr = proc.communicate(timeout=60)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.communicate()
             records.append({"tool": "lisage", "model": label, "rep": rep, "stats_on": stats_on,
                             "representation": representation, "failed": True,
-                            "reason": "timeout > 900s at 1 GiB guard"})
+                            "reason": "timeout > 60s at 1 GiB guard"})
             continue
         if not stdout.strip():
             records.append({"tool": "lisage", "model": label, "rep": rep, "stats_on": stats_on,
