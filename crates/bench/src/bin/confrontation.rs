@@ -101,7 +101,6 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         Ok(parsed) => parsed,
         Err(code) => return code,
     };
-    let started = Instant::now();
     if charge == Charge::PnmlReach {
         let network = match lisage_bench::confrontation::load_pnml_network(argument) {
             Ok(parsed) => parsed,
@@ -115,6 +114,9 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         // The lisage lane computes it symbolically (integer-keyed DD over
         // the pool, M11-8) and cross-checks against the explicit oracle:
         // a divergence is a protocol failure, never a reported number.
+        // The measured block is the symbolic lane only; the explicit
+        // oracle cross-check runs after the timer stops.
+        let symbolic_started = Instant::now();
         let (nodes, states) = match lisage_bench::reach_symbolic::reachable_symbolic(&network) {
             Ok(measured) => measured,
             Err(error) => {
@@ -135,19 +137,20 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
-        let time_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let symbolic_time_ms = symbolic_started.elapsed().as_secs_f64() * 1000.0;
         println!(
             "{{\"tool\":\"lisage\",\"variant\":\"{}\",\"charge\":\"{}\",\"parameters\":{{\"model\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
             charge.variant(),
             charge.label(),
             escape_json(argument),
-            time_ms,
+            symbolic_time_ms,
             peak_rss_kib(),
             nodes,
             states
         );
         return ExitCode::SUCCESS;
     }
+    let started = Instant::now();
     let (number_variables, table) = match charge_table(&charge, argument) {
         Ok(built) => built,
         Err(error) => {

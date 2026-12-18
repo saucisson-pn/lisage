@@ -106,7 +106,53 @@ template <> struct hash<post_op> {
 };
 } // namespace std
 
-// Place index <-> order identifier (conf1 uses strings, conf2 unsigned).
+/* Tuned table sizes: the library defaults preallocate large tables
+ * (10M-entry unique table, MB-scale caches, 16MB arena) regardless of
+ * the model size; the reach models of the campaign need a fraction of
+ * that. Same identifiers/values as the default configurations, smaller
+ * tables. */
+#define TUNED_UNIQUE_TABLE_SIZE (1 << 16)
+#define TUNED_DIFFERENCE_CACHE_SIZE (1 << 14)
+#define TUNED_INTERSECTION_CACHE_SIZE (1 << 14)
+#define TUNED_SUM_CACHE_SIZE (1 << 14)
+#define TUNED_ARENA_SIZE (1 << 20)
+#define TUNED_HOM_UNIQUE_TABLE_SIZE (1 << 14)
+#define TUNED_HOM_CACHE_SIZE (1 << 14)
+#define TUNED_FLAT_SET_UNIQUE_TABLE_SIZE (1 << 10)
+
+/* Tuned flat-DDD configuration (libsdd_ddd_reach). */
+struct flat_tuned_configuration : sdd::flat_set_default_configuration {
+  using Identifier = std::string;
+  using Values = sdd::values::flat_set<unsigned int>;
+  flat_tuned_configuration() {
+    sdd_unique_table_size = TUNED_UNIQUE_TABLE_SIZE;
+    sdd_difference_cache_size = TUNED_DIFFERENCE_CACHE_SIZE;
+    sdd_intersection_cache_size = TUNED_INTERSECTION_CACHE_SIZE;
+    sdd_sum_cache_size = TUNED_SUM_CACHE_SIZE;
+    sdd_arena_size = TUNED_ARENA_SIZE;
+    hom_unique_table_size = TUNED_HOM_UNIQUE_TABLE_SIZE;
+    hom_cache_size = TUNED_HOM_CACHE_SIZE;
+    flat_set_unique_table_size = TUNED_FLAT_SET_UNIQUE_TABLE_SIZE;
+  }
+};
+
+/* Tuned hierarchical-SDD configuration (libsdd_sdd_reach). */
+struct hierarchical_tuned_configuration : sdd::flat_set_default_configuration {
+  using Identifier = unsigned int;
+  using Values = sdd::values::flat_set<unsigned int>;
+  hierarchical_tuned_configuration() {
+    sdd_unique_table_size = TUNED_UNIQUE_TABLE_SIZE;
+    sdd_difference_cache_size = TUNED_DIFFERENCE_CACHE_SIZE;
+    sdd_intersection_cache_size = TUNED_INTERSECTION_CACHE_SIZE;
+    sdd_sum_cache_size = TUNED_SUM_CACHE_SIZE;
+    sdd_arena_size = TUNED_ARENA_SIZE;
+    hom_unique_table_size = TUNED_HOM_UNIQUE_TABLE_SIZE;
+    hom_cache_size = TUNED_HOM_CACHE_SIZE;
+    flat_set_unique_table_size = TUNED_FLAT_SET_UNIQUE_TABLE_SIZE;
+  }
+};
+
+// Place index <-> order identifier (flat uses strings, hierarchical unsigned).
 inline std::string place_identifier_impl(int index, const std::string *) {
   return std::to_string(index);
 }
@@ -238,8 +284,8 @@ int run(const char *charge, const char *tool_name) {
 int main(int argc, char **argv) {
   const char *charge = argc > 1 ? argv[1] : "stdin";
 #ifdef LIBSDD_FLAT
-  return run<sdd::conf1>(charge, "libsdd-ddd");
+  return run<flat_tuned_configuration>(charge, "libsdd-ddd");
 #else
-  return run<sdd::conf2>(charge, "libsdd-sdd");
+  return run<hierarchical_tuned_configuration>(charge, "libsdd-sdd");
 #endif
 }

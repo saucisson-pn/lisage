@@ -28,7 +28,7 @@ pub const LCG_HIGH_BIT_INDEX: u32 = 63;
 pub const MAXIMUM_TRUTH_TABLE_VARIABLES: u32 = 24;
 /// Maximum place count of a pnml-reach charge (guard: one `u64` mask
 /// per transition, one bit per place).
-pub const MAXIMUM_REACH_PLACES: usize = 32;
+pub const MAXIMUM_REACH_PLACES: usize = 64;
 /// Values per line in the stdin serialization of a charge (the
 /// witnesses read whitespace-separated tokens, the wrapping is
 /// cosmetic).
