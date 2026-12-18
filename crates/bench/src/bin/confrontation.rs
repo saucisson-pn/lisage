@@ -142,43 +142,36 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
             // non-ring counts wrong (caught by the explicit oracle on
             // egfr-020 / simpleloadbal-2).
             use lisage_bench::tower_reach::DecompositionError;
-            let gate = lisage_bench::tower_reach::classify_transitions(&network);
-            let n = match &gate {
+            let gate = lisage_bench::tower_reach::decompose(&network);
+            let certificate = match &gate {
                 Err(DecompositionError::NonLocalFootprint { .. }) => {
                     eprintln!("confrontation: tower lane refused: {gate:?}");
                     return ExitCode::FAILURE;
                 }
-                Ok(classification) if classification.chain => {
+                Ok(certificate) if certificate.chain => {
                     tower_gate = "chain: empty closure, announced flat-lane fallback".to_string();
                     eprintln!(
                         "confrontation: tower lane: chain (empty closure), announced flat-lane fallback"
                     );
                     None
                 }
-                Ok(_) => match lisage_bench::tower_reach::tower_ring_positions(&network) {
-                    Some(n) => Some(n),
-                    None => {
-                        tower_gate =
-                            "not a ring of 4-place modules, announced flat-lane fallback"
-                                .to_string();
-                        eprintln!("confrontation: tower lane: {tower_gate}");
-                        None
-                    }
-                },
+                Ok(certificate) => Some(certificate),
                 Err(_) => {
-                    tower_gate = "not module-partitionable, announced flat-lane fallback".to_string();
+                    tower_gate = "not a ring of 4-place modules, announced flat-lane fallback"
+                        .to_string();
                     eprintln!("confrontation: tower lane: {tower_gate}");
                     None
                 }
             };
-            if let Some(n) = n {
+            if let Some(certificate) = certificate {
+                let n = certificate.positions;
                 // tower-sweep: the bottom-up saturation on the cyclic
                 // controller (module derived by the generalist engine,
                 // position sweeps with the wrap-around closure) instead of
                 // the closed-form fold - same count, measured honestly.
                 let tower = if representation == "tower-sweep" {
                     let sweep = match lisage_bench::tower_reach::saturate_ring_bottom_up(
-                        n,
+                        certificate,
                         lisage_bench::saturation::SaturationVariant::Chained,
                     ) {
                         Ok(sweep) => sweep,
@@ -194,7 +187,7 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                         states: sweep.states,
                     }
                 } else {
-                    match lisage_bench::tower_reach::reach_tower(n) {
+                    match lisage_bench::tower_reach::reach_tower(certificate) {
                         Ok(tower) => tower,
                         Err(error) => {
                             eprintln!("confrontation: {error}");

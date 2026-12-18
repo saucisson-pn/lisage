@@ -16,7 +16,7 @@ use lisage_bench::materialize::{
     count, dematerialize, enumerate_first, ex, materialize, membership, union,
 };
 use lisage_bench::saturation::{SaturationVariant, reachable_symbolic_saturation};
-use lisage_bench::tower_reach::saturate_ring_bottom_up;
+use lisage_bench::tower_reach::saturate_ring_bottom_up_unchecked;
 
 /// Peak RSS of this process, from /proc (the same figure the witness
 /// containers report under the 1 GB campaign cap).
@@ -154,7 +154,7 @@ fn bench_materialized(n: u64, rep: usize) {
 
 fn bench_sweep(n: u64, rep: usize) {
     let started = Instant::now();
-    let sweep = saturate_ring_bottom_up(n, SaturationVariant::Chained).expect("sweep");
+    let sweep = saturate_ring_bottom_up_unchecked(n, SaturationVariant::Chained).expect("sweep");
     let time_ms = started.elapsed().as_secs_f64() * 1000.0;
     // Count-only lane: the sweep reports the cardinality and discards
     // its working data; there is no queryable form here by design.

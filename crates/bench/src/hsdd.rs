@@ -88,6 +88,9 @@ pub enum ErrorHsdd {
     UnexpectedTerminal(NodeId),
     /// The ring size is outside the instantiation bound.
     RingSizeOutOfRange(u64),
+    /// The certificate describes a chain (empty closure): the tower
+    /// represents a closed ring only, a chain has no wrap-around pair.
+    ChainWithoutClosure,
     /// Error propagated from the pool port.
     Pool(PoolError),
 }
@@ -112,6 +115,9 @@ impl std::fmt::Display for ErrorHsdd {
                     formatter,
                     "ring size {size} outside the instantiation bound"
                 )
+            }
+            ErrorHsdd::ChainWithoutClosure => {
+                write!(formatter, "chain without closure: not a closed ring")
             }
             ErrorHsdd::Pool(error) => write!(formatter, "pool error: {error}"),
         }

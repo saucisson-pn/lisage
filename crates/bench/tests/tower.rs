@@ -5,7 +5,7 @@
 use lisage_bench::charges::{load_pnml_network, reachable_count};
 use lisage_bench::hsdd::RingCount;
 use lisage_bench::reach_symbolic::reachable_symbolic;
-use lisage_bench::tower_reach::{reach_tower, tower_ring_size};
+use lisage_bench::tower_reach::{reach_tower_unchecked, tower_ring_size};
 
 /// Bijection: the tower count equals the flat explicit oracle on every
 /// philosophers model of the corpus.
@@ -15,7 +15,7 @@ fn test_tower_counts_match_the_flat_oracle() {
         let path = format!("models/philosophers-n{n}.pnml");
         let network = load_pnml_network(&path).expect("parsed");
         let oracle = reachable_count(&network).expect("explicit oracle");
-        let tower = reach_tower(u64::from(n)).expect("tower");
+        let tower = reach_tower_unchecked(u64::from(n)).expect("tower");
         assert_eq!(
             tower.states,
             RingCount::Exact(u128::from(oracle)),
@@ -30,7 +30,7 @@ fn test_tower_counts_match_the_flat_oracle() {
 fn test_tower_dd_nodes_constant_in_n() {
     let mut counts = Vec::new();
     for n in 4..=16u64 {
-        let tower = reach_tower(n).expect("tower");
+        let tower = reach_tower_unchecked(n).expect("tower");
         counts.push((n, tower.dd_nodes, tower.residual_diversity, tower.states));
     }
     let first = counts[0];
@@ -179,7 +179,7 @@ fn test_classify_transitions_reports_a_chain() {
 #[test]
 fn test_tower_saturation_engines_compute_the_module() {
     use lisage_bench::saturation::SaturationVariant;
-    use lisage_bench::tower_reach::{module_by_saturation, reach_tower_saturated};
+    use lisage_bench::tower_reach::{module_by_saturation, reach_tower_saturated_unchecked};
     for variant in [SaturationVariant::Jacobi, SaturationVariant::Chained] {
         let cells = module_by_saturation(variant);
         assert_eq!(
@@ -187,7 +187,7 @@ fn test_tower_saturation_engines_compute_the_module() {
             "the saturated module has its 5 cells ({variant:?})"
         );
         for n in [6u64, 10, 12] {
-            let tower = reach_tower_saturated(n, variant).expect("tower");
+            let tower = reach_tower_saturated_unchecked(n, variant).expect("tower");
             assert_eq!(tower.dd_nodes, 6, "constant DD nodes ({variant:?}, n={n})");
             let path = format!("models/philosophers-n{n}.pnml");
             let network = load_pnml_network(&path).expect("parsed");
@@ -210,15 +210,15 @@ fn test_tower_saturation_engines_compute_the_module() {
 #[test]
 fn test_tower_bottom_up_saturation_matches_fold_and_oracle() {
     use lisage_bench::saturation::SaturationVariant;
-    use lisage_bench::tower_reach::{module_cells_by_saturation, saturate_ring_bottom_up};
+    use lisage_bench::tower_reach::{module_cells_by_saturation, saturate_ring_bottom_up_unchecked};
     for variant in [SaturationVariant::Jacobi, SaturationVariant::Chained] {
         // The generalist engine derives the module: the same 5 cells as
         // the hand-built controller module.
         let cells = module_cells_by_saturation(variant);
         assert_eq!(cells.len(), 5, "engine-derived module cells ({variant:?})");
         for n in [6u64, 10, 12] {
-            let saturated = saturate_ring_bottom_up(n, variant).expect("bottom-up saturation");
-            let fold = lisage_bench::tower_reach::reach_tower(n).expect("tower");
+            let saturated = saturate_ring_bottom_up_unchecked(n, variant).expect("bottom-up saturation");
+            let fold = lisage_bench::tower_reach::reach_tower_unchecked(n).expect("tower");
             assert_eq!(
                 saturated.states, fold.states,
                 "bottom-up sweep == closed-form fold ({variant:?}, n={n})"
@@ -242,4 +242,38 @@ fn test_tower_bottom_up_saturation_matches_fold_and_oracle() {
             );
         }
     }
+}
+
+/// Step 2: the certificate. `decompose` on the philosophers ring yields
+/// n as an output; `reach_tower(certificate)` reproduces exactly the
+/// unchecked numbers (416 at n=6), and a chain certificate is refused.
+#[test]
+fn test_decompose_certificate_feeds_the_tower() {
+    use lisage_bench::hsdd::ErrorHsdd;
+    use lisage_bench::tower_reach::{decompose, reach_tower, reach_tower_unchecked};
+    let phil = load_pnml_network("models/philosophers-n6.pnml").expect("parsed");
+    let certificate = decompose(&phil).expect("certificate");
+    assert!(!certificate.chain);
+    assert_eq!(certificate.positions, 6);
+    assert_eq!(certificate.module_size, 4);
+    assert_eq!(certificate.closure_ops.len(), 2);
+    let certified = reach_tower(&certificate).expect("certified tower");
+    let unchecked = reach_tower_unchecked(6).expect("unchecked tower");
+    assert!(matches!(certified.states, RingCount::Exact(416)));
+    assert!(matches!(unchecked.states, RingCount::Exact(416)));
+    assert_eq!(certified.dd_nodes, unchecked.dd_nodes);
+
+    // A chain certificate is refused by the consuming entry points.
+    let chain = lisage_bench::tower_reach::RingDecomposition {
+        module_size: 4,
+        positions: 3,
+        local_ops: vec![],
+        closure_ops: vec![],
+        chain: true,
+        module_signature: vec![],
+    };
+    assert!(matches!(
+        reach_tower(&chain),
+        Err(ErrorHsdd::ChainWithoutClosure)
+    ));
 }

@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use lisage_bench::charges::load_pnml_network;
 use lisage_bench::reach_symbolic::reachable_symbolic;
-use lisage_bench::tower_reach::reach_tower;
+use lisage_bench::tower_reach::reach_tower_unchecked;
 
 fn main() -> ExitCode {
     for n in (4..=16u64).step_by(2) {
@@ -38,7 +38,7 @@ fn main() -> ExitCode {
         );
         // Tower lane.
         let started = Instant::now();
-        let tower = match reach_tower(n) {
+        let tower = match reach_tower_unchecked(n) {
             Ok(tower) => tower,
             Err(error) => {
                 eprintln!("tower_bench: {error}");

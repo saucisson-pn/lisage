@@ -66,9 +66,10 @@ fn build_saturation(
 ///
 /// Precondition: the underlying net is a genuine ring of `n` replicated
 /// 4-place modules. This function trusts `n` - it cannot check it.
-/// Deriving `n` from a net must go through [`tower_ring_positions`]
-/// (structural detection), never from the place count alone.
-pub fn reach_tower(n: u64) -> Result<TowerReach, ErrorHsdd> {
+/// Deriving `n` from a net must go through [`decompose`] (structural
+/// detection), never from the place count alone. Kept for tests and
+/// internal tooling.
+pub fn reach_tower_unchecked(n: u64) -> Result<TowerReach, ErrorHsdd> {
     if n == 0 || n > LIMIT_POSITIONS {
         return Err(ErrorHsdd::RingSizeOutOfRange(n));
     }
@@ -88,6 +89,16 @@ pub fn reach_tower(n: u64) -> Result<TowerReach, ErrorHsdd> {
         residual_diversity,
         states,
     })
+}
+
+/// Reachability over the tower representation, consuming the certificate
+/// of [`decompose`]: `n` is read from the certificate, never trusted
+/// from the caller. A chain certificate (empty closure) is refused.
+pub fn reach_tower(certificate: &RingDecomposition) -> Result<TowerReach, ErrorHsdd> {
+    if certificate.chain {
+        return Err(ErrorHsdd::ChainWithoutClosure);
+    }
+    reach_tower_unchecked(certificate.positions)
 }
 
 /// Structural module detection for the tower lane: a net decomposes
@@ -400,6 +411,99 @@ pub fn classify_transitions(
     })
 }
 
+/// The certificate of the tower decomposition (step 2): `n` is an
+/// output of the structural analysis, never an input. Consumed by
+/// [`reach_tower`] and [`saturate_ring_bottom_up`].
+#[derive(Clone, Debug)]
+pub struct RingDecomposition {
+    /// Places per module (4: the tower's cell encoding).
+    pub module_size: usize,
+    /// Number of ring positions (n) - an output of `decompose`.
+    pub positions: u64,
+    /// (transition id, module index) classified Local.
+    pub local_ops: Vec<(String, u64)>,
+    /// (transition id, module index) classified Closure - the arcs
+    /// crossing the 0/n-1 seam, derived from the net, not from `n`.
+    pub closure_ops: Vec<(String, u64)>,
+    /// True when the closure set is empty: the net is a chain, not a
+    /// ring. Consumers must refuse it (a chain has no wrap-around).
+    pub chain: bool,
+    /// Sorted shift-normalized arc signature of module 0.
+    pub module_signature: Vec<String>,
+}
+
+/// Step-2 certificate: partition + transition classification (step 1) +
+/// the ring checks (uniform signatures, module size 4, semantic
+/// anchor against the canonical philosophers module). A chain returns
+/// `Ok` with `chain = true` (reported, not an error); anything else
+/// that is not a uniform ring of 4-place modules is an explicit error.
+pub fn decompose(
+    network: &crate::pnml::NetworkPetri,
+) -> Result<RingDecomposition, DecompositionError> {
+    let classification = classify_transitions(network)?;
+    let (_, _, signatures, _) =
+        module_signatures(network).ok_or(DecompositionError::NotIndexed)?;
+    let mut module0 = signatures.first().cloned().unwrap_or_default();
+    module0.sort();
+    let certificate = RingDecomposition {
+        module_size: classification.module_size,
+        positions: classification.positions,
+        local_ops: classification.local,
+        closure_ops: classification.closure,
+        chain: classification.chain,
+        module_signature: module0,
+    };
+    if certificate.chain {
+        // A chain is a reportable outcome, not a ring: the consumers
+        // refuse it, the caller announces the fallback.
+        return Ok(certificate);
+    }
+    // classify_transitions already refused every non-local footprint,
+    // so the arcs are neighbor-only here by construction.
+    let (module_size, _n, signatures, _ring) =
+        module_signatures(network).ok_or(DecompositionError::NotIndexed)?;
+    if module_size != 4 {
+        return Err(DecompositionError::WrongModuleSize(module_size));
+    }
+    let mut sorted: Vec<Vec<String>> = signatures
+        .into_iter()
+        .map(|mut s| {
+            s.sort();
+            s
+        })
+        .collect();
+    let first = sorted.first().cloned().ok_or(DecompositionError::NotIndexed)?;
+    if !sorted.iter_mut().all(|s| *s == first) {
+        return Err(DecompositionError::NonUniformModules);
+    }
+    let template = crate::pnml::NetworkPetri::from_pnml(&crate::pnml::PnmlDocument(
+        CANONICAL_RING_PNML.to_string(),
+    ))
+    .map_err(|_| DecompositionError::SemanticMismatch)?;
+    let (_, _, template_signatures, template_ring) =
+        module_signatures(&template).ok_or(DecompositionError::NotIndexed)?;
+    if !template_ring {
+        return Err(DecompositionError::SemanticMismatch);
+    }
+    let mut template_sorted: Vec<Vec<String>> = template_signatures
+        .into_iter()
+        .map(|mut s| {
+            s.sort();
+            s
+        })
+        .collect();
+    let template_first = template_sorted
+        .first()
+        .cloned()
+        .ok_or(DecompositionError::NotIndexed)?;
+    if !template_sorted.iter_mut().all(|s| *s == template_first)
+        || sorted.first().cloned() != Some(template_first)
+    {
+        return Err(DecompositionError::SemanticMismatch);
+    }
+    Ok(certificate)
+}
+
 /// Checked tower entry point: the number of ring positions of `network`,
 /// but only when the net is *structurally* a ring of replicated modules
 /// of 4 places (shifted-signature detection) AND its module semantics
@@ -410,48 +514,10 @@ pub fn classify_transitions(
 /// 23168 vs the true 4200). Callers deriving `n` from a net must go
 /// through here, not from `place_count`.
 pub fn tower_ring_positions(network: &crate::pnml::NetworkPetri) -> Option<u64> {
-    let (module_size, n, signatures, ring) = module_signatures(network)?;
-    if module_size != 4 || !ring {
-        return None;
-    }
-    let mut sorted: Vec<_> = signatures
-        .iter()
-        .map(|s| {
-            let mut s = s.clone();
-            s.sort();
-            s
-        })
-        .collect();
-    let first = sorted.first().cloned()?;
-    if !sorted.iter_mut().all(|s| *s == first) {
-        return None;
-    }
-    // Semantic anchor: module 0's normalized signature must equal the
-    // canonical philosophers module's. The shift normalization makes
-    // the comparison independent of n (neighbors read as #1 / #-1).
-    let template = crate::pnml::NetworkPetri::from_pnml(&crate::pnml::PnmlDocument(
-        CANONICAL_RING_PNML.to_string(),
-    ))
-    .ok()?;
-    let (_, _, template_signatures, template_ring) = module_signatures(&template)?;
-    if !template_ring {
-        return None;
-    }
-    let mut template_sorted: Vec<_> = template_signatures
-        .into_iter()
-        .map(|mut s| {
-            s.sort();
-            s
-        })
-        .collect();
-    let template_first = template_sorted.first().cloned()?;
-    if template_sorted.iter_mut().all(|s| *s == template_first)
-        && sorted.first().cloned()? == template_first
-    {
-        Some(n)
-    } else {
-        None
-    }
+    decompose(network)
+        .ok()
+        .filter(|certificate| !certificate.chain)
+        .map(|certificate| certificate.positions)
 }
 
 // ---------------------------------------------------------------------------
@@ -581,13 +647,36 @@ pub fn module_by_saturation(variant: SaturationVariant) -> u64 {
 
 /// Reachability over the tower representation with the saturation
 /// engines computing the module: same constant-size structure, same
-/// fold for the ring cardinal. Same precondition as [`reach_tower`]:
-/// `n` is trusted, derive it from a net via [`tower_ring_positions`].
-pub fn reach_tower_saturated(n: u64, variant: SaturationVariant) -> Result<TowerReach, ErrorHsdd> {
+/// fold for the ring cardinal. Consumes the certificate of
+/// [`decompose`]; a chain certificate is refused.
+pub fn reach_tower_saturated(
+    certificate: &RingDecomposition,
+    variant: SaturationVariant,
+) -> Result<TowerReach, ErrorHsdd> {
     let module_cells = module_by_saturation(variant);
-    let mut reach = reach_tower(n)?;
+    let mut reach = reach_tower(certificate)?;
     reach.residual_diversity = module_cells;
     Ok(reach)
+}
+
+/// Raw-n variant of [`reach_tower_saturated`], kept for tests and
+/// internal tooling; the contract is the one of [`reach_tower_unchecked`].
+#[allow(dead_code)]
+pub fn reach_tower_saturated_unchecked(
+    n: u64,
+    variant: SaturationVariant,
+) -> Result<TowerReach, ErrorHsdd> {
+    reach_tower_saturated(
+        &RingDecomposition {
+            module_size: 4,
+            positions: n,
+            local_ops: Vec::new(),
+            closure_ops: Vec::new(),
+            chain: false,
+            module_signature: Vec::new(),
+        },
+        variant,
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -761,9 +850,22 @@ pub fn closure_sets(adjacent: &[Vec<bool>], n: u64) -> Result<(Vec<u32>, usize),
 /// by position sweeps with the cycle cut at position 0 and closed by
 /// the wrap-around pair, and the cardinal is accumulated position by
 /// position. Same result as the closed-form fold and the flat oracle.
-/// Same precondition as [`reach_tower`]: `n` is trusted - derive it from
-/// a net via [`tower_ring_positions`], never from the place count.
+/// Consumes the certificate of [`decompose`]; a chain certificate is
+/// refused.
 pub fn saturate_ring_bottom_up(
+    certificate: &RingDecomposition,
+    variant: SaturationVariant,
+) -> Result<RingSaturation, ErrorHsdd> {
+    if certificate.chain {
+        return Err(ErrorHsdd::ChainWithoutClosure);
+    }
+    saturate_ring_bottom_up_unchecked(certificate.positions, variant)
+}
+
+/// Raw-n variant, kept for tests and internal tooling. The contract
+/// is the one of [`reach_tower_unchecked`]: `n` must come from
+/// [`decompose`], never from the place count alone.
+pub fn saturate_ring_bottom_up_unchecked(
     n: u64,
     variant: SaturationVariant,
 ) -> Result<RingSaturation, ErrorHsdd> {
@@ -836,7 +938,7 @@ pub fn saturate_ring_bottom_up(
     } else {
         sweep_dp_f64(&sets, &adjacent, k, n_positions)
     };
-    let dd_nodes = reach_tower(n)?.dd_nodes;
+    let dd_nodes = reach_tower_unchecked(n)?.dd_nodes;
     Ok(RingSaturation {
         sweeps_to_fixpoint: sweeps,
         states,

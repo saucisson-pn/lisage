@@ -10,7 +10,7 @@ use lisage_bench::materialize::{
     materialize, membership, union,
 };
 use lisage_bench::saturation::SaturationVariant;
-use lisage_bench::tower_reach::{module_cells_by_saturation, saturate_ring_bottom_up};
+use lisage_bench::tower_reach::{module_cells_by_saturation, saturate_ring_bottom_up_unchecked};
 
 fn mat(
     n: u64,
@@ -165,7 +165,7 @@ fn count_equals_sweep_and_golden_series() {
     // tests (n=6: 416, n=12: 172928).
     for (n, golden) in [(6u64, 416u128), (12, 172928)] {
         let (_pool, m) = mat(n);
-        let sweep = saturate_ring_bottom_up(n, SaturationVariant::Chained).expect("sweep");
+        let sweep = saturate_ring_bottom_up_unchecked(n, SaturationVariant::Chained).expect("sweep");
         let counted = count(&m);
         assert_eq!(
             counted, sweep.states,
