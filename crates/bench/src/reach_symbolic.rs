@@ -112,11 +112,12 @@ impl KeyAlgebra for MarkingKeys {
 /// on stderr at the end of a run).
 const TRACE_ENVIRONMENT_KEY: &str = "REACH_STATISTICS";
 
-/// Per-operation counters of the trace export: calls and nanoseconds
-/// spent.
+/// Per-operation counters of the trace export: calls, memo hits
+/// and nanoseconds spent.
 #[derive(Default)]
 pub struct OperationStats {
     pub calls: std::sync::atomic::AtomicU64,
+    pub hits: std::sync::atomic::AtomicU64,
     pub nanos: std::sync::atomic::AtomicU64,
 }
 
@@ -146,6 +147,15 @@ impl OperationTrace {
 pub fn trace_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var(TRACE_ENVIRONMENT_KEY).is_ok())
+}
+
+/// Records one memo hit of `stats` in the global trace, when enabled.
+fn trace_hit(stats: &OperationStats) {
+    if trace_enabled() {
+        stats
+            .hits
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 /// Records one call of `stats` in the global trace, when enabled.
@@ -224,6 +234,7 @@ fn image(
     memo: &mut Memo<NodeId, NodeId>,
 ) -> Result<NodeId, ChargeError> {
     if let Some(&cached) = memo.get(&node) {
+        trace_hit(&OperationTrace::global().image);
         return Ok(cached);
     }
     let started = trace_enabled().then(std::time::Instant::now);
@@ -347,7 +358,11 @@ fn union(
     right: NodeId,
     memo: &mut Memo<(NodeId, NodeId), NodeId>,
 ) -> NodeId {
+    if left == right {
+        return left; // hash-consed ids: A union A is O(1)
+    }
     if let Some(&cached) = memo.get(&(left, right)) {
+        trace_hit(&OperationTrace::global().union);
         return cached;
     }
     let started = trace_enabled().then(std::time::Instant::now);
@@ -489,6 +504,7 @@ fn difference(
         return terminal(pool, false);
     }
     if let Some(&cached) = memo.get(&(left, right)) {
+        trace_hit(&OperationTrace::global().difference);
         return cached;
     }
     let started = trace_enabled().then(std::time::Instant::now);
