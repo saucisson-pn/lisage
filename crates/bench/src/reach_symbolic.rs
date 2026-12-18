@@ -287,6 +287,84 @@ fn image(
     Ok(result)
 }
 
+/// Merged image of `node` under ALL transitions in one memoized descent:
+/// `image_sum(node) = union_t image_t(node)`, but each node of the input
+/// is resolved once and every transition is applied at that node (the
+/// per-transition child images stay memoized and shared across rounds).
+fn image_sum(
+    pool: &mut MarkingPool,
+    node: NodeId,
+    weights: &[(Vec<u64>, Vec<u64>)],
+    image_memos: &mut [Memo<NodeId, NodeId>],
+    union_memo: &mut Memo<(NodeId, NodeId), NodeId>,
+    sum_memo: &mut Memo<NodeId, NodeId>,
+) -> Result<NodeId, ChargeError> {
+    if let Some(&cached) = sum_memo.get(&node) {
+        trace_hit(&OperationTrace::global().image);
+        return Ok(cached);
+    }
+    let started = trace_enabled().then(std::time::Instant::now);
+    let false_terminal = terminal(pool, false);
+    let result = match pool
+        .resolve(node)
+        .expect("the lane interns only live nodes")
+    {
+        Form::Terminal(value) => terminal(pool, value),
+        Form::Node { level, arcs } => {
+            let place = level.0 as usize;
+            // group the produced arcs by rewritten key: several transitions
+            // may rewrite the same source key to the same value with
+            // different successors, those successors are unioned.
+            let mut by_key: Vec<(u32, NodeId)> = Vec::new();
+            for (key, child) in arcs.iter() {
+                let value = u64::from(*key);
+                for (index, (pre, post)) in weights.iter().enumerate() {
+                    if place < pre.len() && value < pre[place] {
+                        continue; // not enough tokens on this place
+                    }
+                    let next_value = if place < pre.len() {
+                        value - pre[place] + post[place]
+                    } else {
+                        value
+                    };
+                    let child_image = image(pool, *child, pre, post, &mut image_memos[index])?;
+                    if child_image == false_terminal {
+                        continue;
+                    }
+                    let next_key =
+                        u32::try_from(next_value).map_err(|_| ChargeError::GuardViolated {
+                            charge: crate::confrontation::Charge::PnmlReach.label(),
+                            detail: format!(
+                                "token count {next_value} exceeds the key bound on place {place}"
+                            ),
+                        })?;
+                    match by_key.iter_mut().find(|(k, _)| *k == next_key) {
+                        Some((_, accumulated)) => {
+                            *accumulated = union(pool, *accumulated, child_image, union_memo);
+                        }
+                        None => by_key.push((next_key, child_image)),
+                    }
+                }
+            }
+            by_key.retain(|(_, child)| *child != false_terminal);
+            if by_key.is_empty() {
+                false_terminal
+            } else {
+                pool.intern(
+                    ANCHOR,
+                    Form::Node {
+                        level,
+                        arcs: ArcRun::from_pairs(by_key),
+                    },
+                )
+            }
+        }
+    };
+    sum_memo.insert(node, result);
+    trace_call(&OperationTrace::global().image, started);
+    Ok(result)
+}
+
 /// Union when the node side sits at a shallower level than `other`: every
 /// arc of the node is unioned with the whole `other` (a missing arc on
 /// the other side reads as the false terminal).
@@ -637,6 +715,7 @@ fn fixpoint(
     pool: &mut MarkingPool,
     weights: &[(Vec<u64>, Vec<u64>)],
     initial: NodeId,
+    merged: bool,
 ) -> Result<NodeId, ChargeError> {
     let mut reachable = initial;
     let mut frontier = initial;
@@ -644,6 +723,7 @@ fn fixpoint(
         weights.iter().map(|_| Memo::default()).collect();
     let mut union_memo: Memo<(NodeId, NodeId), NodeId> = Memo::default();
     let mut difference_memo: Memo<(NodeId, NodeId), NodeId> = Memo::default();
+    let mut sum_memo: Memo<NodeId, NodeId> = Memo::default();
     let mut iterations = 0u32;
     loop {
         iterations += 1;
@@ -660,11 +740,23 @@ fn fixpoint(
                 .rounds
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        let mut image_union = terminal(pool, false);
-        for (index, (pre, post)) in weights.iter().enumerate() {
-            let image = image(pool, frontier, pre, post, &mut image_memos[index])?;
-            image_union = union(pool, image_union, image, &mut union_memo);
-        }
+        let image_union = if merged {
+            image_sum(
+                pool,
+                frontier,
+                weights,
+                &mut image_memos,
+                &mut union_memo,
+                &mut sum_memo,
+            )?
+        } else {
+            let mut image_union = terminal(pool, false);
+            for (index, (pre, post)) in weights.iter().enumerate() {
+                let image = image(pool, frontier, pre, post, &mut image_memos[index])?;
+                image_union = union(pool, image_union, image, &mut union_memo);
+            }
+            image_union
+        };
         let next = union(pool, reachable, image_union, &mut union_memo);
         if next == reachable {
             break;
@@ -679,6 +771,20 @@ fn fixpoint(
 /// Symbolic reachable-state space of the net: returns the node count
 /// of the DD and the number of reachable markings.
 pub fn reachable_symbolic(network: &NetworkPetri) -> Result<(u64, u64), ChargeError> {
+    reachable_symbolic_impl(network, false)
+}
+
+/// Same frontier fixpoint, but each round applies one merged image descent
+/// (`image_sum`) instead of one image per transition plus accumulated
+/// unions (`REACH_ENGINE=merged`).
+pub fn reachable_symbolic_merged(network: &NetworkPetri) -> Result<(u64, u64), ChargeError> {
+    reachable_symbolic_impl(network, true)
+}
+
+fn reachable_symbolic_impl(
+    network: &NetworkPetri,
+    merged: bool,
+) -> Result<(u64, u64), ChargeError> {
     let places = network.place_count();
     if places == 0 {
         return Err(ChargeError::InvalidInput {
@@ -698,7 +804,7 @@ pub fn reachable_symbolic(network: &NetworkPetri) -> Result<(u64, u64), ChargeEr
         Box::new(NoOperationObserver),
     );
     let initial = initial_marking(&mut pool, network)?;
-    let reachable = fixpoint(&mut pool, &weights, initial)?;
+    let reachable = fixpoint(&mut pool, &weights, initial, merged)?;
 
     let mut memo: Memo<NodeId, u64> = Memo::default();
     let states = count_markings(&pool, reachable, &mut memo);

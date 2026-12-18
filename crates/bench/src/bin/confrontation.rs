@@ -48,6 +48,9 @@ const REACH_ENGINE_ENVIRONMENT_KEY: &str = "REACH_ENGINE";
 /// Value of [`REACH_ENGINE_ENVIRONMENT_KEY`] selecting the relprod engine.
 const REACH_ENGINE_RELPROD: &str = "relprod";
 
+/// Value of [`REACH_ENGINE_ENVIRONMENT_KEY`] selecting the merged engine.
+const REACH_ENGINE_MERGED: &str = "merged";
+
 /// Usage line, written as-is on stderr.
 const USAGE_CHARGES: &str = "charges: alea-lcg <n> | cnf <path> | pnml <path>";
 
@@ -130,6 +133,8 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         let engine = std::env::var(REACH_ENGINE_ENVIRONMENT_KEY).unwrap_or_default();
         let result = if engine == REACH_ENGINE_RELPROD {
             lisage_bench::reach_symbolic::reachable_symbolic_relprod(&network)
+        } else if engine == REACH_ENGINE_MERGED {
+            lisage_bench::reach_symbolic::reachable_symbolic_merged(&network)
         } else {
             lisage_bench::reach_symbolic::reachable_symbolic(&network)
         };
