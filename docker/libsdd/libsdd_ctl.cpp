@@ -255,28 +255,28 @@ struct conf1_tuned : sdd::flat_set_default_configuration {
   using Identifier = std::string;
   using Values = sdd::values::flat_set<unsigned int>;
   conf1_tuned() {
-    sdd_unique_table_size = 1 << 16;
-    sdd_difference_cache_size = 1 << 14;
-    sdd_intersection_cache_size = 1 << 14;
-    sdd_sum_cache_size = 1 << 14;
-    sdd_arena_size = 1 << 20;
-    hom_unique_table_size = 1 << 14;
-    hom_cache_size = 1 << 14;
-    flat_set_unique_table_size = 1 << 10;
+    sdd_unique_table_size = 1 << 21;
+    sdd_difference_cache_size = 1 << 21;
+    sdd_intersection_cache_size = 1 << 21;
+    sdd_sum_cache_size = 1 << 21;
+    sdd_arena_size = 1 << 24;
+    hom_unique_table_size = 1 << 22;
+    hom_cache_size = 1 << 22;
+    flat_set_unique_table_size = 1 << 14;
   }
 };
 struct conf2_tuned : sdd::flat_set_default_configuration {
   using Identifier = unsigned int;
   using Values = sdd::values::flat_set<unsigned int>;
   conf2_tuned() {
-    sdd_unique_table_size = 1 << 16;
-    sdd_difference_cache_size = 1 << 14;
-    sdd_intersection_cache_size = 1 << 14;
-    sdd_sum_cache_size = 1 << 14;
-    sdd_arena_size = 1 << 20;
-    hom_unique_table_size = 1 << 14;
-    hom_cache_size = 1 << 14;
-    flat_set_unique_table_size = 1 << 10;
+    sdd_unique_table_size = 1 << 21;
+    sdd_difference_cache_size = 1 << 21;
+    sdd_intersection_cache_size = 1 << 21;
+    sdd_sum_cache_size = 1 << 21;
+    sdd_arena_size = 1 << 24;
+    hom_unique_table_size = 1 << 22;
+    hom_cache_size = 1 << 22;
+    flat_set_unique_table_size = 1 << 14;
   }
 };
 

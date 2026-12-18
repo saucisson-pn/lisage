@@ -50,20 +50,23 @@
       "binary": "libsdd_ddd_reach (docker/libsdd, LIBSDD_FLAT, sdd::conf1)",
       "config": {
         "encoding": "pnmc firing_rule: per-transition homomorphisms of pre{w} selectors and post{w} shifters over flat_set<unsigned> token counts, composed topmost-first; reachability = fixpoint(sum(id + transitions)) + sdd::rewrite, applied to m0 - the canonical saturation path of the 2008 paper, kept as-is",
-        "tables": "tuned conf1_tuned: unique table 1<<16, caches 1<<14, arena 1<<20 (library defaults preallocate 10M-entry tables regardless of model size; the tuned sizes are the measured-good ones under the 1 GiB cap)",
+        "tables": "pnmc-default sizing (Phase 3 calibration vs the real pnmc binary: sdd unique 1<<21, diff/inter/sum caches 1<<21, hom unique 1<<22, hom cache 1<<22, arena 1<<24): the earlier small tables were a measured 4-14x slowdown; peak RSS ~0.7 GiB, under the 1 GiB campaign cap",
         "order": "flat document order of the shared prepared file (one level per place)"
       },
       "justification": "This witness replicates pnmc exactly (same encoding, same fixpoint+rewrite); Phase 3 validates it against a real pnmc build within a documented factor."
     },
     "libsdd-sdd": {
       "binary": "libsdd_sdd_reach (docker/libsdd, sdd::conf2 flat)",
-      "config": "same as libsdd-ddd but sdd::conf2 (unsigned identifiers); flat order from the shared prepared file"
+      "config": {
+        "note": "same as libsdd-ddd but sdd::conf2 (unsigned identifiers); flat order from the shared prepared file",
+        "tables": "pnmc-default sizing (Phase 3 calibration vs the real pnmc binary: sdd unique 1<<21, diff/inter/sum caches 1<<21, hom unique 1<<22, hom cache 1<<22, arena 1<<24): the earlier small tables were a measured 4-14x slowdown; peak RSS ~0.7 GiB, under the 1 GiB campaign cap"
+      }
     },
     "libsdd-hsdd": {
       "binary": "libsdd_hsdd_reach (docker/libsdd, LIBSDD_HIERARCHICAL, sdd::conf2)",
       "config": {
         "hierarchy_rule": "STATED RULE, reproducible, not hand-tuned: places are grouped into modules of 4 consecutive places in the shared prepared order; one nested SDD level per module under a top-level module variable. For ring-replicated nets (detected by tower_reach::detect_ring_modules) the prepared order already places each ring module contiguously, so the rule yields exactly one module per ring position.",
-        "tables": "tuned conf2_tuned as libsdd-ddd"
+        "tables": "pnmc-default sizing (Phase 3 calibration vs the real pnmc binary: sdd unique 1<<21, diff/inter/sum caches 1<<21, hom unique 1<<22, hom cache 1<<22, arena 1<<24): the earlier small tables were a measured 4-14x slowdown; peak RSS ~0.7 GiB, under the 1 GiB campaign cap"
       },
       "justification": "The module size 4 is the pnmc/MCC submission convention (modules of 4 places) and matches the lisage tower's module; the rule is mechanical given the shared order file, so no per-model hand tuning."
     },

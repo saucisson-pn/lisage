@@ -242,34 +242,34 @@ int run(const char *charge, const char *tool_name) {
 
 // Tuned configurations: the library defaults preallocate large tables
 // (10M-entry unique table, MB-scale caches, 16MB arena) regardless of the
-// model size; the reach models of the campaign need a fraction of that.
+// model size; sized like pnmc's own defaults (Phase 3 calibration): the pnmc-sized caches are worth 2-14x on the campaign models; RSS stays ~0.7 GiB, under the 1 GiB cap.
 // Same identifiers/values as conf1/conf2, smaller tables.
 struct conf1_tuned : sdd::flat_set_default_configuration {
   using Identifier = std::string;
   using Values = sdd::values::flat_set<unsigned int>;
   conf1_tuned() {
-    sdd_unique_table_size = 1 << 16;
-    sdd_difference_cache_size = 1 << 14;
-    sdd_intersection_cache_size = 1 << 14;
-    sdd_sum_cache_size = 1 << 14;
-    sdd_arena_size = 1 << 20;
-    hom_unique_table_size = 1 << 14;
-    hom_cache_size = 1 << 14;
-    flat_set_unique_table_size = 1 << 10;
+    sdd_unique_table_size = 1 << 21;
+    sdd_difference_cache_size = 1 << 21;
+    sdd_intersection_cache_size = 1 << 21;
+    sdd_sum_cache_size = 1 << 21;
+    sdd_arena_size = 1 << 24;
+    hom_unique_table_size = 1 << 22;
+    hom_cache_size = 1 << 22;
+    flat_set_unique_table_size = 1 << 14;
   }
 };
 struct conf2_tuned : sdd::flat_set_default_configuration {
   using Identifier = unsigned int;
   using Values = sdd::values::flat_set<unsigned int>;
   conf2_tuned() {
-    sdd_unique_table_size = 1 << 16;
-    sdd_difference_cache_size = 1 << 14;
-    sdd_intersection_cache_size = 1 << 14;
-    sdd_sum_cache_size = 1 << 14;
-    sdd_arena_size = 1 << 20;
-    hom_unique_table_size = 1 << 14;
-    hom_cache_size = 1 << 14;
-    flat_set_unique_table_size = 1 << 10;
+    sdd_unique_table_size = 1 << 21;
+    sdd_difference_cache_size = 1 << 21;
+    sdd_intersection_cache_size = 1 << 21;
+    sdd_sum_cache_size = 1 << 21;
+    sdd_arena_size = 1 << 24;
+    hom_unique_table_size = 1 << 22;
+    hom_cache_size = 1 << 22;
+    flat_set_unique_table_size = 1 << 14;
   }
 };
 
