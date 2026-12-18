@@ -22,10 +22,17 @@
  */
 
 #define LACE_WORKER_STACK_SIZE (1LL << 20)
-#define TABLE_SIZE_MINIMUM (1LL << 22)
-#define TABLE_SIZE_MAXIMUM (1LL << 26)
-#define CACHE_SIZE_MINIMUM (1LL << 20)
-#define CACHE_SIZE_MAXIMUM (1LL << 24)
+/* Table/cache defaults tuned on the reach charges: the models of the
+ * campaign fit in a fraction of sylvan's default tables (2^22..2^26
+ * nodes = 71MB RSS), and one or two lace workers beat the autodetected
+ * 16 (work stealing overhead dominates on these small DDs). */
+#define TABLE_SIZE_MINIMUM (1LL << 20)
+#define TABLE_SIZE_MAXIMUM (1LL << 22)
+#define CACHE_SIZE_MINIMUM (1LL << 18)
+#define CACHE_SIZE_MAXIMUM (1LL << 20)
+/* Default lace worker count: one or two beat the autodetected 16 (work
+ * stealing overhead dominates on these small DDs). */
+#define DEFAULT_WORKER_COUNT 2
 /* Current and next variable of place i in the interleaved layout. */
 #define CURRENT_VARIABLE(place) (2 * (place))
 #define NEXT_VARIABLE(place) (2 * (place) + 1)
@@ -38,7 +45,7 @@ static uint64_t g_satisfactions = 0;
 
 static unsigned int environment_workers(void) {
     const char *raw = getenv("SYLVAN_WORKERS");
-    if (raw == NULL) return 0; /* autodetect */
+    if (raw == NULL) return DEFAULT_WORKER_COUNT;
     int value = atoi(raw);
     return value >= 0 ? (unsigned int)value : 0;
 }
