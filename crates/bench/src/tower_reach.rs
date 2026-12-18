@@ -91,7 +91,7 @@ pub fn reach_tower(n: u64) -> Result<TowerReach, ErrorHsdd> {
 /// module of 4: three states + one fork). General pipeline parameter,
 /// not a hard-coded model name.
 pub fn tower_ring_size(place_count: usize, module_size: usize) -> Option<u64> {
-    if module_size == 0 || place_count % module_size != 0 {
+    if module_size == 0 || !place_count.is_multiple_of(module_size) {
         return None;
     }
     let n = (place_count / module_size) as u64;
@@ -145,7 +145,7 @@ fn token_move(source: usize, target: usize) -> DemoOp {
 }
 
 /// The local events of one cell as token moves between its cells.
-fn module_events() -> Vec<DemoOp> {
+pub fn module_events() -> Vec<DemoOp> {
     vec![
         // get_hungry: (THINK,FREE) -> (HUNGRY,FREE).
         token_move(CELL_THINK_FREE, CELL_HUNGRY_FREE),
@@ -160,6 +160,34 @@ fn module_events() -> Vec<DemoOp> {
         token_move(CELL_THINK_PREVIOUS, CELL_THINK_FREE),
         token_move(CELL_HUNGRY_PREVIOUS, CELL_HUNGRY_FREE),
     ]
+}
+
+/// The module events in **cells-list index space**: the `DemoOp`
+/// pre/post indices use the `CELL_*` constant order, which differs
+/// from the sorted `cells` list returned by
+/// [`module_cells_by_saturation`]; this maps one onto the other.
+pub fn module_events_mapped(cells: &[(u64, u64)]) -> Vec<(usize, usize)> {
+    const CELL_ORDER: [(u64, u64); 5] = [
+        (THINK, FREE),
+        (HUNGRY, FREE),
+        (EAT, HELD),
+        (THINK, PREVIOUS),
+        (HUNGRY, PREVIOUS),
+    ];
+    let map = |constant: usize| {
+        cells
+            .iter()
+            .position(|&(pc, left)| (pc, left) == CELL_ORDER[constant])
+            .expect("cell present")
+    };
+    module_events()
+        .iter()
+        .map(|op| {
+            let source = op.pre.iter().position(|&w| w == 1).expect("source");
+            let target = op.post.iter().position(|&w| w == 1).expect("target");
+            (map(source), map(target))
+        })
+        .collect()
 }
 
 /// Saturate the module of one cell with the given engine variant and
@@ -221,7 +249,7 @@ pub fn reach_tower_saturated(n: u64, variant: SaturationVariant) -> Result<Tower
 // never by expanding the product, never by the closed-form trace.
 // ---------------------------------------------------------------------------
 
-use crate::hsdd::{EAT, fork_state};
+use crate::hsdd::{EAT, FREE, HELD, HUNGRY, PREVIOUS, THINK, fork_state};
 
 /// (pc, left) of each one-hot place of the cell encoding, in place
 /// order (hsdd constants: THINK=0, HUNGRY=1, EAT=2, FREE=0, HELD=1,
@@ -316,6 +344,61 @@ pub struct RingSaturation {
     pub module_cells: usize,
 }
 
+/// Adjacency of consecutive cells over the ring: the fork rule plus
+/// the never-written (eat, eat) pair - the same rule as
+/// hsdd::coupling, restated on the engine-derived cells.
+pub fn ring_adjacency(cells: &[(u64, u64)]) -> Vec<Vec<bool>> {
+    let k = cells.len();
+    let mut adjacent = vec![vec![false; k]; k];
+    for (previous, &(previous_pc, _)) in cells.iter().enumerate() {
+        for (current, &(current_pc, current_left)) in cells.iter().enumerate() {
+            let consistent = fork_state(previous_pc, current_pc) == current_left;
+            let mutually_eating = previous_pc == EAT && current_pc == EAT;
+            adjacent[previous][current] = consistent && !mutually_eating;
+        }
+    }
+    adjacent
+}
+
+/// Set fixpoint on the cycle: each position keeps only the cells
+/// that have a legal predecessor and successor (mod n). Sweeps are
+/// Gauss-Seidel over the positions; the sets only shrink, so the
+/// fixpoint is reached in finitely many sweeps. Returns the per-position
+/// allowed-cell bitmasks - the sheet content of the materialized form.
+pub fn closure_sets(adjacent: &[Vec<bool>], n: u64) -> Result<(Vec<u32>, usize), ErrorHsdd> {
+    let k = adjacent.len();
+    let n_positions = n as usize;
+    let mut sets: Vec<u32> = vec![(1u32 << k) - 1; n_positions];
+    let mut sweeps = 0usize;
+    loop {
+        sweeps += 1;
+        let mut changed = false;
+        for i in 0..n_positions {
+            let previous = sets[(i + n_positions - 1) % n_positions];
+            let next = sets[(i + 1) % n_positions];
+            let mut allowed = 0u32;
+            for (c, _) in (0..k).enumerate() {
+                let has_previous = (0..k).any(|p| previous & (1 << p) != 0 && adjacent[p][c]);
+                let has_next = (0..k).any(|s| next & (1 << s) != 0 && adjacent[c][s]);
+                if has_previous && has_next {
+                    allowed |= 1 << c;
+                }
+            }
+            let restricted = sets[i] & allowed;
+            changed |= restricted != sets[i];
+            sets[i] = restricted;
+        }
+        if !changed {
+            return Ok((sets, sweeps));
+        }
+        if sweeps > n_positions {
+            // Cannot happen on a finite shrinking lattice, but a
+            // non-converging driver is a bug, never a silent loop.
+            return Err(ErrorHsdd::RingSizeOutOfRange(n));
+        }
+    }
+}
+
 /// Bottom-up saturation on the cyclic tower controller: the module is
 /// derived by the iteration-1 saturation engine, the ring is saturated
 /// by position sweeps with the cycle cut at position 0 and closed by
@@ -330,51 +413,9 @@ pub fn saturate_ring_bottom_up(
     }
     let cells = module_cells_by_saturation(variant);
     let k = cells.len();
-    // Adjacency of consecutive cells over the ring: the fork rule plus
-    // the never-written (eat, eat) pair - the same rule as
-    // hsdd::coupling, restated on the engine-derived cells.
-    let mut adjacent = vec![vec![false; k]; k];
-    for (previous, &(previous_pc, _)) in cells.iter().enumerate() {
-        for (current, &(current_pc, current_left)) in cells.iter().enumerate() {
-            let consistent = fork_state(previous_pc, current_pc) == current_left;
-            let mutually_eating = previous_pc == EAT && current_pc == EAT;
-            adjacent[previous][current] = consistent && !mutually_eating;
-        }
-    }
-    // Set fixpoint on the cycle: each position keeps only the cells
-    // that have a legal predecessor and successor (mod n). Sweeps are
-    // Gauss-Seidel over the positions; the sets only shrink, so the
-    // fixpoint is reached in finitely many sweeps.
+    let adjacent = ring_adjacency(&cells);
+    let (sets, sweeps) = closure_sets(&adjacent, n)?;
     let n_positions = n as usize;
-    let mut sets: Vec<u32> = vec![(1u32 << k) - 1; n_positions];
-    let mut sweeps = 0usize;
-    loop {
-        sweeps += 1;
-        let mut changed = false;
-        for i in 0..n_positions {
-            let previous = sets[(i + n_positions - 1) % n_positions];
-            let next = sets[(i + 1) % n_positions];
-            let mut allowed = 0u32;
-            for (c, _) in cells.iter().enumerate() {
-                let has_previous = (0..k).any(|p| previous & (1 << p) != 0 && adjacent[p][c]);
-                let has_next = (0..k).any(|s| next & (1 << s) != 0 && adjacent[c][s]);
-                if has_previous && has_next {
-                    allowed |= 1 << c;
-                }
-            }
-            let restricted = sets[i] & allowed;
-            changed |= restricted != sets[i];
-            sets[i] = restricted;
-        }
-        if !changed {
-            break;
-        }
-        if sweeps > n_positions {
-            // Cannot happen on a finite shrinking lattice, but a
-            // non-converging driver is a bug, never a silent loop.
-            return Err(ErrorHsdd::RingSizeOutOfRange(n));
-        }
-    }
     // Cardinal by forward DP over the positions, keeping the start cell:
     // ways[s][c] = number of chains w_0..w_i with w_0 = s and w_i = c.
     // The pair matrix grows in place (sweep position i after i-1), one

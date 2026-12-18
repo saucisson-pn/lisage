@@ -1,0 +1,36 @@
+{
+  "run_id": "mat-1",
+  "branch": "feat/materialization",
+  "revision": "9054d98b65d52ece6008418ebc98fd0a4d04d673",
+  "repetitions": 3,
+  "memory_limit_kib": 1048576,
+  "machine": {
+    "cpu_model": "Intel(R) Core(TM) i5-3470 CPU @ 3.20GHz",
+    "date_utc": "2026-12-18T01:18:01+00:00",
+    "hardware_hash": "febd14ed",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "logical_cores": 4,
+    "machine_id": null,
+    "page_size": 4096,
+    "physical_cores": 4,
+    "ram_total_kib": 3979828,
+    "sources": {
+      "cpu_model": "/proc/cpuinfo: model name",
+      "kernel": "uname -r (platform.release())",
+      "logical_cores": "/proc/cpuinfo: count of 'processor' entries",
+      "machine_id": "/home/alban/saucisson-pn/lisage-bench/bench-results/machines.md: no section with hardware hash febd14ed",
+      "page_size": "os.sysconf(SC_PAGE_SIZE)",
+      "physical_cores": "/proc/cpuinfo: unique (physical id, core id) pairs",
+      "ram_total_kib": "/proc/meminfo: MemTotal",
+      "wsl2_config": "no /mnt/c/Users/*/.wslconfig reachable from inside WSL2"
+    },
+    "wsl2_config": null
+  },
+  "n_values": [
+    6,
+    12,
+    63,
+    256,
+    1024
+  ]
+}

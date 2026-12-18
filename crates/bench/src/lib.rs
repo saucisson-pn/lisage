@@ -22,6 +22,7 @@ pub mod charges;
 pub mod confrontation;
 pub mod forms;
 pub mod hsdd;
+pub mod materialize;
 pub mod philosophers;
 pub mod pnml;
 pub mod reach_symbolic;
