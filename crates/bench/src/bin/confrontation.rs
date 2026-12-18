@@ -20,8 +20,8 @@ use std::time::Instant;
 
 use lisage_bench::charges::check_variable_count;
 use lisage_bench::confrontation::{
-    Charge, ChargeError, cross_check_symbolic_oracle, load_cnf, load_pnml, load_pnml_reach,
-    milliseconds, serialize_charge, table_lcg,
+    Charge, ChargeError, cross_check_symbolic_oracle, lane_threads_from, load_cnf, load_pnml,
+    load_pnml_reach, milliseconds, serialize_charge, table_lcg,
 };
 use lisage_core::arena::Arena;
 use lisage_core::bdd::{BddController, compiler_bdd_parallel, count_nodes, count_satisfying};
@@ -207,7 +207,16 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         BddController::new(number_variables),
         Box::new(NoOperationObserver),
     );
-    let root = compiler_bdd_parallel(&mut pool, ANCHOR, number_variables, &table, lane_threads());
+    let root = compiler_bdd_parallel(
+        &mut pool,
+        ANCHOR,
+        number_variables,
+        &table,
+        lane_threads_from(
+            std::env::var(THREAD_BUDGET_ENVIRONMENT_KEY).ok(),
+            DEFAULT_THREAD_BUDGET,
+        ),
+    );
     let nodes = match count_nodes(&pool, root) {
         Ok(counted) => counted,
         Err(error) => {
@@ -240,19 +249,6 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
 /// are plain paths; the escape stays minimal and honest).
 fn escape_json(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
-/// Core budget of the lisage lane (M11-2, issue #161): from
-/// LISAGE_THREADS, default 1 - the sequential compiler, today's
-/// measured protocol. The budget is disclosed in the run README of
-/// the campaign next to the witnesses' worker counts; the canonic
-/// result never depends on it.
-fn lane_threads() -> usize {
-    std::env::var(THREAD_BUDGET_ENVIRONMENT_KEY)
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|threads| *threads > 0)
-        .unwrap_or(DEFAULT_THREAD_BUDGET)
 }
 
 /// Builds the charge table - the same generator the serialization

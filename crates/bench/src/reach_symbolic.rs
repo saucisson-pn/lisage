@@ -829,6 +829,12 @@ type PairMemo = Memo<(NodeId, NodeId), NodeId>;
 /// level 2i = current marking of place i, 2i+1 = next marking.
 const LEVELS_PER_PLACE: u32 = 2;
 
+/// Number of DD levels of the relprod engine for `places` places (two
+/// interleaved levels per place). A named function so the tests pin it.
+fn relprod_levels(places: usize) -> u32 {
+    LEVELS_PER_PLACE * places as u32
+}
+
 /// Conjunction when the two nodes sit at different levels: the deeper
 /// node's arcs are each conjoined with the shallower whole.
 fn and_shallower(
@@ -1099,7 +1105,7 @@ pub fn reachable_symbolic_relprod(network: &NetworkPetri) -> Result<(u64, u64), 
 
     let mut pool = Arena::new(
         lisage_core::interface::ControllerId(POOL_CONTROLLER_ID),
-        MarkingController::new(LEVELS_PER_PLACE * places as u32),
+        MarkingController::new(relprod_levels(places)),
         Box::new(NoOperationObserver),
     );
 
@@ -1176,6 +1182,12 @@ mod tests {
 
     /// FNV-1a 64 of "hello" is pinned: the memo hasher must stay the
     /// canonical FNV-1a (a `^` -> `&` mutant changes it).
+    #[test]
+    fn relprod_levels_are_twice_the_places() {
+        assert_eq!(relprod_levels(24), 48);
+        assert_eq!(relprod_levels(1), 2);
+    }
+
     #[test]
     fn fnv_hasher_is_canonical_fnv1a() {
         let mut hasher = FnvHasher::default();

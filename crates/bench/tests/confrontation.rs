@@ -385,6 +385,11 @@ fn test_pnml_bound_refused_and_names() {
     assert_eq!(Charge::from_name("pnml"), Some(Charge::Pnml));
     assert_eq!(Charge::from_name("alea-lcg"), Some(Charge::AleaLcg));
     assert_eq!(Charge::from_name("inexistante"), None);
+    // protocol labels pinned (a label -> "" mutant changes the JSON line)
+    assert_eq!(Charge::AleaLcg.label(), "alea-lcg");
+    assert_eq!(Charge::Cnf.label(), "cnf");
+    assert_eq!(Charge::Pnml.label(), "pnml");
+    assert_eq!(Charge::PnmlReach.label(), "pnml-reach");
     let mut content = String::from(r#"<?xml version="1.0"?><pnml><net id="t"><page id="page">"#);
     for index in 0..13 {
         content.push_str(&format!(r#"<place id="p{index}"/>"#));
