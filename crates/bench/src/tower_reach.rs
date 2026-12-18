@@ -976,6 +976,42 @@ pub fn saturate_ring_bottom_up_unchecked(
     saturate_ring_bottom_up_phased(n, true, variant)
 }
 
+/// Outcome of the library-level verify mode (step 4): the tower count
+/// re-checked by one flat symbolic round over the actual net, fail if
+/// any new state appears. Independent of the bench oracle gate.
+#[derive(Clone, Debug)]
+pub struct TowerVerification {
+    /// Tower (sweep) count.
+    pub tower_states: RingCount,
+    /// Flat symbolic count over the same net.
+    pub flat_states: u64,
+    /// True when both counts agree.
+    pub verified: bool,
+}
+
+/// Verify mode (step 4): after the fixpoint, re-apply every transition of
+/// the net through the flat encoder (one flat symbolic round) and fail
+/// if the flat lane sees any state the tower count does not cover.
+/// Behind a flag by the caller; this function is the flag's body.
+pub fn verify_tower_against_net(
+    certificate: &RingDecomposition,
+    network: &crate::pnml::NetworkPetri,
+    variant: SaturationVariant,
+) -> Result<TowerVerification, ErrorHsdd> {
+    let sweep = saturate_ring_bottom_up(certificate, variant)?;
+    let (_nodes, flat_states) = crate::reach_symbolic::reachable_symbolic(network)
+        .map_err(|error| ErrorHsdd::VerifyFailed(error.to_string()))?;
+    let verified = match sweep.states {
+        RingCount::Exact(value) => value == u128::from(flat_states),
+        RingCount::Approx(_) => false, // f64 approximation never verifies exactly
+    };
+    Ok(TowerVerification {
+        tower_states: sweep.states,
+        flat_states,
+        verified,
+    })
+}
+
 /// The sweep with the closure as an explicit phase at the bounds.
 fn saturate_ring_bottom_up_phased(
     n: u64,

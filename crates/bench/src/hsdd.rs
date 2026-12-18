@@ -91,6 +91,9 @@ pub enum ErrorHsdd {
     /// The certificate describes a chain (empty closure): the tower
     /// represents a closed ring only, a chain has no wrap-around pair.
     ChainWithoutClosure,
+    /// The library verify mode failed (flat round over the net):
+    /// detail carried as text, cause preserved by the caller.
+    VerifyFailed(String),
     /// Error propagated from the pool port.
     Pool(PoolError),
 }
@@ -118,6 +121,9 @@ impl std::fmt::Display for ErrorHsdd {
             }
             ErrorHsdd::ChainWithoutClosure => {
                 write!(formatter, "chain without closure: not a closed ring")
+            }
+            ErrorHsdd::VerifyFailed(detail) => {
+                write!(formatter, "tower verify failed: {detail}")
             }
             ErrorHsdd::Pool(error) => write!(formatter, "pool error: {error}"),
         }

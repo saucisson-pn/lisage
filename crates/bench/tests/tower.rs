@@ -319,3 +319,18 @@ fn test_phased_closure_matches_legacy_and_oracle() {
         saturate_ring_bottom_up(&certificate, SaturationVariant::Chained).expect("sweep");
     assert!(matches!(sweep.states, RingCount::Exact(416)));
 }
+
+/// Step 4: the library verify mode - one flat symbolic round over the
+/// net must not see any state beyond the tower count (416 at n=6).
+#[test]
+fn test_verify_tower_against_net() {
+    use lisage_bench::saturation::SaturationVariant;
+    use lisage_bench::tower_reach::{decompose, verify_tower_against_net};
+    let net = load_pnml_network("models/philosophers-n6.pnml").expect("parsed");
+    let certificate = decompose(&net).expect("certificate");
+    let report =
+        verify_tower_against_net(&certificate, &net, SaturationVariant::Chained).expect("verify");
+    assert!(report.verified);
+    assert!(matches!(report.tower_states, RingCount::Exact(416)));
+    assert_eq!(report.flat_states, 416);
+}

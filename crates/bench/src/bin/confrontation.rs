@@ -226,8 +226,36 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                 } else {
                     "reach-tower"
                 };
+                // Step 4: library verify mode, behind a flag, independent
+                // of the bench oracle gate above. One flat symbolic round
+                // over the actual net; any new state is a loud failure.
+                let tower_verify = if std::env::var("REACH_TOWER_VERIFY").as_deref() == Ok("1") {
+                    let started = Instant::now();
+                    match lisage_bench::tower_reach::verify_tower_against_net(
+                        certificate,
+                        &network,
+                        lisage_bench::saturation::SaturationVariant::Chained,
+                    ) {
+                        Ok(report) if report.verified => {
+                            format!("ok ({:.3} ms)", started.elapsed().as_secs_f64() * 1000.0)
+                        }
+                        Ok(report) => {
+                            eprintln!(
+                                "confrontation: tower verify failed: tower {:?} vs flat {}",
+                                report.tower_states, report.flat_states
+                            );
+                            return ExitCode::FAILURE;
+                        }
+                        Err(error) => {
+                            eprintln!("confrontation: tower verify error: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                } else {
+                    "off".to_string()
+                };
                 println!(
-                    "{{\"tool\":\"lisage\",\"variant\":\"{variant_label}\",\"representation\":\"hierarchical\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"time_ms\":{tower_time_ms:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+                    "{{\"tool\":\"lisage\",\"variant\":\"{variant_label}\",\"representation\":\"hierarchical\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"time_ms\":{tower_time_ms:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{},\"tower_verify\":\"{tower_verify}\"}}",
                     charge.label(),
                     peak_rss_kib(),
                     tower.dd_nodes,
