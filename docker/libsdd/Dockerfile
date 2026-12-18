@@ -31,10 +31,14 @@ RUN g++ -O2 -std=c++14 -DLIBSDD_FLAT /opt/libsdd_reach.cpp /opt/pnml_mini.c -o /
         -I/opt -I/opt/libsdd \
     && g++ -O2 -std=c++14 /opt/libsdd_reach.cpp /opt/pnml_mini.c -o /usr/local/bin/libsdd_sdd_reach \
         -I/opt -I/opt/libsdd \
+    && g++ -O2 -std=c++14 -DLIBSDD_HIERARCHICAL /opt/libsdd_reach.cpp /opt/pnml_mini.c -o /usr/local/bin/libsdd_hsdd_reach \
+        -I/opt -I/opt/libsdd \
     && printf '<?xml version="1.0"?><pnml><net id="smoke"><page id="pg"><place id="p0"><initialMarking><text>1</text></initialMarking></place><place id="p1"><initialMarking><text>0</text></initialMarking></place><transition id="t0"></transition><arc id="a0" source="p0" target="t0"></arc><arc id="a1" source="t0" target="p1"></arc></page></net></pnml>' > /tmp/smoke.pnml \
     && libsdd_ddd_reach smoke < /tmp/smoke.pnml > /tmp/smoke_ddd.out \
     && grep -q '"satisfactions":2}' /tmp/smoke_ddd.out \
     && libsdd_sdd_reach smoke < /tmp/smoke.pnml > /tmp/smoke_sdd.out \
-    && grep -q '"satisfactions":2}' /tmp/smoke_sdd.out
+    && grep -q '"satisfactions":2}' /tmp/smoke_sdd.out \
+    && libsdd_hsdd_reach smoke < /tmp/smoke.pnml > /tmp/smoke_hsdd.out \
+    && grep -q '"satisfactions":2}' /tmp/smoke_hsdd.out
 
 CMD ["/bin/bash"]

@@ -213,9 +213,23 @@ int run(const char *charge, const char *tool_name) {
   auto manager = sdd::init<configuration>();
   const double start = now_ms();
 
+#ifdef LIBSDD_HIERARCHICAL
+  // Hierarchical order: places grouped into modules of MODULE_SIZE,
+  // one nested level per module - identical modules share their nested
+  // SDD (the fold).
+  constexpr int MODULE_SIZE = 4;
+  order_builder builder;
+  for (int base = 0; base < place_count; base += MODULE_SIZE) {
+    order_builder module;
+    const int end = (base + MODULE_SIZE < place_count) ? base + MODULE_SIZE : place_count;
+    for (int i = base; i < end; i++) module = module << place_identifier<configuration>(i);
+    builder = builder << order_builder(place_identifier<configuration>(place_count + base / MODULE_SIZE), module);
+  }
+#else
   // Flat order: one level per place.
   order_builder builder;
   for (int i = 0; i < place_count; i++) builder = builder << place_identifier<configuration>(i);
+#endif
   order variable_order{builder};
 
   // Initial marking: each place level maps to {marking}.
@@ -283,8 +297,10 @@ int run(const char *charge, const char *tool_name) {
 
 int main(int argc, char **argv) {
   const char *charge = argc > 1 ? argv[1] : "stdin";
-#ifdef LIBSDD_FLAT
+#if defined(LIBSDD_FLAT)
   return run<flat_tuned_configuration>(charge, "libsdd-ddd");
+#elif defined(LIBSDD_HIERARCHICAL)
+  return run<hierarchical_tuned_configuration>(charge, "libsdd-hsdd");
 #else
   return run<hierarchical_tuned_configuration>(charge, "libsdd-sdd");
 #endif
