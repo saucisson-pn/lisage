@@ -411,6 +411,21 @@ REACH_CHARGES: tuple[Charge, ...] = (
             "lisage",
         ),
     ),
+    Charge(
+        label=ChargeLabel("pnml-reach-philosophers-n12"),
+        kind=CHARGE_KIND_PNML_REACH,
+        path=Path("crates/bench/models/philosophers-n12.pnml"),
+        tools=(
+            "oxidd",
+            "cudd",
+            "sylvan",
+            "libddd",
+            "libsdd-ddd",
+            "libsdd-sdd",
+            "libsdd-hsdd",
+            "lisage",
+        ),
+    ),
 )
 
 CROSSOVER_CHARGES: tuple[Charge, ...] = (
