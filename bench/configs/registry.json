@@ -1,0 +1,74 @@
+{
+  "schema": "v2",
+  "comment": "Named ablation configurations (iteration 4, issue #167). The bench never references a setting by file name alone: each config_id maps to a structured factor object, translated to REACH_* environment variables by bench/run_ablation.py. Factors: collapse (REACH_COLLAPSE, default on), default (REACH_DEFAULT, default off), memo (REACH_MEMO, default on), representation (REACH_REPRESENTATION, default flat), engine (REACH_ENGINE, scheduling factor read off the base traces). The stats on/off protocol is not a config: it is the measurement protocol applied to every config.",
+  "configs": {
+    "base": {
+      "factors": {
+        "collapse": "on",
+        "default": "off",
+        "memo": "on",
+        "representation": "flat"
+      },
+      "engines": ["frontier", "merged", "relprod", "saturation-jacobi", "saturation-chained"]
+    },
+    "no-collapse": {
+      "factors": {
+        "collapse": "off",
+        "default": "off",
+        "memo": "on",
+        "representation": "flat"
+      },
+      "engines": ["frontier", "merged", "relprod", "saturation-jacobi", "saturation-chained"]
+    },
+    "default-on": {
+      "factors": {
+        "collapse": "on",
+        "default": "on",
+        "memo": "on",
+        "representation": "flat"
+      },
+      "engines": ["frontier", "merged", "relprod", "saturation-jacobi", "saturation-chained"]
+    },
+    "no-memo": {
+      "factors": {
+        "collapse": "on",
+        "default": "off",
+        "memo": "off",
+        "representation": "flat"
+      },
+      "engines": ["frontier", "merged", "relprod", "saturation-jacobi", "saturation-chained"]
+    },
+    "no-memo-chained": {
+      "comment": "Interaction memo x scheduling: memo off on the Gauss-Seidel engine only.",
+      "factors": {
+        "collapse": "on",
+        "default": "off",
+        "memo": "off",
+        "representation": "flat",
+        "engine": "saturation-chained"
+      },
+      "engines": ["saturation-chained"]
+    },
+    "tower": {
+      "factors": {
+        "representation": "tower"
+      },
+      "engines": ["tower"]
+    },
+    "tower-collapse-on": {
+      "comment": "Interaction collapse x representation: the tower controller pins collapse off by construction (hsdd.rs TowerController), so forcing REACH_COLLAPSE=on must not change the tower result - the instantiation-record destruction known from the origin spike is controlled here, not suffered.",
+      "factors": {
+        "collapse": "on",
+        "representation": "tower"
+      },
+      "engines": ["tower"]
+    },
+    "no-collapse-tower": {
+      "factors": {
+        "collapse": "off",
+        "representation": "tower"
+      },
+      "engines": ["tower"]
+    }
+  }
+}

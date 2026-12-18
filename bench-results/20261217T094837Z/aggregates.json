@@ -1,0 +1,42 @@
+{
+  "run": "20261217T094837Z",
+  "aggregates": [
+    {
+      "tool": "libsdd-ddd",
+      "variant": "reach",
+      "charge": "pnml-reach-philosophers-n12",
+      "repetitions": 3,
+      "time_ms": {
+        "median": 1.285,
+        "min": 1.173,
+        "max": 1.339
+      },
+      "rss_max_kib": {
+        "median": 9564,
+        "min": 9532,
+        "max": 9652
+      },
+      "nodes": 196,
+      "satisfactions": 172928
+    },
+    {
+      "tool": "libsdd-sdd",
+      "variant": "reach",
+      "charge": "pnml-reach-philosophers-n12",
+      "repetitions": 3,
+      "time_ms": {
+        "median": 1.154,
+        "min": 1.151,
+        "max": 1.172
+      },
+      "rss_max_kib": {
+        "median": 9560,
+        "min": 9524,
+        "max": 9572
+      },
+      "nodes": 196,
+      "satisfactions": 172928
+    }
+  ],
+  "divergences": []
+}

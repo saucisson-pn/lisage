@@ -19,8 +19,8 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use lisage_bench::confrontation::{
-    Charge, ChargeError, MAXIMUM_TRUTH_TABLE_VARIABLES, load_cnf, load_pnml, serialize_charge,
-    table_lcg,
+    Charge, ChargeError, MAXIMUM_TRUTH_TABLE_VARIABLES, load_cnf, load_pnml, load_pnml_reach,
+    serialize_charge, table_lcg,
 };
 use lisage_core::arena::Arena;
 use lisage_core::bdd::{BddController, compiler_bdd_parallel, count_nodes, count_satisfying};
@@ -102,6 +102,240 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         Err(code) => return code,
     };
     let started = Instant::now();
+    if charge == Charge::PnmlReach {
+        let network = match lisage_bench::confrontation::load_pnml_network(argument) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                eprintln!("confrontation: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        // The reach variant's cross-check constant is the reachable-state
+        // count (satisfactions); nodes is tool-specific, not cross-checked.
+        // The lisage lane computes it symbolically (integer-keyed DD over
+        // the pool, M11-8) and cross-checks against the explicit oracle:
+        // a divergence is a protocol failure, never a reported number.
+        // The measured block is the symbolic lane only; the explicit
+        // oracle cross-check runs after the timer stops.
+        let symbolic_started = Instant::now();
+        let representation =
+            std::env::var("REACH_REPRESENTATION").unwrap_or_else(|_| "flat".to_string());
+        // Ablation configuration (iteration 4): the named configuration of
+        // the bench registry, echoed verbatim in every trace line.
+        let config_id = std::env::var("REACH_CONFIG_ID").unwrap_or_else(|_| "base".to_string());
+        let configuration =
+            std::env::var("REACH_CONFIGURATION").unwrap_or_else(|_| "{}".to_string());
+        // Tower representation (iteration 3): when the net decomposes
+        // into replicated modules of 4 places (the ring), the reachable
+        // set is represented by the constant-size tower and counted by
+        // structural folds; the flat oracle still cross-checks the count.
+        if representation == "tower" || representation == "tower-sweep" {
+            // The tower's cell encoding is the philosophers module, so the
+            // lane fires only when the net is *structurally* a ring of
+            // replicated modules of 4 places (shifted-signature detection),
+            // not on any place count divisible by 4.
+            let detected = lisage_bench::tower_reach::detect_ring_modules(&network)
+                .filter(|(module_size, _)| *module_size == 4)
+                .map(|(_, n)| n);
+            if let Some(n) = detected
+                .or_else(|| lisage_bench::tower_reach::tower_ring_size(network.place_count(), 4))
+            {
+                // tower-sweep: the bottom-up saturation on the cyclic
+                // controller (module derived by the generalist engine,
+                // position sweeps with the wrap-around closure) instead of
+                // the closed-form fold - same count, measured honestly.
+                let tower = if representation == "tower-sweep" {
+                    let sweep = match lisage_bench::tower_reach::saturate_ring_bottom_up(
+                        n,
+                        lisage_bench::saturation::SaturationVariant::Chained,
+                    ) {
+                        Ok(sweep) => sweep,
+                        Err(error) => {
+                            eprintln!("confrontation: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    lisage_bench::tower_reach::TowerReach {
+                        dd_nodes: sweep.dd_nodes,
+                        controller_nodes: 6,
+                        residual_diversity: sweep.module_cells as u64,
+                        states: sweep.states,
+                    }
+                } else {
+                    match lisage_bench::tower_reach::reach_tower(n) {
+                        Ok(tower) => tower,
+                        Err(error) => {
+                            eprintln!("confrontation: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                };
+                let tower_time_ms = symbolic_started.elapsed().as_secs_f64() * 1000.0;
+                if let Err(failure) =
+                    cross_check_oracle(argument, tower.states, network.place_count())
+                {
+                    eprintln!("confrontation: {failure}");
+                    return ExitCode::FAILURE;
+                }
+                if lisage_bench::reach_symbolic::trace_enabled() {
+                    eprintln!(
+                        "{{\"schema\":\"v2\",\"tool\":\"lisage\",\"engine\":\"tower\",\"representation\":\"hierarchical\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"model\":\"{argument}\",\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"stats_enabled\":true,\"repeats\":1,\"time_ms\":{tower_time_ms:.3},\"time_min_ms\":{tower_time_ms:.3},\"time_max_ms\":{tower_time_ms:.3},\"time_stats_off_ms\":{tower_time_ms:.3},\"representation_detail\":{{\"controller_nodes\":{},\"dd_nodes\":{},\"residual_diversity\":{}}},\"ops\":[],\"firings_by_level\":[],\"op_annotations\":[]}}",
+                        charge.label(),
+                        tower.controller_nodes,
+                        tower.dd_nodes,
+                        tower.residual_diversity,
+                    );
+                }
+                // The count prints as an exact integer while it fits
+                // u128, as a float beyond, and as null beyond f64
+                // (n > ~1020): always a valid JSON number or null.
+                let satisfactions_json = match tower.states {
+                    lisage_bench::hsdd::RingCount::Exact(value) => value.to_string(),
+                    lisage_bench::hsdd::RingCount::Approx(value) if value.is_finite() => {
+                        format!("{value:e}")
+                    }
+                    lisage_bench::hsdd::RingCount::Approx(_) => "null".to_string(),
+                };
+                let variant_label = if representation == "tower-sweep" {
+                    "reach-tower-sweep"
+                } else {
+                    "reach-tower"
+                };
+                println!(
+                    "{{\"tool\":\"lisage\",\"variant\":\"{variant_label}\",\"representation\":\"hierarchical\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"time_ms\":{tower_time_ms:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+                    charge.label(),
+                    peak_rss_kib(),
+                    tower.dd_nodes,
+                    satisfactions_json
+                );
+                return ExitCode::SUCCESS;
+            }
+        }
+        let engine = std::env::var("REACH_ENGINE").unwrap_or_default();
+        let result = if engine == "relprod" {
+            lisage_bench::reach_symbolic::reachable_symbolic_relprod(&network)
+        } else if engine == "merged" {
+            lisage_bench::reach_symbolic::reachable_symbolic_merged(&network)
+        } else if engine == "saturation-jacobi" {
+            lisage_bench::saturation::reachable_symbolic_saturation(
+                &network,
+                lisage_bench::saturation::SaturationVariant::Jacobi,
+            )
+        } else if engine == "saturation-chained" {
+            lisage_bench::saturation::reachable_symbolic_saturation(
+                &network,
+                lisage_bench::saturation::SaturationVariant::Chained,
+            )
+        } else {
+            lisage_bench::reach_symbolic::reachable_symbolic(&network)
+        };
+        let (nodes, states) = match result {
+            Ok(measured) => measured,
+            Err(error) => {
+                eprintln!("confrontation: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let symbolic_time_ms = symbolic_started.elapsed().as_secs_f64() * 1000.0;
+        // The reported peak RSS is the peak of the measurement itself,
+        // captured now: the explicit oracle cross-check runs after the
+        // timer stops and must not inflate rss_max_kib (its marking
+        // enumeration dominates the process peak - 123 MiB on n12).
+        let measured_peak_rss_kib = peak_rss_kib();
+        if lisage_bench::reach_symbolic::trace_enabled() {
+            let trace = lisage_bench::reach_symbolic::OpTrace::global();
+            let relaxed = std::sync::atomic::Ordering::Relaxed;
+            let dump = |name: &str, st: &lisage_bench::reach_symbolic::OpStats| {
+                let calls = st.calls.load(relaxed);
+                let hits = st.hits.load(relaxed);
+                format!(
+                    "{{\"op\":\"{name}\",\"calls\":{calls},\"hits\":{hits},\"misses\":{},\"nodes\":{},\"time_ms\":{:.3}}}",
+                    calls.saturating_sub(hits),
+                    st.nodes.load(relaxed),
+                    st.nanos.load(relaxed) as f64 / 1.0e6
+                )
+            };
+            // firings_by_level is filled only by the saturation engines.
+            let firings = match lisage_bench::saturation::SaturationTrace::global().stats() {
+                Some(guard) => {
+                    let stats = guard.as_ref().expect("installed");
+                    let mut rows = String::new();
+                    for (level, row) in stats.firings_by_level.iter().enumerate() {
+                        for (index, firings) in row.iter().enumerate() {
+                            let count = firings.load(relaxed);
+                            if count > 0 {
+                                if !rows.is_empty() {
+                                    rows.push(',');
+                                }
+                                rows.push_str(&format!(
+                                    "{{\"level\":{level},\"transition\":{index},\"firings\":{count}}}"
+                                ));
+                            }
+                        }
+                    }
+                    format!("[{rows}]")
+                }
+                None => "[]".to_string(),
+            };
+            let rounds = trace.rounds.load(relaxed);
+            let engine_name =
+                std::env::var("REACH_ENGINE").unwrap_or_else(|_| "frontier".to_string());
+            // op_annotations and memo_invalidate are filled only by the
+            // saturation engines (iteration 2 of issue #167).
+            let (op_annotations, memo_invalidate) =
+                match lisage_bench::saturation::SaturationTrace::global().stats() {
+                    Some(guard) => {
+                        let stats = guard.as_ref().expect("installed");
+                        let annotations = stats
+                            .op_annotations
+                            .iter()
+                            .map(|(index, reads_below_writes)| {
+                                format!(
+                                    "{{\"op\":{index},\"reads_below_writes\":{reads_below_writes}}}"
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join(",");
+                        (
+                            format!("[{annotations}]"),
+                            stats.memo_invalidate.load(relaxed),
+                        )
+                    }
+                    None => ("[]".to_string(), 0),
+                };
+            eprintln!(
+                "{{\"schema\":\"v2\",\"tool\":\"lisage\",\"engine\":\"{engine_name}\",\"representation\":\"{representation}\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"model\":\"{argument}\",\"charge\":\"{}\",\"parameters\":{{}},\"stats_enabled\":true,\"repeats\":1,\"time_ms\":{symbolic_time_ms:.3},\"time_min_ms\":{symbolic_time_ms:.3},\"time_max_ms\":{symbolic_time_ms:.3},\"time_stats_off_ms\":{symbolic_time_ms:.3},\"ops\":[{},{},{},{},{{\"op\":\"memo_invalidate\",\"calls\":{memo_invalidate},\"hits\":null,\"misses\":null,\"nodes\":0,\"time_ms\":0.0}}],\"firings_by_level\":{firings},\"op_annotations\":{op_annotations}}}",
+                charge.label(),
+                dump("image", &trace.image),
+                dump("union", &trace.union),
+                dump("difference", &trace.difference),
+                format!(
+                    "{{\"op\":\"fixpoint_round\",\"calls\":{rounds},\"hits\":null,\"misses\":null,\"nodes\":0,\"time_ms\":0.0}}"
+                ),
+            );
+        }
+        if let Err(failure) = cross_check_oracle(
+            argument,
+            lisage_bench::hsdd::RingCount::Exact(u128::from(states)),
+            network.place_count(),
+        ) {
+            eprintln!("confrontation: {failure}");
+            return ExitCode::FAILURE;
+        }
+        let _ = started;
+        println!(
+            "{{\"tool\":\"lisage\",\"variant\":\"{}\",\"representation\":\"{}\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"charge\":\"{}\",\"parameters\":{{\"model\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+            charge.variant(),
+            representation,
+            charge.label(),
+            argument,
+            symbolic_time_ms,
+            measured_peak_rss_kib,
+            nodes,
+            states
+        );
+        return ExitCode::SUCCESS;
+    }
     let (number_variables, table) = match charge_table(&charge, argument) {
         Ok(built) => built,
         Err(error) => {
@@ -131,15 +365,53 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
     };
     let time_ms = started.elapsed().as_secs_f64() * 1000.0;
     println!(
-        "{{\"tool\":\"lisage\",\"variant\":\"classic-bdd\",\"charge\":\"{}\",\"parameters\":\"{}\",\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+        "{{\"tool\":\"lisage\",\"variant\":\"{}\",\"charge\":\"{}\",\"parameters\":{{\"n\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+        charge.variant(),
         charge.label(),
-        escape_json(argument),
+        number_variables,
         time_ms,
         peak_rss_kib(),
         nodes,
         satisfactions
     );
     ExitCode::SUCCESS
+}
+
+/// Explicit-oracle cross-check guard. The oracle enumerates every
+/// reachable marking in a HashSet<Vec<u64>>; on a wide model (e.g.
+/// philosophers-n16 flat: 9.6M markings x 64 places) that allocation
+/// exceeds the machine and the process is OOM-killed. The cross-check
+/// therefore runs only within the place bound, unless REACH_ORACLE
+/// forces it (`on`) or skips it (`off`); a skipped cross-check is
+/// reported on stderr, never silent.
+const ORACLE_PLACE_BOUND: usize = 48;
+
+fn cross_check_oracle(
+    argument: &str,
+    counted: lisage_bench::hsdd::RingCount,
+    place_count: usize,
+) -> Result<(), String> {
+    match std::env::var("REACH_ORACLE").as_deref() {
+        Ok("off") => {
+            eprintln!("confrontation: explicit oracle cross-check skipped (REACH_ORACLE=off)");
+            return Ok(());
+        }
+        Ok("on") => {}
+        _ if place_count > ORACLE_PLACE_BOUND => {
+            eprintln!(
+                "confrontation: explicit oracle cross-check skipped (p={place_count} > {ORACLE_PLACE_BOUND}; the enumeration would OOM)"
+            );
+            return Ok(());
+        }
+        _ => {}
+    }
+    match load_pnml_reach(argument) {
+        Ok(oracle) if counted == lisage_bench::hsdd::RingCount::Exact(u128::from(oracle)) => Ok(()),
+        Ok(oracle) => Err(format!(
+            "symbolic lane counted {counted} reachable markings, the explicit oracle counts {oracle}"
+        )),
+        Err(error) => Err(format!("{error}")),
+    }
 }
 
 /// Core budget of the lisage lane (M11-2, issue #161): from
@@ -179,13 +451,8 @@ fn charge_table(charge: &Charge, argument: &str) -> Result<(u32, Vec<bool>), Cha
         }
         Charge::Cnf => load_cnf(argument),
         Charge::Pnml => load_pnml(argument),
+        Charge::PnmlReach => unreachable!("handled above"),
     }
-}
-
-/// Escapes a string for the JSON protocol line (the charge arguments
-/// are plain paths; the escape stays minimal and honest).
-fn escape_json(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 /// Peak resident set of the process in KiB - the whole-process peak

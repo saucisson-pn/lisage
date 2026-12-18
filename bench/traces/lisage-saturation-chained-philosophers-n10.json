@@ -1,0 +1,208 @@
+{
+  "schema": "v2",
+  "tool": "lisage",
+  "engine": "saturation-chained",
+  "model": "philosophers-n10",
+  "charge": "pnml-reach",
+  "parameters": {},
+  "stats_enabled": true,
+  "repeats": 10,
+  "time_ms": 1.691,
+  "time_min_ms": 1.622,
+  "time_max_ms": 1.779,
+  "time_stats_off_ms": 1.418,
+  "ops": [
+    {
+      "op": "difference",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "fixpoint_round",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "image",
+      "calls": 2749,
+      "hits": 497,
+      "misses": 2252,
+      "nodes": 0,
+      "time_ms": 15.587
+    },
+    {
+      "op": "memo_invalidate",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "union",
+      "calls": 459,
+      "hits": 102,
+      "misses": 357,
+      "nodes": 0,
+      "time_ms": 0.931
+    }
+  ],
+  "firings_by_level": [
+    {
+      "level": 0,
+      "transition": 0,
+      "firings": 2
+    },
+    {
+      "level": 0,
+      "transition": 2,
+      "firings": 2
+    },
+    {
+      "level": 1,
+      "transition": 1,
+      "firings": 3
+    },
+    {
+      "level": 3,
+      "transition": 4,
+      "firings": 3
+    },
+    {
+      "level": 3,
+      "transition": 5,
+      "firings": 3
+    },
+    {
+      "level": 4,
+      "transition": 3,
+      "firings": 5
+    },
+    {
+      "level": 7,
+      "transition": 7,
+      "firings": 4
+    },
+    {
+      "level": 7,
+      "transition": 8,
+      "firings": 4
+    },
+    {
+      "level": 8,
+      "transition": 6,
+      "firings": 6
+    },
+    {
+      "level": 11,
+      "transition": 10,
+      "firings": 5
+    },
+    {
+      "level": 11,
+      "transition": 11,
+      "firings": 5
+    },
+    {
+      "level": 12,
+      "transition": 9,
+      "firings": 6
+    },
+    {
+      "level": 15,
+      "transition": 13,
+      "firings": 5
+    },
+    {
+      "level": 15,
+      "transition": 14,
+      "firings": 5
+    },
+    {
+      "level": 16,
+      "transition": 12,
+      "firings": 6
+    },
+    {
+      "level": 19,
+      "transition": 16,
+      "firings": 5
+    },
+    {
+      "level": 19,
+      "transition": 17,
+      "firings": 5
+    },
+    {
+      "level": 20,
+      "transition": 15,
+      "firings": 6
+    },
+    {
+      "level": 23,
+      "transition": 19,
+      "firings": 5
+    },
+    {
+      "level": 23,
+      "transition": 20,
+      "firings": 5
+    },
+    {
+      "level": 24,
+      "transition": 18,
+      "firings": 6
+    },
+    {
+      "level": 27,
+      "transition": 22,
+      "firings": 5
+    },
+    {
+      "level": 27,
+      "transition": 23,
+      "firings": 5
+    },
+    {
+      "level": 28,
+      "transition": 21,
+      "firings": 6
+    },
+    {
+      "level": 31,
+      "transition": 25,
+      "firings": 5
+    },
+    {
+      "level": 31,
+      "transition": 26,
+      "firings": 5
+    },
+    {
+      "level": 32,
+      "transition": 24,
+      "firings": 6
+    },
+    {
+      "level": 35,
+      "transition": 28,
+      "firings": 5
+    },
+    {
+      "level": 35,
+      "transition": 29,
+      "firings": 5
+    },
+    {
+      "level": 36,
+      "transition": 27,
+      "firings": 5
+    }
+  ]
+}

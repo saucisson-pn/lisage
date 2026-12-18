@@ -1,0 +1,3 @@
+{"charge": "pnml-reach-philosophers-n12", "nodes": 196, "parameters": {"p": "48"}, "rss_max_kib": 9564, "satisfactions": 172928, "time_ms": 1.173, "tool": "libsdd-ddd", "variant": "reach"}
+{"charge": "pnml-reach-philosophers-n12", "nodes": 196, "parameters": {"p": "48"}, "rss_max_kib": 9652, "satisfactions": 172928, "time_ms": 1.339, "tool": "libsdd-ddd", "variant": "reach"}
+{"charge": "pnml-reach-philosophers-n12", "nodes": 196, "parameters": {"p": "48"}, "rss_max_kib": 9532, "satisfactions": 172928, "time_ms": 1.285, "tool": "libsdd-ddd", "variant": "reach"}

@@ -1,0 +1,72 @@
+{
+  "schema": "v2",
+  "tool": "lisage",
+  "engine": "frontier",
+  "representation": "flat",
+  "model": "philosophers-n6",
+  "charge": "pnml-reach",
+  "config_id": "no-collapse",
+  "configuration": {
+    "collapse": "off",
+    "default": "off",
+    "memo": "on",
+    "representation": "flat"
+  },
+  "oracle": "ok",
+  "stats_enabled": true,
+  "repeats": 10,
+  "time_ms": 5.683,
+  "time_min_ms": 5.503,
+  "time_max_ms": 6.005,
+  "time_stats_off_ms": 4.968,
+  "time_stats_off_min_ms": 4.74,
+  "time_stats_off_max_ms": 5.12,
+  "rss_max_kib": 3958,
+  "rss_max_kib_max": 3996,
+  "nodes": 89,
+  "satisfactions": 416,
+  "ops": [
+    {
+      "op": "difference",
+      "calls": 394,
+      "hits": 59,
+      "misses": 335,
+      "nodes": 0,
+      "time_ms": 1.643
+    },
+    {
+      "op": "fixpoint_round",
+      "calls": 10,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "image",
+      "calls": 6805,
+      "hits": 1018,
+      "misses": 5787,
+      "nodes": 0,
+      "time_ms": 24.383
+    },
+    {
+      "op": "memo_invalidate",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "union",
+      "calls": 5255,
+      "hits": 1070,
+      "misses": 4185,
+      "nodes": 0,
+      "time_ms": 20.239
+    }
+  ],
+  "firings_by_level": [],
+  "op_annotations": []
+}

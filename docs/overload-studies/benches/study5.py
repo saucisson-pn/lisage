@@ -76,7 +76,10 @@ def precheck(n: int) -> tuple[int, int]:
     # torus: the columns form a cycle (trace of A^n)
     m = [row[:] for row in matrix]
     for _ in range(n - 1):
-        m = [[sum(m[i][t] * matrix[t][j] for t in range(k)) for j in range(k)] for i in range(k)]
+        m = [
+            [sum(m[i][t] * matrix[t][j] for t in range(k)) for j in range(k)]
+            for i in range(k)
+        ]
     tor = sum(m[i][i] for i in range(k))
     return tor, cyl
 
@@ -241,7 +244,9 @@ def controller_plan(wrap: str, irregular: bool) -> list[str]:
     else:
         p.append("free borders: no seam.")
     if irregular:
-        p.append("singleton module (cell {0,1,2}): class seam, anchor = irregular cell.")
+        p.append(
+            "singleton module (cell {0,1,2}): class seam, anchor = irregular cell."
+        )
     return p
 
 
@@ -324,7 +329,8 @@ def show(name: str, rows: list[dict[str, object]]) -> None:
         )
     if len(rows) > 1:
         flat_growth = [
-            round(rows[i + 1]["flat"] / rows[i]["flat"], 1) for i in range(len(rows) - 1)
+            round(rows[i + 1]["flat"] / rows[i]["flat"], 1)
+            for i in range(len(rows) - 1)
         ]
         emit(f"successive flat ratios : {flat_growth}")
     emit(f"successive pools        : {[r['pool'] for r in rows]}")
