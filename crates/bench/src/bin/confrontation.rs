@@ -18,9 +18,10 @@
 use std::process::ExitCode;
 use std::time::Instant;
 
+use lisage_bench::charges::check_variable_count;
 use lisage_bench::confrontation::{
-    Charge, ChargeError, MAXIMUM_TRUTH_TABLE_VARIABLES, load_cnf, load_pnml, load_pnml_reach,
-    serialize_charge, table_lcg,
+    Charge, ChargeError, cross_check_symbolic_oracle, load_cnf, load_pnml, load_pnml_reach,
+    milliseconds, serialize_charge, table_lcg,
 };
 use lisage_core::arena::Arena;
 use lisage_core::bdd::{BddController, compiler_bdd_parallel, count_nodes, count_satisfying};
@@ -145,20 +146,18 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        match load_pnml_reach(argument) {
-            Ok(oracle) if oracle == states => {}
-            Ok(oracle) => {
-                eprintln!(
-                    "confrontation: symbolic lane counted {states} reachable markings, the explicit oracle counts {oracle}"
-                );
-                return ExitCode::FAILURE;
-            }
+        let oracle = match load_pnml_reach(argument) {
+            Ok(oracle) => oracle,
             Err(error) => {
                 eprintln!("confrontation: {error}");
                 return ExitCode::FAILURE;
             }
+        };
+        if let Err(error) = cross_check_symbolic_oracle(&charge, states, oracle) {
+            eprintln!("confrontation: {error}");
+            return ExitCode::FAILURE;
         }
-        let symbolic_time_ms = symbolic_started.elapsed().as_secs_f64() * 1000.0;
+        let symbolic_time_ms = milliseconds(symbolic_started.elapsed());
         println!(
             "{{\"tool\":\"lisage\",\"variant\":\"{}\",\"charge\":\"{}\",\"parameters\":{{\"model\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
             charge.variant(),
@@ -268,14 +267,7 @@ fn charge_table(charge: &Charge, argument: &str) -> Result<(u32, Vec<bool>), Cha
                         charge: charge.label(),
                         detail: format!("unreadable variable count: {argument}"),
                     })?;
-            if number_variables == 0 || number_variables > MAXIMUM_TRUTH_TABLE_VARIABLES {
-                return Err(ChargeError::GuardViolated {
-                    charge: charge.label(),
-                    detail: format!(
-                        "variable count {number_variables} outside 1..={MAXIMUM_TRUTH_TABLE_VARIABLES}"
-                    ),
-                });
-            }
+            check_variable_count(charge, number_variables)?;
             Ok((number_variables, table_lcg(number_variables)))
         }
         Charge::Cnf => load_cnf(argument),

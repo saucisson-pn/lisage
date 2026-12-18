@@ -202,6 +202,16 @@ fn test_pnml_reach_symbolic_engines_pinned() {
     assert_eq!(states, 13, "merged engine golden |R|");
     let (_, states) = reachable_symbolic_relprod(&erk).expect("relprod engine");
     assert_eq!(states, 13, "relprod engine golden |R|");
+    // the relprod engine over 2p interleaved levels on a bigger model, so a
+    // level-count mutant cannot survive
+    let philosophers_n6 =
+        load_pnml_network("models/philosophers-n6.pnml").expect("philosophers-n6 parsed");
+    let (_, states) = reachable_symbolic_relprod(&philosophers_n6).expect("relprod engine n6");
+    assert_eq!(states, 416, "relprod engine golden |R_6|");
+    // the protocol-line time conversion is pinned (a * -> / mutant changes it)
+    use lisage_bench::confrontation::milliseconds;
+    use std::time::Duration;
+    assert_eq!(milliseconds(Duration::from_millis(1500)), 1500.0);
 }
 
 /// The pnml charge on the heavy MCC load erk-000001.pnml (22

@@ -82,6 +82,13 @@ pub fn lane_threads_from(raw: Option<String>, default_budget: usize) -> usize {
         .unwrap_or(default_budget)
 }
 
+/// Wall-clock duration in milliseconds, as reported in the witness protocol
+/// line. In the library so the binary edge and the tests share one pinned
+/// conversion.
+pub fn milliseconds(duration: std::time::Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
+}
+
 impl Charge {
     /// Parses a charge name (the `dump-charge` binary edge); `None`
     /// if unknown.
