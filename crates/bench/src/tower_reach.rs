@@ -98,6 +98,121 @@ pub fn tower_ring_size(place_count: usize, module_size: usize) -> Option<u64> {
     (3..=LIMIT_POSITIONS).contains(&n).then_some(n)
 }
 
+/// Trailing decimal index of a node identifier, when it has one
+/// (philosophers: `thinking_3` -> 3).
+fn identifier_index(identifier: &str) -> Option<usize> {
+    let digits: String = identifier
+        .chars()
+        .rev()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    if digits.is_empty() {
+        return None;
+    }
+    let index: usize = digits.chars().rev().collect::<String>().parse().ok()?;
+    Some(index)
+}
+
+/// Structural ring detection on the net itself: the places decompose
+/// into `n` replicated modules of `module_size` places when every place
+/// id ends with its module index, every module has the same
+/// shift-normalized arc signature, and all cross-module arcs connect
+/// neighbors only (module k to k±1 mod n) - the ring coupling the tower
+/// assumes. Returns `(module_size, n)`. The cell encoding of the tower
+/// is the philosophers module, so the tower lane must additionally match
+/// module_size 4; detection alone proves the *structure*, not the cells.
+pub fn detect_ring_modules(network: &crate::pnml::NetworkPetri) -> Option<(usize, u64)> {
+    use crate::pnml::NodeId;
+    let place_count = network.place_count();
+    // Module index of each place: the trailing decimal index of its id
+    // (philosophers: thinking_3, hungry_3, eating_3, fork_3 -> module 3).
+    let indices: Vec<Option<usize>> = network
+        .places
+        .iter()
+        .map(|place| identifier_index(&place.identifier.0))
+        .collect();
+    let n = indices.iter().max().copied().flatten()? + 1;
+    if n < 3 || !place_count.is_multiple_of(n) {
+        return None;
+    }
+    let module_size = place_count / n;
+    if module_size == 0 || indices.iter().any(|i| i.is_none()) {
+        return None;
+    }
+    let indices: Vec<usize> = indices.iter().map(|i| i.unwrap_or(0)).collect();
+    // Shift-normalized arc signature per module: every arc touching
+    // module k, with endpoint ids normalized to their index shift
+    // relative to k (mod n, n-1 read as -1).
+    let normalize = |id: &NodeId, k: usize| -> String {
+        let raw = match id {
+            NodeId::Place(p) => p.0.as_str(),
+            NodeId::Transition(t) => t.0.as_str(),
+        };
+        match identifier_index(raw) {
+            Some(i) => {
+                let mut shift = (i + n - k) % n;
+                if shift == n - 1 {
+                    shift = usize::MAX; // -1
+                }
+                let stem: String = raw
+                    .chars()
+                    .rev()
+                    .skip_while(|c| c.is_ascii_digit())
+                    .collect::<String>()
+                    .chars()
+                    .rev()
+                    .collect();
+                if shift == usize::MAX {
+                    format!("{stem}#-1")
+                } else {
+                    format!("{stem}#{shift}")
+                }
+            }
+            None => raw.to_string(),
+        }
+    };
+    let mut signatures: Vec<Vec<String>> = vec![Vec::new(); n];
+    let mut ring = true;
+    for arc in &network.arcs {
+        let endpoint_index = |id: &NodeId| -> Option<usize> {
+            match id {
+                NodeId::Place(p) => network.place_index(p).and_then(|i| indices.get(i).copied()),
+                NodeId::Transition(t) => identifier_index(&t.0),
+            }
+        };
+        let (s_idx, t_idx) = (endpoint_index(&arc.source), endpoint_index(&arc.target));
+        if let (Some(si), Some(ti)) = (s_idx, t_idx) {
+            let d = (si + n - ti) % n;
+            if d != 0 && d != 1 && d != n - 1 {
+                ring = false;
+            }
+        }
+        for k in 0..n {
+            if s_idx == Some(k) || t_idx == Some(k) {
+                signatures[k].push(format!(
+                    "{} -> {}",
+                    normalize(&arc.source, k),
+                    normalize(&arc.target, k)
+                ));
+            }
+        }
+    }
+    let mut sorted: Vec<_> = signatures
+        .iter()
+        .map(|s| {
+            let mut s = s.clone();
+            s.sort();
+            s
+        })
+        .collect();
+    let first = sorted.first().cloned()?;
+    if ring && sorted.iter_mut().all(|s| *s == first) {
+        Some((module_size, n as u64))
+    } else {
+        None
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Saturation engines on the tower representation: the module is not
 // hard-coded - it is computed by the saturation engine of iteration 1

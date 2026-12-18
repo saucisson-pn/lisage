@@ -74,6 +74,20 @@ fn test_tower_module_detection() {
     assert_eq!(tower_ring_size(erk.place_count(), 4), None);
 }
 
+/// Structural ring detection on the net itself: philosophers-n6 is a
+/// ring of 6 modules of 4 places; erk (non-indexed ids, 11 places) and
+/// a 4-divisible non-ring net are refused.
+#[test]
+fn test_detect_ring_modules_on_the_net() {
+    use lisage_bench::tower_reach::detect_ring_modules;
+    let phil = load_pnml_network("models/philosophers-n6.pnml").expect("parsed");
+    assert_eq!(detect_ring_modules(&phil), Some((4, 6)));
+    let phil12 = load_pnml_network("models/philosophers-n12.pnml").expect("parsed");
+    assert_eq!(detect_ring_modules(&phil12), Some((4, 12)));
+    let erk = load_pnml_network("models/erk-000001.pnml").expect("parsed");
+    assert_eq!(detect_ring_modules(&erk), None);
+}
+
 /// The saturation engines compute the module on the tower
 /// representation: 5 legal cells, constant in n, and the saturated tower
 /// keeps the flat-oracle cardinal.

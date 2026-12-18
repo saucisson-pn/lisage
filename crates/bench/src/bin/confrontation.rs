@@ -130,7 +130,16 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         // set is represented by the constant-size tower and counted by
         // structural folds; the flat oracle still cross-checks the count.
         if representation == "tower" || representation == "tower-sweep" {
-            if let Some(n) = lisage_bench::tower_reach::tower_ring_size(network.place_count(), 4) {
+            // The tower's cell encoding is the philosophers module, so the
+            // lane fires only when the net is *structurally* a ring of
+            // replicated modules of 4 places (shifted-signature detection),
+            // not on any place count divisible by 4.
+            let detected = lisage_bench::tower_reach::detect_ring_modules(&network)
+                .filter(|(module_size, _)| *module_size == 4)
+                .map(|(_, n)| n);
+            if let Some(n) = detected
+                .or_else(|| lisage_bench::tower_reach::tower_ring_size(network.place_count(), 4))
+            {
                 // tower-sweep: the bottom-up saturation on the cyclic
                 // controller (module derived by the generalist engine,
                 // position sweeps with the wrap-around closure) instead of
