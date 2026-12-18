@@ -23,6 +23,7 @@ pub mod cycle;
 pub mod confrontation;
 pub mod forms;
 pub mod hsdd;
+pub mod hsdd_lane;
 pub mod philosophers;
 pub mod pnml;
 pub mod reach_symbolic;
