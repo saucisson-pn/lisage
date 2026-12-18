@@ -62,6 +62,21 @@ const TOKEN_BOUND: u32 = u32::MAX;
 /// than looping forever.
 const BOUND_ITERATIONS: u32 = 1_000_000;
 
+/// Guard of the fixpoint rounds: an unbounded net is refused with a typed
+/// error rather than looping forever. A named function so the tests pin the
+/// boundary (a `>` -> `>=` mutant refuses exactly BOUND_ITERATIONS rounds).
+fn check_round_bound(iterations: u32) -> Result<(), ChargeError> {
+    if iterations > BOUND_ITERATIONS {
+        return Err(ChargeError::GuardViolated {
+            charge: crate::confrontation::Charge::PnmlReach.label(),
+            detail: format!(
+                "symbolic saturation did not converge in {BOUND_ITERATIONS} rounds (unbounded net?)"
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Controller identity of the lane's pool: the single controller.
 const POOL_CONTROLLER_ID: u64 = 0;
 
@@ -739,14 +754,7 @@ fn fixpoint(
     let mut iterations = 0u32;
     loop {
         iterations += 1;
-        if iterations > BOUND_ITERATIONS {
-            return Err(ChargeError::GuardViolated {
-                charge: crate::confrontation::Charge::PnmlReach.label(),
-                detail: format!(
-                    "symbolic saturation did not converge in {BOUND_ITERATIONS} rounds (unbounded net?)"
-                ),
-            });
-        }
+        check_round_bound(iterations)?;
         if trace_enabled() {
             OperationTrace::global()
                 .rounds
@@ -1153,12 +1161,10 @@ pub fn reachable_symbolic_relprod(network: &NetworkPetri) -> Result<(u64, u64), 
     let mut iterations = 0u32;
     loop {
         iterations += 1;
-        if iterations > BOUND_ITERATIONS {
-            return Err(ChargeError::GuardViolated {
-                charge: crate::confrontation::Charge::PnmlReach.label(),
-                detail: "relprod saturation did not converge".to_string(),
-            });
-        }
+        check_round_bound(iterations).map_err(|_| ChargeError::GuardViolated {
+            charge: crate::confrontation::Charge::PnmlReach.label(),
+            detail: "relprod saturation did not converge".to_string(),
+        })?;
         let conjunction = and(&mut pool, relation, frontier, &mut and_memo);
         let quantified = exists_current(&mut pool, conjunction, &mut exists_memo);
         let image = rename_next_to_current(&mut pool, quantified, &mut rename_memo);
@@ -1189,6 +1195,15 @@ mod tests {
     /// FNV-1a 64 of "hello" is pinned: the memo hasher must stay the
     /// canonical FNV-1a (a `^` -> `&` mutant changes it).
     #[test]
+    fn round_bound_boundary_is_pinned() {
+        assert!(check_round_bound(BOUND_ITERATIONS).is_ok());
+        assert!(matches!(
+            check_round_bound(BOUND_ITERATIONS + 1).unwrap_err(),
+            ChargeError::GuardViolated { .. }
+        ));
+    }
+
+    #[test]
     fn place_count_boundary_is_pinned() {
         assert!(check_place_count(0).is_err());
         assert!(check_place_count(MAXIMUM_SYMBOLIC_PLACES).is_ok());
@@ -1214,6 +1229,7 @@ mod tests {
         let keys = MarkingKeys {
             number_variables: 4,
         };
+        assert_eq!(keys.default(Level(0)), 0);
         assert_eq!(keys.rank(Level(2), &7), Some(7));
         assert_eq!(keys.unrank(Level(2), 7), Some(7));
         assert_eq!(keys.unrank(Level(2), u64::from(u32::MAX) + 1), None);
