@@ -8,7 +8,9 @@
     "repetitions": 5,
     "stats_passes": "stats-on and stats-off passes for every lane that exports operation statistics",
     "aggregation": "medians with min/max, script-generated tables from the JSONL traces only",
-    "oracle_gates": "every controllable count cross-checked against the MCC reference (kanban-5 = 2546432, csrepetitions-2 = 7424, philosophers-n6 = 416, philosophers-n12 = 172928, ...) on every run"
+    "oracle_gates": "every controllable count cross-checked against the MCC reference (kanban-5 = 2546432, csrepetitions-2 = 7424, philosophers-n6 = 416, philosophers-n12 = 172928, ...) on every run",
+    "timeout_seconds": 20,
+    "timeout_note": "20s for all campaigns from cmp-3 on (cmp-2 ran at 60s). Justification: p90 of passing runs 246 ms, worst observed 784 ms; 20s keeps a >25x margin while bounding pathological cases."
   },
   "tools": {
     "oxidd": {

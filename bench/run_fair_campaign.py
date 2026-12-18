@@ -81,7 +81,7 @@ def run(cmd, **kw):
 
 def witness_run(tool, label, charge, reps, stats_on=False, timeout=None):
     if timeout is None:
-        timeout = 60  # uniform 1-minute timeout, every lane
+        timeout = 20  # uniform timeout for all following campaigns (cmp-3+): 20s; p90 of passing runs is 246 ms, worst observed 784 ms
     image, argv, env = WITNESSES[tool]
     records = []
     for rep in range(reps):
@@ -140,13 +140,13 @@ def lisage_run(label, pnml_path, reps, stats_on=False, representation="flat", en
                 time.sleep(0.2)
         threading.Thread(target=watch, daemon=True).start()
         try:
-            stdout, stderr = proc.communicate(timeout=60)
+            stdout, stderr = proc.communicate(timeout=20)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.communicate()
             records.append({"tool": "lisage", "model": label, "rep": rep, "stats_on": stats_on,
                             "representation": representation, "failed": True,
-                            "reason": "timeout > 60s at 1 GiB guard"})
+                            "reason": "timeout > 20s at 1 GiB guard"})
             continue
         if not stdout.strip():
             records.append({"tool": "lisage", "model": label, "rep": rep, "stats_on": stats_on,
