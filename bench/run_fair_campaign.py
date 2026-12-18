@@ -76,7 +76,9 @@ def run(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, check=False, **kw)
 
 
-def witness_run(tool, label, charge, reps, stats_on=False, timeout=900):
+def witness_run(tool, label, charge, reps, stats_on=False, timeout=None):
+    if timeout is None:
+        timeout = 300 if tool == "cudd" else 900
     image, argv, env = WITNESSES[tool]
     records = []
     for rep in range(reps):
@@ -95,6 +97,7 @@ def witness_run(tool, label, charge, reps, stats_on=False, timeout=900):
                                   check=False, timeout=timeout)
         except subprocess.TimeoutExpired:
             run(["docker", "kill", container])
+            run(["docker", "rm", "-f", container])
             records.append({"tool": tool, "model": label, "rep": rep, "stats_on": stats_on,
                             "failed": True, "reason": f"timeout > {timeout}s at 1 GiB"})
             continue
