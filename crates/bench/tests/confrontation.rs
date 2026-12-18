@@ -9,7 +9,8 @@
 
 use lisage_bench::confrontation::{
     Charge, ChargeError, LCG_INCREMENT, LCG_MULTIPLIER, SEED_LCG, load_cnf, load_pnml,
-    serialize_charge, serialize_charge_stdin, table_cnf, table_lcg, table_relation,
+    load_pnml_network, reachable_count, serialize_charge, serialize_charge_stdin, table_cnf,
+    table_lcg, table_relation,
 };
 use lisage_bench::pnml::{NetworkPetri, PnmlDocument, PnmlError};
 use lisage_bench::witness_bdd::MiniBdd;
@@ -136,6 +137,83 @@ fn test_pnml_swimmingpool_pinned() {
     );
 }
 
+/// The problem-level reference (M11-8, issue #167): the reachable-state
+/// counts of the two corpus models, computed by explicit bounded
+/// enumeration and pinned here before any measurement trusts them.
+#[test]
+fn test_pnml_reach_reference_pinned() {
+    let swimmingpool =
+        load_pnml_network("models/SwimmingPool-1.pnml").expect("SwimmingPool-1 parsed");
+    assert_eq!(
+        reachable_count(&swimmingpool).expect("reachable count"),
+        89621,
+        "SwimmingPool-1 reachable markings"
+    );
+    let erk = load_pnml_network("models/erk-000001.pnml").expect("erk-000001 parsed");
+    assert_eq!(
+        reachable_count(&erk).expect("reachable count"),
+        13,
+        "erk-000001 reachable markings"
+    );
+    let philosophers_n6 =
+        load_pnml_network("models/philosophers-n6.pnml").expect("philosophers-n6 parsed");
+    assert_eq!(
+        reachable_count(&philosophers_n6).expect("reachable count"),
+        416,
+        "philosophers-n6 reachable markings (golden |R_6|)"
+    );
+    let philosophers_n8 =
+        load_pnml_network("models/philosophers-n8.pnml").expect("philosophers-n8 parsed");
+    assert_eq!(
+        reachable_count(&philosophers_n8).expect("reachable count"),
+        3104,
+        "philosophers-n8 reachable markings (golden |R_8|)"
+    );
+    let philosophers_n10 =
+        load_pnml_network("models/philosophers-n10.pnml").expect("philosophers-n10 parsed");
+    assert_eq!(
+        reachable_count(&philosophers_n10).expect("reachable count"),
+        23168,
+        "philosophers-n10 reachable markings (golden |R_10|)"
+    );
+    let philosophers_n12 =
+        load_pnml_network("models/philosophers-n12.pnml").expect("philosophers-n12 parsed");
+    assert_eq!(
+        reachable_count(&philosophers_n12).expect("reachable count"),
+        172928,
+        "philosophers-n12 reachable markings (golden |R_12|)"
+    );
+}
+
+/// The symbolic reach engines of the pnml-reach lane (frontier fixpoint,
+/// merged per-round image, merged relation) pinned against the oracle on
+/// erk-000001: every engine must reproduce the same 13 markings.
+#[test]
+fn test_pnml_reach_symbolic_engines_pinned() {
+    use lisage_bench::reach_symbolic::{
+        reachable_symbolic, reachable_symbolic_merged, reachable_symbolic_relprod,
+    };
+    let erk = load_pnml_network("models/erk-000001.pnml").expect("erk-000001 parsed");
+    let oracle = reachable_count(&erk).expect("reachable count");
+    let (_, states) = reachable_symbolic(&erk).expect("frontier engine");
+    assert_eq!(states, oracle, "frontier engine vs oracle");
+    assert_eq!(states, 13, "erk-000001 golden |R|");
+    let (_, states) = reachable_symbolic_merged(&erk).expect("merged engine");
+    assert_eq!(states, 13, "merged engine golden |R|");
+    let (_, states) = reachable_symbolic_relprod(&erk).expect("relprod engine");
+    assert_eq!(states, 13, "relprod engine golden |R|");
+    // the relprod engine over 2p interleaved levels on a bigger model, so a
+    // level-count mutant cannot survive
+    let philosophers_n6 =
+        load_pnml_network("models/philosophers-n6.pnml").expect("philosophers-n6 parsed");
+    let (_, states) = reachable_symbolic_relprod(&philosophers_n6).expect("relprod engine n6");
+    assert_eq!(states, 416, "relprod engine golden |R_6|");
+    // the protocol-line time conversion is pinned (a * -> / mutant changes it)
+    use lisage_bench::confrontation::milliseconds;
+    use std::time::Duration;
+    assert_eq!(milliseconds(Duration::from_millis(1500)), 1500.0);
+}
+
 /// The pnml charge on the heavy MCC load erk-000001.pnml (22
 /// variables, 2^22-entry truth table): pinned values, ignored by
 /// default - run explicitly with cargo nextest run -p lisage-bench
@@ -247,6 +325,57 @@ fn test_pnml_errors_typed() {
     ));
 }
 
+/// The shared guards of the binary edge, pinned against mutants:
+/// `check_variable_count` accepts 1..=MAX and refuses 0 and MAX+1; the
+/// oracle cross-check accepts equal counts and refuses a divergence.
+#[test]
+fn test_shared_guards_pinned_against_mutants() {
+    use lisage_bench::charges::check_variable_count;
+    use lisage_bench::confrontation::{MAXIMUM_TRUTH_TABLE_VARIABLES, cross_check_symbolic_oracle};
+    let charge = Charge::AleaLcg;
+    assert_eq!(check_variable_count(&charge, 1).expect("n=1 accepted"), 1);
+    assert_eq!(
+        check_variable_count(&charge, MAXIMUM_TRUTH_TABLE_VARIABLES).expect("n=MAX accepted"),
+        MAXIMUM_TRUTH_TABLE_VARIABLES
+    );
+    assert!(matches!(
+        check_variable_count(&charge, 0).unwrap_err(),
+        ChargeError::GuardViolated { .. }
+    ));
+    assert!(matches!(
+        check_variable_count(&charge, MAXIMUM_TRUTH_TABLE_VARIABLES + 1).unwrap_err(),
+        ChargeError::GuardViolated { .. }
+    ));
+    assert!(cross_check_symbolic_oracle(&Charge::PnmlReach, 13, 13).is_ok());
+    assert!(matches!(
+        cross_check_symbolic_oracle(&Charge::PnmlReach, 13, 14).unwrap_err(),
+        ChargeError::GuardViolated { .. }
+    ));
+    // lane_threads_from: a positive integer wins, 0 / garbage / missing
+    // fall back to the disclosed default budget.
+    use lisage_bench::confrontation::lane_threads_from;
+    assert_eq!(lane_threads_from(Some("4".to_string()), 2), 4);
+    assert_eq!(lane_threads_from(Some("0".to_string()), 2), 2);
+    assert_eq!(lane_threads_from(Some("x".to_string()), 2), 2);
+    assert_eq!(lane_threads_from(None, 2), 2);
+    // the wrapped variant preserves its cause (Error::source)
+    use std::error::Error;
+    let cause = std::io::Error::other("boom");
+    let error = ChargeError::Wrapped {
+        detail: "wrap".to_string(),
+        source: Box::new(cause),
+    };
+    assert!(error.source().is_some());
+    assert!(
+        ChargeError::GuardViolated {
+            charge: "x",
+            detail: "y".to_string()
+        }
+        .source()
+        .is_none()
+    );
+}
+
 /// The pnml charge: a 13-place net exceeds the 2p <= 24 guard (a typed
 /// error, no panic), the empty net is invalid input, the place index
 /// resolves, and the charge names parse at the binary edge.
@@ -256,6 +385,11 @@ fn test_pnml_bound_refused_and_names() {
     assert_eq!(Charge::from_name("pnml"), Some(Charge::Pnml));
     assert_eq!(Charge::from_name("alea-lcg"), Some(Charge::AleaLcg));
     assert_eq!(Charge::from_name("inexistante"), None);
+    // protocol labels pinned (a label -> "" mutant changes the JSON line)
+    assert_eq!(Charge::AleaLcg.label(), "alea-lcg");
+    assert_eq!(Charge::Cnf.label(), "cnf");
+    assert_eq!(Charge::Pnml.label(), "pnml");
+    assert_eq!(Charge::PnmlReach.label(), "pnml-reach");
     let mut content = String::from(r#"<?xml version="1.0"?><pnml><net id="t"><page id="page">"#);
     for index in 0..13 {
         content.push_str(&format!(r#"<place id="p{index}"/>"#));

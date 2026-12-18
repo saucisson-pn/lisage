@@ -26,6 +26,9 @@ pub const LCG_HIGH_BIT_INDEX: u32 = 63;
 /// table is `2^n` entries in memory; the heavy Erk charge sits at
 /// 22).
 pub const MAXIMUM_TRUTH_TABLE_VARIABLES: u32 = 24;
+/// Maximum place count of a pnml-reach charge (guard: one `u64` mask
+/// per transition, one bit per place).
+pub const MAXIMUM_REACH_PLACES: usize = 64;
 /// Values per line in the stdin serialization of a charge (the
 /// witnesses read whitespace-separated tokens, the wrapping is
 /// cosmetic).
@@ -46,6 +49,44 @@ pub enum Charge {
     /// Real Petri-net load (PNML file): truth table of the transition
     /// relation over `2p` variables.
     Pnml,
+    /// Problem-level load (PNML file, M11-8, issue #167): the raw model
+    /// on stdin, the reachable-state space as the cross-check constant.
+    PnmlReach,
+}
+
+/// Cross-check of the symbolic lane against the explicit oracle: a
+/// divergence is a protocol failure, never a reported number.
+pub fn cross_check_symbolic_oracle(
+    charge: &Charge,
+    symbolic_states: u64,
+    oracle_states: u64,
+) -> Result<(), ChargeError> {
+    if symbolic_states == oracle_states {
+        Ok(())
+    } else {
+        Err(ChargeError::GuardViolated {
+            charge: charge.label(),
+            detail: format!(
+                "symbolic lane counted {symbolic_states} reachable markings, the explicit oracle counts {oracle_states}"
+            ),
+        })
+    }
+}
+
+/// Thread budget of the measured lane, parsed from its environment value:
+/// a positive integer wins, anything else falls back to the default. In the
+/// library so the binary edge and the tests share one pinned parse.
+pub fn lane_threads_from(raw: Option<String>, default_budget: usize) -> usize {
+    raw.and_then(|value| value.parse::<usize>().ok())
+        .filter(|threads| *threads > 0)
+        .unwrap_or(default_budget)
+}
+
+/// Wall-clock duration in milliseconds, as reported in the witness protocol
+/// line. In the library so the binary edge and the tests share one pinned
+/// conversion.
+pub fn milliseconds(duration: std::time::Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
 }
 
 impl Charge {
@@ -56,6 +97,7 @@ impl Charge {
             "alea-lcg" => Some(Charge::AleaLcg),
             "cnf" => Some(Charge::Cnf),
             "pnml" => Some(Charge::Pnml),
+            "pnml-reach" => Some(Charge::PnmlReach),
             _ => None,
         }
     }
@@ -67,6 +109,16 @@ impl Charge {
             Charge::AleaLcg => "alea-lcg",
             Charge::Cnf => "cnf",
             Charge::Pnml => "pnml",
+            Charge::PnmlReach => "pnml-reach",
+        }
+    }
+
+    /// Protocol variant of the charge: the problem-level lane reports
+    /// `reach`, the construction-level lanes `bdd`.
+    pub fn variant(&self) -> &'static str {
+        match self {
+            Charge::PnmlReach => "reach",
+            Charge::AleaLcg | Charge::Cnf | Charge::Pnml => "bdd",
         }
     }
 }
@@ -135,6 +187,22 @@ impl From<PnmlError> for ChargeError {
 }
 
 pub use crate::charges::{
-    load_cnf, load_pnml, parse_cnf, serialize_charge, serialize_charge_stdin, table_cnf, table_lcg,
-    table_relation,
+    load_cnf, load_pnml, load_pnml_network, load_pnml_reach, parse_cnf, reachable_count,
+    serialize_charge, serialize_charge_stdin, table_cnf, table_lcg, table_relation,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::lane_threads_from;
+
+    /// The lane thread budget parse is pinned against mutants: a
+    /// positive value wins, while zero, garbage and a missing value
+    /// all fall back to the default budget.
+    #[test]
+    fn lane_threads_parse_pins_positive_and_fallback() {
+        assert_eq!(lane_threads_from(Some("4".to_string()), 2), 4);
+        assert_eq!(lane_threads_from(Some("0".to_string()), 2), 2);
+        assert_eq!(lane_threads_from(Some("many".to_string()), 2), 2);
+        assert_eq!(lane_threads_from(None, 2), 2);
+    }
+}

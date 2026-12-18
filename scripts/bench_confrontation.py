@@ -51,23 +51,43 @@ from scripts._shared import (
 
 # The witness tool set is closed (checklist section 3): a literal union
 # carries it at the type level, the parser narrows CLI tokens into it.
-Tool = Literal["oxidd", "cudd", "libddd", "sylvan", "lisage"]
-WitnessTool = Literal["oxidd", "cudd", "libddd", "sylvan"]
+Tool = Literal[
+    "oxidd",
+    "cudd",
+    "libddd",
+    "sylvan",
+    "libsdd-ddd",
+    "libsdd-sdd",
+    "libsdd-hsdd",
+    "lisage",
+]
+WitnessTool = Literal[
+    "oxidd", "cudd", "libddd", "sylvan", "libsdd-ddd", "libsdd-sdd", "libsdd-hsdd"
+]
 # The charge kinds of the repository's own dumper
 # (crates/bench/src/confrontation.rs), a closed set.
-ChargeKind = Literal["alea-lcg", "cnf", "pnml"]
+ChargeKind = Literal["alea-lcg", "cnf", "pnml", "pnml-reach"]
+# The problem-level charge kind of the reach lane (M11-8, issue #167).
+CHARGE_KIND_PNML_REACH: ChargeKind = "pnml-reach"
 # A run identifier is one safe path segment under bench-results/.
 RunIdentifier = NewType("RunIdentifier", str)
 # A charge label is one safe path segment too: it names the deposit
 # files bench-results/<run-id>/<charge>-<tool>.jsonl (no '../evil').
 ChargeLabel = NewType("ChargeLabel", str)
-# The engine variants of the witness protocol (all witnesses are BDD).
-Variant = Literal["bdd"]
+# The engine variants of the witness protocol: construction-level BDD
+# charges, and the problem-level reach lane (M11-8, issue #167).
+Variant = Literal["bdd", "reach"]
 
 WITNESS_TOOLS: tuple[Tool, ...] = ("oxidd", "cudd", "libddd", "sylvan")
 DEFAULT_TOOLS: tuple[Tool, ...] = WITNESS_TOOLS
-ACCEPTED_TOOLS: tuple[Tool, ...] = (*WITNESS_TOOLS, "lisage")
-VARIANTS: tuple[Variant, ...] = ("bdd",)
+ACCEPTED_TOOLS: tuple[Tool, ...] = (
+    *WITNESS_TOOLS,
+    "libsdd-ddd",
+    "libsdd-sdd",
+    "libsdd-hsdd",
+    "lisage",
+)
+VARIANTS: tuple[Variant, ...] = ("bdd", "reach")
 DEFAULT_REPETITIONS = 5
 DEFAULT_OUTPUT_DIRECTORY = Path("bench-results")
 DEFAULT_BINARY = Path("target/release/confrontation")
@@ -143,12 +163,27 @@ WITNESS_IMAGES: dict[WitnessTool, str] = {
     "cudd": "lisage-cudd:latest",
     "libddd": "lisage-libddd:latest",
     "sylvan": "lisage-sylvan:latest",
+    # libsdd ships both flavors in one image (flat DDD + hierarchical SDD).
+    "libsdd-ddd": "lisage-libsdd:latest",
+    "libsdd-sdd": "lisage-libsdd:latest",
+    "libsdd-hsdd": "lisage-libsdd:latest",
 }
 WITNESS_COMMANDS: dict[WitnessTool, list[str]] = {
     "oxidd": ["oxidd_count"],
     "cudd": ["cudd_measure"],
     "libddd": ["libddd_measure"],
     "sylvan": ["sylvan_measure"],
+}
+# Problem-level binaries (M11-8, issue #167): same stdin PNML model, native
+# reachability per tool. libddd joins with its saturation engine later.
+WITNESS_REACH_COMMANDS: dict[WitnessTool, list[str]] = {
+    "oxidd": ["oxidd_reach"],
+    "cudd": ["cudd_reach"],
+    "sylvan": ["sylvan_reach"],
+    "libddd": ["libddd_reach"],
+    "libsdd-ddd": ["libsdd_ddd_reach"],
+    "libsdd-sdd": ["libsdd_sdd_reach"],
+    "libsdd-hsdd": ["libsdd_hsdd_reach"],
 }
 
 MEASURE_KEYS = (
@@ -312,6 +347,87 @@ CHARGES: tuple[Charge, ...] = (
 # its capacities are raised via the environment (documented in the
 # campaign report; the default image stays the reference).
 OXIDD_CAPACITY_CROSSOVER: int = 1 << 23
+# Problem-level lane (M11-8, issue #167): the raw model on stdin, the
+# reachable-state count as the cross-check constant. Only the lisage
+# lane for now; the witnesses join with their native reachability engines.
+REACH_CHARGES: tuple[Charge, ...] = (
+    Charge(
+        label=ChargeLabel("pnml-reach-erk-000001"),
+        kind=CHARGE_KIND_PNML_REACH,
+        path=Path("crates/bench/models/erk-000001.pnml"),
+        tools=(
+            "oxidd",
+            "cudd",
+            "sylvan",
+            "libddd",
+            "libsdd-ddd",
+            "libsdd-sdd",
+            "libsdd-hsdd",
+            "lisage",
+        ),
+    ),
+    Charge(
+        label=ChargeLabel("pnml-reach-philosophers-n6"),
+        kind=CHARGE_KIND_PNML_REACH,
+        path=Path("crates/bench/models/philosophers-n6.pnml"),
+        tools=(
+            "oxidd",
+            "cudd",
+            "sylvan",
+            "libddd",
+            "libsdd-ddd",
+            "libsdd-sdd",
+            "libsdd-hsdd",
+            "lisage",
+        ),
+    ),
+    Charge(
+        label=ChargeLabel("pnml-reach-philosophers-n8"),
+        kind=CHARGE_KIND_PNML_REACH,
+        path=Path("crates/bench/models/philosophers-n8.pnml"),
+        tools=(
+            "oxidd",
+            "cudd",
+            "sylvan",
+            "libddd",
+            "libsdd-ddd",
+            "libsdd-sdd",
+            "libsdd-hsdd",
+            "lisage",
+        ),
+    ),
+    Charge(
+        label=ChargeLabel("pnml-reach-philosophers-n10"),
+        kind=CHARGE_KIND_PNML_REACH,
+        path=Path("crates/bench/models/philosophers-n10.pnml"),
+        tools=(
+            "oxidd",
+            "cudd",
+            "sylvan",
+            "libddd",
+            "libsdd-ddd",
+            "libsdd-sdd",
+            "libsdd-hsdd",
+            "lisage",
+        ),
+    ),
+    Charge(
+        label=ChargeLabel("pnml-reach-philosophers-n12"),
+        kind=CHARGE_KIND_PNML_REACH,
+        path=Path("crates/bench/models/philosophers-n12.pnml"),
+        tools=(
+            "oxidd",
+            "cudd",
+            "sylvan",
+            "libddd",
+            "libsdd-ddd",
+            "libsdd-sdd",
+            "libsdd-hsdd",
+            "lisage",
+        ),
+    ),
+)
+
 CROSSOVER_CHARGES: tuple[Charge, ...] = (
     Charge(
         label=ChargeLabel("alea-lcg-20"),
@@ -397,6 +513,7 @@ def aggregate_measures(*, measures: Sequence[MeasureLine]) -> dict[str, object]:
     memory = [measure["rss_max_kib"] for measure in measures]
     return {
         "tool": measures[0]["tool"],
+        "variant": measures[0]["variant"],
         "charge": measures[0]["charge"],
         "repetitions": len(measures),
         "time_ms": {
@@ -425,7 +542,12 @@ def cross_check_aggregates(*, aggregates: Sequence[dict[str, object]]) -> list[s
         by_charge.setdefault(str(aggregate["charge"]), []).append(aggregate)
     divergences: list[str] = []
     for charge, group in sorted(by_charge.items()):
-        for key in ("nodes", "satisfactions"):
+        keys = (
+            ("satisfactions",)
+            if group[0].get("variant") == "reach"
+            else ("nodes", "satisfactions")
+        )
+        for key in keys:
             values = {(str(aggregate["tool"]), aggregate[key]) for aggregate in group}
             distinct = {value for _, value in values}
             if len(distinct) != 1:
@@ -459,6 +581,7 @@ def run_witness_measurement(
     charge_stdin: str,
     label: str,
     environment: tuple[tuple[str, str], ...] = (),
+    reach: bool = False,
 ) -> MeasureLine:
     """One external-witness measurement: a fresh container, charge on stdin.
 
@@ -482,7 +605,13 @@ def run_witness_measurement(
     ]
     for key, value in environment:
         command += ["-e", f"{key}={value}"]
-    command += [WITNESS_IMAGES[tool], *WITNESS_COMMANDS[tool], label]
+    if reach:
+        witness_command = WITNESS_REACH_COMMANDS.get(tool)
+        if witness_command is None:
+            raise ValueError(f"tool {tool} has no reach witness binary")
+    else:
+        witness_command = WITNESS_COMMANDS[tool]
+    command += [WITNESS_IMAGES[tool], *witness_command, label]
     try:
         completed = subprocess.run(
             command,
@@ -669,6 +798,7 @@ def run_campaign(
                         charge_stdin=charge_stdin,
                         label=charge.label,
                         environment=charge.environment,
+                        reach=charge.kind == CHARGE_KIND_PNML_REACH,
                     )
                 else:
                     raise ValueError(f"unknown tool: {tool}")
@@ -790,7 +920,7 @@ def resolve_selection(
     protocol-failure exit code); the lisage lane stays staged (fails
     closed until M2-16, issue #28).
     """
-    all_charges = CHARGES + CROSSOVER_CHARGES
+    all_charges = CHARGES + CROSSOVER_CHARGES + REACH_CHARGES
     if arguments.crossover:
         charges = list(CROSSOVER_CHARGES)
     else:

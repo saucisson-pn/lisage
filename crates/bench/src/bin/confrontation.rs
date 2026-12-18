@@ -18,9 +18,10 @@
 use std::process::ExitCode;
 use std::time::Instant;
 
+use lisage_bench::charges::check_variable_count;
 use lisage_bench::confrontation::{
-    Charge, ChargeError, MAXIMUM_TRUTH_TABLE_VARIABLES, load_cnf, load_pnml, serialize_charge,
-    table_lcg,
+    Charge, ChargeError, cross_check_symbolic_oracle, lane_threads_from, load_cnf, load_pnml,
+    load_pnml_reach, milliseconds, serialize_charge, table_lcg,
 };
 use lisage_core::arena::Arena;
 use lisage_core::bdd::{BddController, compiler_bdd_parallel, count_nodes, count_satisfying};
@@ -31,12 +32,25 @@ use lisage_core::transduction::ANCHOR;
 /// Exit code: incorrect usage.
 const CODE_USAGE: u8 = 2;
 
+/// Nanoseconds per millisecond: the trace export's unit conversion.
+const NANOS_PER_MILLI: f64 = 1.0e6;
+
 /// Environment key of the lane's core budget (M11-2, issue #161).
 const THREAD_BUDGET_ENVIRONMENT_KEY: &str = "LISAGE_THREADS";
 
 /// Default core budget of the lane: one thread - the sequential
 /// compiler, today's measured protocol.
 const DEFAULT_THREAD_BUDGET: usize = 1;
+
+/// Environment key selecting the symbolic engine: the per-transition
+/// frontier engine by default, the merged-relation engine on "relprod".
+const REACH_ENGINE_ENVIRONMENT_KEY: &str = "REACH_ENGINE";
+
+/// Value of [`REACH_ENGINE_ENVIRONMENT_KEY`] selecting the relprod engine.
+const REACH_ENGINE_RELPROD: &str = "relprod";
+
+/// Value of [`REACH_ENGINE_ENVIRONMENT_KEY`] selecting the merged engine.
+const REACH_ENGINE_MERGED: &str = "merged";
 
 /// Usage line, written as-is on stderr.
 const USAGE_CHARGES: &str = "charges: alea-lcg <n> | cnf <path> | pnml <path>";
@@ -101,6 +115,85 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         Ok(parsed) => parsed,
         Err(code) => return code,
     };
+    if charge == Charge::PnmlReach {
+        let network = match lisage_bench::confrontation::load_pnml_network(argument) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                eprintln!("confrontation: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        // The reach variant's cross-check constant is the reachable-state
+        // count (satisfactions); nodes is tool-specific, not cross-checked.
+        // The lisage lane computes it symbolically (integer-keyed DD over
+        // the pool, M11-8) and cross-checks against the explicit oracle:
+        // a divergence is a protocol failure, never a reported number.
+        // The measured block is the symbolic lane only; the explicit
+        // oracle cross-check runs after the timer stops.
+        let symbolic_started = Instant::now();
+        let engine = std::env::var(REACH_ENGINE_ENVIRONMENT_KEY).unwrap_or_default();
+        let result = if engine == REACH_ENGINE_RELPROD {
+            lisage_bench::reach_symbolic::reachable_symbolic_relprod(&network)
+        } else if engine == REACH_ENGINE_MERGED {
+            lisage_bench::reach_symbolic::reachable_symbolic_merged(&network)
+        } else {
+            lisage_bench::reach_symbolic::reachable_symbolic(&network)
+        };
+        let (nodes, states) = match result {
+            Ok(measured) => measured,
+            Err(error) => {
+                eprintln!("confrontation: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let oracle = match load_pnml_reach(argument) {
+            Ok(oracle) => oracle,
+            Err(error) => {
+                eprintln!("confrontation: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        if let Err(error) = cross_check_symbolic_oracle(&charge, states, oracle) {
+            eprintln!("confrontation: {error}");
+            return ExitCode::FAILURE;
+        }
+        let symbolic_time_ms = milliseconds(symbolic_started.elapsed());
+        println!(
+            "{{\"tool\":\"lisage\",\"variant\":\"{}\",\"charge\":\"{}\",\"parameters\":{{\"model\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+            charge.variant(),
+            charge.label(),
+            escape_json(argument),
+            symbolic_time_ms,
+            peak_rss_kib(),
+            nodes,
+            states
+        );
+        if lisage_bench::reach_symbolic::trace_enabled() {
+            let trace = lisage_bench::reach_symbolic::OperationTrace::global();
+            let dump = |name: &str, statistics: &lisage_bench::reach_symbolic::OperationStats| {
+                format!(
+                    "{{\"operation\":\"{name}\",\"calls\":{},\"hits\":{},\"time_ms\":{:.3}}}",
+                    statistics.calls.load(std::sync::atomic::Ordering::Relaxed),
+                    statistics.hits.load(std::sync::atomic::Ordering::Relaxed),
+                    statistics.nanos.load(std::sync::atomic::Ordering::Relaxed) as f64
+                        / NANOS_PER_MILLI
+                )
+            };
+            let rounds_line = format!(
+                "{{\"operation\":\"fixpoint_round\",\"calls\":{}}}",
+                trace.rounds.load(std::sync::atomic::Ordering::Relaxed)
+            );
+            eprintln!(
+                "{{\"tool\":\"lisage\",\"charge\":\"{}\",\"total_ms\":{symbolic_time_ms:.3},\"operations\":[{},{},{},{}]}}",
+                charge.label(),
+                dump("image", &trace.image),
+                dump("union", &trace.union),
+                dump("difference", &trace.difference),
+                rounds_line
+            );
+        }
+        return ExitCode::SUCCESS;
+    }
     let started = Instant::now();
     let (number_variables, table) = match charge_table(&charge, argument) {
         Ok(built) => built,
@@ -114,7 +207,16 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         BddController::new(number_variables),
         Box::new(NoOperationObserver),
     );
-    let root = compiler_bdd_parallel(&mut pool, ANCHOR, number_variables, &table, lane_threads());
+    let root = compiler_bdd_parallel(
+        &mut pool,
+        ANCHOR,
+        number_variables,
+        &table,
+        lane_threads_from(
+            std::env::var(THREAD_BUDGET_ENVIRONMENT_KEY).ok(),
+            DEFAULT_THREAD_BUDGET,
+        ),
+    );
     let nodes = match count_nodes(&pool, root) {
         Ok(counted) => counted,
         Err(error) => {
@@ -131,9 +233,10 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
     };
     let time_ms = started.elapsed().as_secs_f64() * 1000.0;
     println!(
-        "{{\"tool\":\"lisage\",\"variant\":\"classic-bdd\",\"charge\":\"{}\",\"parameters\":\"{}\",\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+        "{{\"tool\":\"lisage\",\"variant\":\"{}\",\"charge\":\"{}\",\"parameters\":{{\"n\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+        charge.variant(),
         charge.label(),
-        escape_json(argument),
+        number_variables,
         time_ms,
         peak_rss_kib(),
         nodes,
@@ -142,17 +245,10 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Core budget of the lisage lane (M11-2, issue #161): from
-/// LISAGE_THREADS, default 1 - the sequential compiler, today's
-/// measured protocol. The budget is disclosed in the run README of
-/// the campaign next to the witnesses' worker counts; the canonic
-/// result never depends on it.
-fn lane_threads() -> usize {
-    std::env::var(THREAD_BUDGET_ENVIRONMENT_KEY)
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|threads| *threads > 0)
-        .unwrap_or(DEFAULT_THREAD_BUDGET)
+/// Escapes a string for the JSON protocol line (the charge arguments
+/// are plain paths; the escape stays minimal and honest).
+fn escape_json(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 /// Builds the charge table - the same generator the serialization
@@ -167,25 +263,13 @@ fn charge_table(charge: &Charge, argument: &str) -> Result<(u32, Vec<bool>), Cha
                         charge: charge.label(),
                         detail: format!("unreadable variable count: {argument}"),
                     })?;
-            if number_variables == 0 || number_variables > MAXIMUM_TRUTH_TABLE_VARIABLES {
-                return Err(ChargeError::GuardViolated {
-                    charge: charge.label(),
-                    detail: format!(
-                        "variable count {number_variables} outside 1..={MAXIMUM_TRUTH_TABLE_VARIABLES}"
-                    ),
-                });
-            }
+            check_variable_count(charge, number_variables)?;
             Ok((number_variables, table_lcg(number_variables)))
         }
         Charge::Cnf => load_cnf(argument),
         Charge::Pnml => load_pnml(argument),
+        Charge::PnmlReach => unreachable!("handled above"),
     }
-}
-
-/// Escapes a string for the JSON protocol line (the charge arguments
-/// are plain paths; the escape stays minimal and honest).
-fn escape_json(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 /// Peak resident set of the process in KiB - the whole-process peak
