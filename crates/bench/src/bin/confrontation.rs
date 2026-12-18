@@ -31,6 +31,9 @@ use lisage_core::transduction::ANCHOR;
 /// Exit code: incorrect usage.
 const CODE_USAGE: u8 = 2;
 
+/// Nanoseconds per millisecond: the trace export's unit conversion.
+const NANOS_PER_MILLI: f64 = 1.0e6;
+
 /// Environment key of the lane's core budget (M11-2, issue #161).
 const THREAD_BUDGET_ENVIRONMENT_KEY: &str = "LISAGE_THREADS";
 
@@ -161,6 +164,29 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
             nodes,
             states
         );
+        if lisage_bench::reach_symbolic::trace_enabled() {
+            let trace = lisage_bench::reach_symbolic::OperationTrace::global();
+            let dump = |name: &str, statistics: &lisage_bench::reach_symbolic::OperationStats| {
+                format!(
+                    "{{\"operation\":\"{name}\",\"calls\":{},\"time_ms\":{:.3}}}",
+                    statistics.calls.load(std::sync::atomic::Ordering::Relaxed),
+                    statistics.nanos.load(std::sync::atomic::Ordering::Relaxed) as f64
+                        / NANOS_PER_MILLI
+                )
+            };
+            let rounds_line = format!(
+                "{{\"operation\":\"fixpoint_round\",\"calls\":{}}}",
+                trace.rounds.load(std::sync::atomic::Ordering::Relaxed)
+            );
+            eprintln!(
+                "{{\"tool\":\"lisage\",\"charge\":\"{}\",\"total_ms\":{symbolic_time_ms:.3},\"operations\":[{},{},{},{}]}}",
+                charge.label(),
+                dump("image", &trace.image),
+                dump("union", &trace.union),
+                dump("difference", &trace.difference),
+                rounds_line
+            );
+        }
         return ExitCode::SUCCESS;
     }
     let started = Instant::now();

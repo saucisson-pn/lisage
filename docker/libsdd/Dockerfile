@@ -11,12 +11,12 @@ RUN apt-get update -qq && apt-get install -y -qq \
     libboost-thread-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Header-only library: pinned by commit SHA
-# (ahamez/libsdd main @ 5c3deb43523d062929f169c3d7a301240f0fb811).
-WORKDIR /opt/libsdd
-RUN git clone --depth 1 https://github.com/ahamez/libsdd.git . \
-    && git fetch --depth 1 origin 5c3deb43523d062929f169c3d7a301240f0fb811 \
-    && git checkout 5c3deb43523d062929f169c3d7a301240f0fb811
+# Header-only library: vendored at the pinned commit SHA
+# (ahamez/libsdd main @ 5c3deb43523d062929f169c3d7a301240f0fb811) with a
+# small instrumentation patch (sdd/sdd_stats.hh + counters at the sum /
+# apply / fixpoint / rewrite / intern choke points, enabled by
+# LIBSDD_STATS=1 for the operation trace export, M11-8 issue #167).
+COPY libsdd-src /opt/libsdd
 
 # Problem-level reach witnesses (M11-8, issue #167): raw PNML on stdin, one
 # JSON line of the confrontation protocol on stdout. Two binaries from one

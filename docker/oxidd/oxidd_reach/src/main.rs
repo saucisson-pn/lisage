@@ -20,6 +20,13 @@ const MAX_VARIABLES: u32 = 128;
 /// of place i, 2i+1 = next marking.
 const VARIABLES_PER_PLACE: u32 = 2;
 
+/// Nanoseconds per millisecond: the statistics export's unit conversion.
+const NANOS_PER_MILLI: f64 = 1.0e6;
+
+/// Environment key enabling the statistics export (one JSON line on
+/// stderr at the end of a run).
+const STATISTICS_ENVIRONMENT_KEY: &str = "OXIDD_STATISTICS";
+
 /// A place, transition or arc identifier of the PNML model.
 #[derive(Clone, PartialEq, Eq)]
 struct Identifier(String);
@@ -165,7 +172,9 @@ fn transition_relation(
     let place_count = current_variables.len();
     for i in 0..place_count {
         if (pre_mask >> i) & 1 == 1 {
+            let started = std::time::Instant::now();
             conjunction = conjunction.and(&current_variables[i])?;
+            count_operation("and", started);
         }
     }
     for i in 0..place_count {
@@ -180,8 +189,12 @@ fn transition_relation(
             current_variables[i].clone()
         };
         // x'_i <-> next_i
+        let started = std::time::Instant::now();
         let equation = next_variables[i].xor(&next_value)?.not()?;
+        count_operation("xor", started);
+        let started = std::time::Instant::now();
         conjunction = conjunction.and(&equation)?;
+        count_operation("and", started);
     }
     Ok(conjunction)
 }
@@ -198,7 +211,9 @@ fn build_relation(
         let (pre_mask, post_mask) = transition_masks(net, transition);
         let conjunction =
             transition_relation(manager, current_variables, next_variables, pre_mask, post_mask)?;
+        let started = std::time::Instant::now();
         relation = relation.or(&conjunction)?;
+        count_operation("or", started);
     }
     Ok(relation)
 }
@@ -216,7 +231,9 @@ fn initial_marking(
         } else {
             current_variables[i].not()?
         };
+        let started = std::time::Instant::now();
         marking = marking.and(&literal)?;
+        count_operation("and", started);
     }
     Ok(marking)
 }
@@ -241,15 +258,29 @@ fn reach_fixpoint(
         current_cube = current_cube.and(&current_variables[i as usize])?;
     }
     loop {
+        let started = std::time::Instant::now();
         let image = visited.apply_exists(BooleanOperator::And, relation, &current_cube)?;
+        count_operation("apply_exists", started);
+        let started = std::time::Instant::now();
         let renamed = image.substitute(&rename)?;
+        count_operation("substitute", started);
+        let started = std::time::Instant::now();
         let next_set = visited.or(&renamed)?;
+        count_operation("or", started);
+        count_operation("fixpoint_round", std::time::Instant::now());
         if next_set == visited {
             break;
         }
         visited = next_set;
     }
     Ok(visited)
+}
+
+/// One operation's counters of the statistics export.
+#[derive(Default)]
+struct OperationCounters {
+    calls: u64,
+    nanos: u128,
 }
 
 fn main() -> AllocResult<()> {
@@ -282,6 +313,25 @@ fn main() -> AllocResult<()> {
     manager_ref.with_manager_exclusive(|manager| {
         manager.add_vars(VARIABLES_PER_PLACE * place_count);
     });
+
+    let statistics_enabled = std::env::var(STATISTICS_ENVIRONMENT_KEY).is_ok();
+    let mut operation_counters: Vec<(&'static str, OperationCounters)> = vec![
+        ("and", OperationCounters::default()),
+        ("or", OperationCounters::default()),
+        ("xor", OperationCounters::default()),
+        ("apply_exists", OperationCounters::default()),
+        ("substitute", OperationCounters::default()),
+        ("fixpoint_round", OperationCounters::default()),
+    ];
+    let mut count_operation = |operation: &'static str, started: std::time::Instant| {
+        if statistics_enabled {
+            if let Some(entry) = operation_counters.iter_mut().find(|(name, _)| *name == operation)
+            {
+                entry.1.calls += 1;
+                entry.1.nanos += started.elapsed().as_nanos();
+            }
+        }
+    };
 
     let start = std::time::Instant::now();
     let (satisfactions, nodes, time_ms) = manager_ref.with_manager_shared(|manager| {
@@ -317,5 +367,24 @@ fn main() -> AllocResult<()> {
         "{{\"tool\":\"oxidd\",\"variant\":\"reach\",\"charge\":\"{}\",\"parameters\":{{\"places\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
         charge, place_count, time_ms, rss, nodes, satisfactions
     );
+    if statistics_enabled {
+        let mut trace = format!(
+            "{{\"tool\":\"oxidd\",\"charge\":\"{charge}\",\"total_ms\":{time_ms:.3},\"operations\":["
+        );
+        for (index, (operation, counters)) in operation_counters.iter().enumerate() {
+            let separator = if index + 1 == operation_counters.len() {
+                ""
+            } else {
+                ","
+            };
+            trace.push_str(&format!(
+                "{{\"operation\":\"{operation}\",\"calls\":{},\"time_ms\":{:.3}}}{separator}",
+                counters.calls,
+                counters.nanos as f64 / NANOS_PER_MILLI
+            ));
+        }
+        trace.push_str("]}");
+        eprintln!("{trace}");
+    }
     Ok(())
 }

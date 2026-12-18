@@ -22,6 +22,7 @@
 #include <vector>
 
 #include <sdd/sdd.hh>
+#include <sdd/sdd_stats.hh>
 #include <sdd/tools/nodes.hh>
 #include <sdd/util/hash.hh>
 
@@ -291,6 +292,7 @@ int run(const char *charge, const char *tool_name) {
   printf("{\"tool\":\"%s\",\"variant\":\"reach\",\"charge\":\"%s\",\"parameters\":{\"places\":\"%d\"},\"time_ms\":%.3f,\"rss_max_kib\":%ld,\"nodes\":%lu,\"satisfactions\":%s}\n",
          tool_name, charge, place_count, time_ms, rss, nodes, satisfactions.str().c_str());
   fflush(stdout);
+  sdd::stats::dump(tool_name, charge, time_ms);
   pnml_mini_free(&net);
   return 0;
 }

@@ -108,6 +108,62 @@ impl KeyAlgebra for MarkingKeys {
     }
 }
 
+/// Environment key enabling the operation trace export (one JSON line
+/// on stderr at the end of a run).
+const TRACE_ENVIRONMENT_KEY: &str = "REACH_STATISTICS";
+
+/// Per-operation counters of the trace export: calls and nanoseconds
+/// spent.
+#[derive(Default)]
+pub struct OperationStats {
+    pub calls: std::sync::atomic::AtomicU64,
+    pub nanos: std::sync::atomic::AtomicU64,
+}
+
+/// Global operation trace of the lane: one counter set per operator,
+/// plus the fixpoint round count.
+pub struct OperationTrace {
+    pub image: OperationStats,
+    pub union: OperationStats,
+    pub difference: OperationStats,
+    pub rounds: std::sync::atomic::AtomicU64,
+}
+
+impl OperationTrace {
+    /// The global trace instance.
+    pub fn global() -> &'static OperationTrace {
+        static TRACE: std::sync::OnceLock<OperationTrace> = std::sync::OnceLock::new();
+        TRACE.get_or_init(|| OperationTrace {
+            image: OperationStats::default(),
+            union: OperationStats::default(),
+            difference: OperationStats::default(),
+            rounds: std::sync::atomic::AtomicU64::new(0),
+        })
+    }
+}
+
+/// Whether the operation trace export is enabled (REACH_STATISTICS set).
+pub fn trace_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var(TRACE_ENVIRONMENT_KEY).is_ok())
+}
+
+/// Records one call of `stats` in the global trace, when enabled.
+fn trace_call(stats: &OperationStats, started: Option<std::time::Instant>) {
+    if !trace_enabled() {
+        return;
+    }
+    stats
+        .calls
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if let Some(started) = started {
+        stats.nanos.fetch_add(
+            started.elapsed().as_nanos() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+}
+
 /// Controller of the integer-keyed DD: boolean payload, same reading
 /// axes as the classic BDD controller (collapse active, absorb off).
 pub struct MarkingController {
@@ -170,6 +226,7 @@ fn image(
     if let Some(&cached) = memo.get(&node) {
         return Ok(cached);
     }
+    let started = trace_enabled().then(std::time::Instant::now);
     let result = match pool
         .resolve(node)
         .expect("the lane interns only live nodes")
@@ -214,6 +271,7 @@ fn image(
             }
         }
     };
+    trace_call(&OperationTrace::global().image, started);
     memo.insert(node, result);
     Ok(result)
 }
@@ -292,6 +350,7 @@ fn union(
     if let Some(&cached) = memo.get(&(left, right)) {
         return cached;
     }
+    let started = trace_enabled().then(std::time::Instant::now);
     let result = match (
         pool.resolve(left)
             .expect("the lane interns only live nodes"),
@@ -322,6 +381,7 @@ fn union(
         }
     };
     memo.insert((left, right), result);
+    trace_call(&OperationTrace::global().union, started);
     result
 }
 
@@ -431,6 +491,7 @@ fn difference(
     if let Some(&cached) = memo.get(&(left, right)) {
         return cached;
     }
+    let started = trace_enabled().then(std::time::Instant::now);
     let result = match (
         pool.resolve(left)
             .expect("the lane interns only live nodes"),
@@ -464,6 +525,7 @@ fn difference(
         }
     };
     memo.insert((left, right), result);
+    trace_call(&OperationTrace::global().difference, started);
     result
 }
 
@@ -576,6 +638,11 @@ fn fixpoint(
                     "symbolic saturation did not converge in {BOUND_ITERATIONS} rounds (unbounded net?)"
                 ),
             });
+        }
+        if trace_enabled() {
+            OperationTrace::global()
+                .rounds
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         let mut image_union = terminal(pool, false);
         for (index, (pre, post)) in weights.iter().enumerate() {
