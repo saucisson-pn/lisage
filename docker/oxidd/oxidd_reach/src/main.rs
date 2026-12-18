@@ -15,7 +15,7 @@ use oxidd::{BooleanFunction, BooleanFunctionQuant, BooleanOperator, Function, Fu
 const INNER_NODE_CAPACITY_DEFAULT: usize = 1 << 22;
 const APPLY_CACHE_CAPACITY_DEFAULT: usize = 1 << 20;
 const WORKER_THREADS_DEFAULT: u32 = 1;
-const MAX_VARIABLES: u32 = 128;
+const MAX_VARIABLES: u32 = 256;
 
 fn inner_node_capacity() -> usize {
     std::env::var("OXIDD_INNER_CAPACITY")
