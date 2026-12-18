@@ -73,6 +73,18 @@ const DEFAULT_DESIGNATION: u64 = 0;
 /// place; the heaviest charge of the lane sits far below).
 const MAXIMUM_SYMBOLIC_PLACES: usize = 1024;
 
+/// Guard of the symbolic engines: the place count must lie in
+/// `1..=MAXIMUM_SYMBOLIC_PLACES`. A named function so the tests pin the
+/// boundary (a `>` -> `>=` mutant refuses exactly MAXIMUM_SYMBOLIC_PLACES).
+fn check_place_count(places: usize) -> Result<(), ChargeError> {
+    if places == 0 || places > MAXIMUM_SYMBOLIC_PLACES {
+        return Err(ChargeError::InvalidInput {
+            detail: format!("bad place count (p={places})"),
+        });
+    }
+    Ok(())
+}
+
 /// Key algebra of an integer-keyed DD over `number_variables` levels:
 /// level l is place l, the arc keys are the token counts 0..=TOKEN_BOUND.
 #[derive(Clone)]
@@ -791,11 +803,9 @@ fn reachable_symbolic_impl(
             detail: "PNML net without places".to_string(),
         });
     }
-    if places > MAXIMUM_SYMBOLIC_PLACES {
-        return Err(ChargeError::InvalidInput {
-            detail: format!("too many places for the lane (p={places})"),
-        });
-    }
+    check_place_count(places).map_err(|_| ChargeError::InvalidInput {
+        detail: format!("too many places for the lane (p={places})"),
+    })?;
 
     let weights = transition_weights(network)?;
     let mut pool = Arena::new(
@@ -1088,11 +1098,7 @@ fn relation_block(
 /// Symbolic reachability via the merged relation (relprod engine).
 pub fn reachable_symbolic_relprod(network: &NetworkPetri) -> Result<(u64, u64), ChargeError> {
     let places = network.place_count();
-    if places == 0 || places > MAXIMUM_SYMBOLIC_PLACES {
-        return Err(ChargeError::InvalidInput {
-            detail: format!("bad place count (p={places})"),
-        });
-    }
+    check_place_count(places)?;
     let weights = transition_weights(network)?;
 
     // Per-place upper bound of the reachable markings.
@@ -1182,6 +1188,13 @@ mod tests {
 
     /// FNV-1a 64 of "hello" is pinned: the memo hasher must stay the
     /// canonical FNV-1a (a `^` -> `&` mutant changes it).
+    #[test]
+    fn place_count_boundary_is_pinned() {
+        assert!(check_place_count(0).is_err());
+        assert!(check_place_count(MAXIMUM_SYMBOLIC_PLACES).is_ok());
+        assert!(check_place_count(MAXIMUM_SYMBOLIC_PLACES + 1).is_err());
+    }
+
     #[test]
     fn relprod_levels_are_twice_the_places() {
         assert_eq!(relprod_levels(24), 48);
