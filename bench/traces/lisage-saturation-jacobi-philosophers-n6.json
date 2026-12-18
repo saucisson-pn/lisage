@@ -1,0 +1,148 @@
+{
+  "schema": "v2",
+  "tool": "lisage",
+  "engine": "saturation-jacobi",
+  "model": "philosophers-n6",
+  "charge": "pnml-reach",
+  "parameters": {},
+  "stats_enabled": true,
+  "repeats": 10,
+  "time_ms": 0.841,
+  "time_min_ms": 0.788,
+  "time_max_ms": 1.001,
+  "time_stats_off_ms": 0.635,
+  "ops": [
+    {
+      "op": "difference",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "fixpoint_round",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "image",
+      "calls": 904,
+      "hits": 160,
+      "misses": 744,
+      "nodes": 0,
+      "time_ms": 3.272
+    },
+    {
+      "op": "memo_invalidate",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "union",
+      "calls": 344,
+      "hits": 71,
+      "misses": 273,
+      "nodes": 0,
+      "time_ms": 0.299
+    }
+  ],
+  "firings_by_level": [
+    {
+      "level": 0,
+      "transition": 0,
+      "firings": 2
+    },
+    {
+      "level": 0,
+      "transition": 2,
+      "firings": 2
+    },
+    {
+      "level": 1,
+      "transition": 1,
+      "firings": 3
+    },
+    {
+      "level": 3,
+      "transition": 4,
+      "firings": 3
+    },
+    {
+      "level": 3,
+      "transition": 5,
+      "firings": 3
+    },
+    {
+      "level": 4,
+      "transition": 3,
+      "firings": 5
+    },
+    {
+      "level": 7,
+      "transition": 7,
+      "firings": 4
+    },
+    {
+      "level": 7,
+      "transition": 8,
+      "firings": 4
+    },
+    {
+      "level": 8,
+      "transition": 6,
+      "firings": 6
+    },
+    {
+      "level": 11,
+      "transition": 10,
+      "firings": 5
+    },
+    {
+      "level": 11,
+      "transition": 11,
+      "firings": 5
+    },
+    {
+      "level": 12,
+      "transition": 9,
+      "firings": 6
+    },
+    {
+      "level": 15,
+      "transition": 13,
+      "firings": 5
+    },
+    {
+      "level": 15,
+      "transition": 14,
+      "firings": 5
+    },
+    {
+      "level": 16,
+      "transition": 12,
+      "firings": 6
+    },
+    {
+      "level": 19,
+      "transition": 16,
+      "firings": 5
+    },
+    {
+      "level": 19,
+      "transition": 17,
+      "firings": 5
+    },
+    {
+      "level": 20,
+      "transition": 15,
+      "firings": 5
+    }
+  ]
+}

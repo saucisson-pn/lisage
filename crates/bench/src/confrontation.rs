@@ -46,6 +46,9 @@ pub enum Charge {
     /// Real Petri-net load (PNML file): truth table of the transition
     /// relation over `2p` variables.
     Pnml,
+    /// Problem-level load (PNML file, M11-8, issue #167): the raw model
+    /// on stdin, the reachable-state space as the cross-check constant.
+    PnmlReach,
 }
 
 impl Charge {
@@ -56,6 +59,7 @@ impl Charge {
             "alea-lcg" => Some(Charge::AleaLcg),
             "cnf" => Some(Charge::Cnf),
             "pnml" => Some(Charge::Pnml),
+            "pnml-reach" => Some(Charge::PnmlReach),
             _ => None,
         }
     }
@@ -67,6 +71,16 @@ impl Charge {
             Charge::AleaLcg => "alea-lcg",
             Charge::Cnf => "cnf",
             Charge::Pnml => "pnml",
+            Charge::PnmlReach => "pnml-reach",
+        }
+    }
+
+    /// Protocol variant of the charge: the problem-level lane reports
+    /// `reach`, the construction-level lanes `bdd`.
+    pub fn variant(&self) -> &'static str {
+        match self {
+            Charge::PnmlReach => "reach",
+            Charge::AleaLcg | Charge::Cnf | Charge::Pnml => "bdd",
         }
     }
 }
@@ -135,6 +149,6 @@ impl From<PnmlError> for ChargeError {
 }
 
 pub use crate::charges::{
-    load_cnf, load_pnml, parse_cnf, serialize_charge, serialize_charge_stdin, table_cnf, table_lcg,
-    table_relation,
+    load_cnf, load_pnml, load_pnml_network, load_pnml_reach, parse_cnf, reachable_count,
+    serialize_charge, serialize_charge_stdin, table_cnf, table_lcg, table_relation,
 };

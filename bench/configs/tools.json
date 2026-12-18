@@ -1,0 +1,85 @@
+{
+  "schema": "fair-campaign/v1",
+  "purpose": "One documented optimal configuration per tool for the fair campaign (cmp-2+). Every knob is justified; every tuning opportunity given to one tool has an equivalent for the others or a documented measured effect (fairness rule). Reproducible from a clean checkout: the registry is data, the witnesses read the env vars below at run time.",
+  "fairness_rule": "Any tuning opportunity given to one tool must have an equivalent opportunity for the others (memory sizing, worker counts, cache sizes, algorithm selection), or the asymmetry is documented here with its measured effect. The memory cap and repetition count are uniform across all lanes.",
+  "uniform_protocol": {
+    "memory_cap_kib": 1048576,
+    "memory_cap_applies_to": "all lanes: witnesses in docker --memory, lisage host lanes under an external RSS guard at the same 1 GiB (host processes carry no cgroup cap, the guard kills at 1 GiB so the policy is identical in effect)",
+    "repetitions": 5,
+    "stats_passes": "stats-on and stats-off passes for every lane that exports operation statistics",
+    "aggregation": "medians with min/max, script-generated tables from the JSONL traces only",
+    "oracle_gates": "every controllable count cross-checked against the MCC reference (kanban-5 = 2546432, csrepetitions-2 = 7424, philosophers-n6 = 416, philosophers-n12 = 172928, ...) on every run",
+    "timeout_seconds": 10,
+    "timeout_note": "10s for all campaigns from cmp-3 on (cmp-2 ran at 60s). Justification: p90 of passing runs 246 ms, worst observed 784 ms; 10s keeps a >12x margin while bounding pathological cases."
+  },
+  "tools": {
+    "oxidd": {
+      "binary": "oxidd_reach (docker/oxidd)",
+      "config": {
+        "OXIDD_THREADS": "1",
+        "OXIDD_INNER_CAPACITY": "library default",
+        "OXIDD_APPLY_CACHE_CAPACITY": "library default",
+        "order": "grouped: 2 variables per place, interleaved (place i -> levels 2i, 2i+1), read from the shared prepared order file",
+        "MAX_VARIABLES": "128 on this branch (64 places ceiling) - a build-time cap of the witness, documented; raised to 256 on the degraded-sweep lineage for egfr-020 (132-char transition ids are a separate parser issue, also fixed there)"
+      },
+      "justification": "Single-threaded arena is the documented oxidd default for reachability; threads only help apply-heavy workloads, and the 1 GiB cap makes multi-threaded arenas counterproductive. Grouped interleaved order is oxidd's canonical layout for P/T nets (state bit + presence bit per place)."
+    },
+    "sylvan": {
+      "binary": "sylvan_reach (docker/sylvan)",
+      "config": {
+        "SYLVAN_WORKERS": "4",
+        "SYLVAN_TABLE_MINIMUM": "1<<22 entries",
+        "SYLVAN_TABLE_MAXIMUM": "1<<26 entries",
+        "SYLVAN_CACHE_MINIMUM": "1<<20",
+        "SYLVAN_CACHE_MAXIMUM": "1<<24",
+        "order": "shared prepared order file (sylvan takes an explicit variable order); dynamic reordering is NOT enabled - see fairness note"
+      },
+      "justification": "Worker count and table/cache sizes are sylvan's documented tuning knobs (sylvan manual); 4 workers fit the 1 GiB cap with the sized tables. Dynamic reordering is left off deliberately: cudd's reordering is also left off, so both tools run static-order saturation - the asymmetry would otherwise favor whichever reorders, and the shared prepared order is the controlled variable.",
+      "fairness_note": "sylvan supports dynamic reordering and cudd supports it too; both are disabled under the shared-order policy so the comparison is static-order vs static-order. Enabling reordering for both is a follow-up campaign, not a per-tool default."
+    },
+    "cudd": {
+      "binary": "cudd_reach (docker/cudd)",
+      "config": {
+        "CUDD_UNIQUE_SLOTS": "1<<22",
+        "CUDD_CACHE_SLOTS": "1<<22",
+        "GC": "off (the reachability fixpoint is a single growing set; GC is disabled as in the MCC submissions)",
+        "order": "shared prepared order file, 2 interleaved variables per place; dynamic reordering off (same fairness note as sylvan)"
+      },
+      "justification": "Cache sizing is cudd's documented memory knob; slots sized to the 1 GiB cap. Never benched on the host (a host-side run killed the WSL2 once); containers only.",
+      "host_ban": "cudd is benched in containers only, never on the host - a past host run OOM-killed the machine."
+    },
+    "libsdd-ddd": {
+      "binary": "libsdd_ddd_reach (docker/libsdd, LIBSDD_FLAT, sdd::conf1)",
+      "config": {
+        "encoding": "pnmc firing_rule: per-transition homomorphisms of pre{w} selectors and post{w} shifters over flat_set<unsigned> token counts, composed topmost-first; reachability = fixpoint(sum(id + transitions)) + sdd::rewrite, applied to m0 - the canonical saturation path of the 2008 paper, kept as-is",
+        "tables": "pnmc-default sizing (Phase 3 calibration vs the real pnmc binary: sdd unique 1<<21, diff/inter/sum caches 1<<21, hom unique 1<<22, hom cache 1<<22, arena 1<<24): the earlier small tables were a measured 4-14x slowdown; peak RSS ~0.7 GiB, under the 1 GiB campaign cap",
+        "order": "flat document order of the shared prepared file (one level per place)"
+      },
+      "justification": "This witness replicates pnmc exactly (same encoding, same fixpoint+rewrite); Phase 3 validates it against a real pnmc build within a documented factor."
+    },
+    "libsdd-sdd": {
+      "binary": "libsdd_sdd_reach (docker/libsdd, sdd::conf2 flat)",
+      "config": {
+        "note": "same as libsdd-ddd but sdd::conf2 (unsigned identifiers); flat order from the shared prepared file",
+        "tables": "pnmc-default sizing (Phase 3 calibration vs the real pnmc binary: sdd unique 1<<21, diff/inter/sum caches 1<<21, hom unique 1<<22, hom cache 1<<22, arena 1<<24): the earlier small tables were a measured 4-14x slowdown; peak RSS ~0.7 GiB, under the 1 GiB campaign cap"
+      }
+    },
+    "libsdd-hsdd": {
+      "binary": "libsdd_hsdd_reach (docker/libsdd, LIBSDD_HIERARCHICAL, sdd::conf2)",
+      "config": {
+        "hierarchy_rule": "STATED RULE, reproducible, not hand-tuned: places are grouped into modules of 4 consecutive places in the shared prepared order; one nested SDD level per module under a top-level module variable. For ring-replicated nets (detected by tower_reach::detect_ring_modules) the prepared order already places each ring module contiguously, so the rule yields exactly one module per ring position.",
+        "tables": "pnmc-default sizing (Phase 3 calibration vs the real pnmc binary: sdd unique 1<<21, diff/inter/sum caches 1<<21, hom unique 1<<22, hom cache 1<<22, arena 1<<24): the earlier small tables were a measured 4-14x slowdown; peak RSS ~0.7 GiB, under the 1 GiB campaign cap"
+      },
+      "justification": "The module size 4 is the pnmc/MCC submission convention (modules of 4 places) and matches the lisage tower's module; the rule is mechanical given the shared order file, so no per-model hand tuning."
+    },
+    "lisage": {
+      "binary": "confrontation measure-charge (host lane, RSS-guarded at 1 GiB)",
+      "config": {
+        "flat lane": "REACH_ENGINE=saturation-chained (the measured-best flat engine), REACH_REPRESENTATION=flat, collapse on, memo on",
+        "tower lanes": "REACH_REPRESENTATION=tower / tower-sweep, fired only on structurally detected rings (detect_ring_modules), labeled as hierarchical in every trace line",
+        "order": "the shared prepared order file, same as every static-order tool"
+      },
+      "justification": "saturation-chained is the measured-best flat engine on the corpus (iteration-4 ablation); the tower lanes are lisage's hierarchy and are labeled, never mixed into flat rows."
+    }
+  }
+}

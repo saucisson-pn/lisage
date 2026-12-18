@@ -1,0 +1,85 @@
+{
+  "schema": "v2",
+  "tool": "lisage",
+  "engine": "saturation-jacobi",
+  "representation": "flat",
+  "model": "collapse-demo",
+  "charge": "pnml-reach",
+  "config_id": "no-memo",
+  "configuration": {
+    "collapse": "on",
+    "default": "off",
+    "memo": "off",
+    "representation": "flat"
+  },
+  "oracle": "ok",
+  "run_timeouts": 0,
+  "run_timeout_s": 30,
+  "stats_enabled": true,
+  "repeats": 10,
+  "time_ms": 0.253,
+  "time_min_ms": 0.241,
+  "time_max_ms": 1.013,
+  "time_stats_off_ms": 0.124,
+  "time_stats_off_min_ms": 0.121,
+  "time_stats_off_max_ms": 0.135,
+  "rss_max_kib": 3494,
+  "rss_max_kib_max": 3576,
+  "nodes": 5,
+  "satisfactions": 2,
+  "ops": [
+    {
+      "op": "difference",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "fixpoint_round",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "image",
+      "calls": 8,
+      "hits": 0,
+      "misses": 8,
+      "nodes": 0,
+      "time_ms": 0.007
+    },
+    {
+      "op": "memo_invalidate",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "union",
+      "calls": 14,
+      "hits": 0,
+      "misses": 14,
+      "nodes": 0,
+      "time_ms": 0.005
+    }
+  ],
+  "firings_by_level": [
+    {
+      "level": 0,
+      "transition": 0,
+      "firings": 2
+    }
+  ],
+  "op_annotations": [
+    {
+      "op": 0,
+      "reads_below_writes": false
+    }
+  ]
+}

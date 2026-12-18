@@ -118,7 +118,10 @@ def cell_projections(
     Classes of the prefix projection onto past cells still read by some
     future guard.
     """
-    readers = [max([v for v in range(nvars) if u in reads[v]], default=-1) for u in range(nvars)]
+    readers = [
+        max([v for v in range(nvars) if u in reads[v]], default=-1)
+        for u in range(nvars)
+    ]
     prof = []
     for p in range(nvars):
         live = tuple(u for u in range(p) if readers[u] >= p)
@@ -279,7 +282,9 @@ def run_family(
         states = fam["S"]
         nvars = len(next(iter(states)))
         if len(states) * nvars > THRESHOLD:
-            raise RuntimeError(f"threshold exceeded: {key}, {n}, {len(states)}, {nvars}")
+            raise RuntimeError(
+                f"threshold exceeded: {key}, {n}, {len(states)}, {nvars}"
+            )
         flat = mdd_levels(states)
         cut = cut_memory(states, fam["R"])
         proj = cell_projections(states, fam["R"], nvars)
@@ -320,8 +325,12 @@ def run_family(
 def check_theorem(results: dict[str, list[dict[str, object]]]) -> tuple[int, int, int]:
     """The theorem: node count == |I(p)| at every level, everywhere."""
     total_levels = sum(r["levels"] for rows in results.values() for r in rows)
-    total_equal = sum(int(r["equality"].split("/")[0]) for rows in results.values() for r in rows)
-    total_proj = sum(int(r["equal_proj"].split("/")[0]) for rows in results.values() for r in rows)
+    total_equal = sum(
+        int(r["equality"].split("/")[0]) for rows in results.values() for r in rows
+    )
+    total_proj = sum(
+        int(r["equal_proj"].split("/")[0]) for rows in results.values() for r in rows
+    )
     emit(f"\ntheorem equality (nodes = |I(p)|) : {total_equal}/{total_levels} levels")
     emit(f"counter-hypothesis (projections) : {total_proj}/{total_levels} levels")
     if total_equal != total_levels:

@@ -1,0 +1,18 @@
+{"tool": "pnmc", "model": "mcc-circadian-000001", "rep": 0, "states": 128, "state_space_ms": 1.13009, "total_ms": 17.9572}
+{"tool": "pnmc", "model": "mcc-circadian-000001", "rep": 1, "states": 128, "state_space_ms": 1.06499, "total_ms": 17.451999999999998}
+{"tool": "pnmc", "model": "mcc-circadian-000001", "rep": 2, "states": 128, "state_space_ms": 1.06069, "total_ms": 17.9004}
+{"tool": "libsdd-ddd-witness", "model": "mcc-circadian-000001", "rep": 0, "states": 128, "witness_ms": 5.109, "nodes": 48, "rss_max_kib": 639504}
+{"tool": "libsdd-ddd-witness", "model": "mcc-circadian-000001", "rep": 1, "states": 128, "witness_ms": 1.121, "nodes": 48, "rss_max_kib": 639576}
+{"tool": "libsdd-ddd-witness", "model": "mcc-circadian-000001", "rep": 2, "states": 128, "witness_ms": 1.054, "nodes": 48, "rss_max_kib": 639504}
+{"tool": "pnmc", "model": "mcc-kanban-5", "rep": 0, "states": 2546432, "state_space_ms": 6.94295, "total_ms": 26.4914}
+{"tool": "pnmc", "model": "mcc-kanban-5", "rep": 1, "states": 2546432, "state_space_ms": 6.84565, "total_ms": 24.1497}
+{"tool": "pnmc", "model": "mcc-kanban-5", "rep": 2, "states": 2546432, "state_space_ms": 7.01245, "total_ms": 24.1661}
+{"tool": "libsdd-ddd-witness", "model": "mcc-kanban-5", "rep": 0, "states": 2546432, "witness_ms": 19.319, "nodes": 316, "rss_max_kib": 640800}
+{"tool": "libsdd-ddd-witness", "model": "mcc-kanban-5", "rep": 1, "states": 2546432, "witness_ms": 21.59, "nodes": 316, "rss_max_kib": 640820}
+{"tool": "libsdd-ddd-witness", "model": "mcc-kanban-5", "rep": 2, "states": 2546432, "witness_ms": 18.092, "nodes": 316, "rss_max_kib": 640760}
+{"tool": "pnmc", "model": "mcc-peterson-2", "rep": 0, "states": 20754, "state_space_ms": 139.701, "total_ms": 175.88899999999998}
+{"tool": "pnmc", "model": "mcc-peterson-2", "rep": 1, "states": 20754, "state_space_ms": 149.552, "total_ms": 187.43599999999998}
+{"tool": "pnmc", "model": "mcc-peterson-2", "rep": 2, "states": 20754, "state_space_ms": 134.02700000000002, "total_ms": 170.382}
+{"tool": "libsdd-ddd-witness", "model": "mcc-peterson-2", "rep": 0, "states": 20754, "witness_ms": 410.632, "nodes": 5084, "rss_max_kib": 659568}
+{"tool": "libsdd-ddd-witness", "model": "mcc-peterson-2", "rep": 1, "states": 20754, "witness_ms": 320.269, "nodes": 5084, "rss_max_kib": 659688}
+{"tool": "libsdd-ddd-witness", "model": "mcc-peterson-2", "rep": 2, "states": 20754, "witness_ms": 535.292, "nodes": 5084, "rss_max_kib": 659544}

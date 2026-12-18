@@ -1,0 +1,72 @@
+{
+  "schema": "v2",
+  "tool": "lisage",
+  "engine": "tower",
+  "representation": "tower",
+  "model": "collapse-demo",
+  "charge": "pnml-reach",
+  "config_id": "no-collapse-tower",
+  "configuration": {
+    "collapse": "off",
+    "representation": "tower"
+  },
+  "oracle": "ok",
+  "run_timeouts": 0,
+  "run_timeout_s": 30,
+  "stats_enabled": true,
+  "repeats": 10,
+  "time_ms": 0.248,
+  "time_min_ms": 0.236,
+  "time_max_ms": 0.319,
+  "time_stats_off_ms": 0.118,
+  "time_stats_off_min_ms": 0.115,
+  "time_stats_off_max_ms": 0.131,
+  "rss_max_kib": 3478,
+  "rss_max_kib_max": 3568,
+  "nodes": 5,
+  "satisfactions": 2,
+  "ops": [
+    {
+      "op": "difference",
+      "calls": 3,
+      "hits": 0,
+      "misses": 3,
+      "nodes": 0,
+      "time_ms": 0.002
+    },
+    {
+      "op": "fixpoint_round",
+      "calls": 2,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "image",
+      "calls": 5,
+      "hits": 0,
+      "misses": 5,
+      "nodes": 0,
+      "time_ms": 0.009
+    },
+    {
+      "op": "memo_invalidate",
+      "calls": 0,
+      "hits": 0,
+      "misses": 0,
+      "nodes": 0,
+      "time_ms": 0.0
+    },
+    {
+      "op": "union",
+      "calls": 6,
+      "hits": 0,
+      "misses": 6,
+      "nodes": 0,
+      "time_ms": 0.004
+    }
+  ],
+  "firings_by_level": [],
+  "op_annotations": []
+}
