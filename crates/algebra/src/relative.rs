@@ -40,7 +40,18 @@ impl Fragment {
     pub fn name(&self) -> &str {
         &self.0
     }
+
+    /// The depart fragment: the wrap-partner context recorded at the
+    /// first cell of a cyclic reading and consumed by the closing check.
+    /// It is wrap context, not position: no shift applies to it, and
+    /// a position fixing does not erase it (independent channels).
+    pub fn depart() -> Self {
+        Fragment(String::from(DEPART_FRAGMENT))
+    }
 }
+
+/// Well-known name of the depart fragment (see [`Fragment::depart`]).
+pub const DEPART_FRAGMENT: &str = "depart";
 
 /// Composite anchor (specification 2.4.5): named record of offsets,
 /// one per fragment (`{base: +i, horizon: +k}`). Zero = start of the
@@ -70,20 +81,66 @@ impl CompositeAnchor {
     }
 
     /// New anchor, one fragment shifted by `delta` (the slide).
+    /// Law: the depart is not positional - no shift ever applies to
+    /// it, `shifted` leaves the depart fragment unchanged.
     pub fn shifted(&self, fragment: &Fragment, delta: i64) -> Self {
         let mut result = self.clone();
+        if fragment == &Fragment::depart() {
+            return result;
+        }
         let current = result.shift(fragment);
         result.shifts.insert(fragment.clone(), current + delta);
         result
     }
 
     /// Pointwise composition of offsets (the absolute reading = the
-    /// composition of arguments, O(1) per step).
+    /// composition of arguments, O(1) per step). Law: the depart is
+    /// carried unchanged - the left operand's depart wins when set,
+    /// otherwise the right operand's is taken; it never accumulates.
     pub fn compose(&self, other: &CompositeAnchor) -> Self {
         let mut result = self.clone();
         for (fragment, shift) in &other.shifts {
+            if fragment == &Fragment::depart() {
+                continue;
+            }
             let current = result.shift(fragment);
             result.shifts.insert(fragment.clone(), current + *shift);
+        }
+        if !result.shifts.contains_key(&Fragment::depart()) {
+            if let Some(depart) = other.shifts.get(&Fragment::depart()) {
+                result.shifts.insert(Fragment::depart(), *depart);
+            }
+        }
+        result
+    }
+
+    /// The depart of the anchor (0 when unset): the wrap-partner
+    /// context of a cyclic reading.
+    pub fn depart(&self) -> i64 {
+        self.shift(&Fragment::depart())
+    }
+
+    /// Sets the depart (set once at the first cell of the reading).
+    pub fn with_depart(mut self, depart: i64) -> Self {
+        self.shifts.insert(Fragment::depart(), depart);
+        self
+    }
+
+    /// Position fixing (the positions face of R-fix): the channel
+    /// constant `value` erases the accumulated positional offsets, the
+    /// channel restarts at `value`. Law: the fixing of position does
+    /// NOT erase the depart - independent channels, the depart is
+    /// carried unchanged through the seam.
+    pub fn position_fixing(&self, value: i64) -> Self {
+        let mut result = Self::new();
+        for fragment in self.shifts.keys() {
+            if fragment == &Fragment::depart() {
+                continue;
+            }
+            result.shifts.insert(fragment.clone(), value);
+        }
+        if let Some(depart) = self.shifts.get(&Fragment::depart()) {
+            result.shifts.insert(Fragment::depart(), *depart);
         }
         result
     }
@@ -295,6 +352,47 @@ mod tests {
         assert!(CompositeAnchor::new().is_zero());
         assert!(!CompositeAnchor::new().with(fragment("base"), 1).is_zero());
         assert_eq!(CompositeAnchor::new().fragments().count(), 0);
+    }
+
+    /// The depart channel of a cyclic reading, as a named fragment of
+    /// the composite anchor. Interaction table: composition carries it
+    /// unchanged (left wins when set), shift never applies to it (it is
+    /// not positional), position fixing does not erase it (independent
+    /// channels). The closing coordinate n stays the argument of the
+    /// (form, argument) pair - never a node, never an anchor field.
+    #[test]
+    fn composite_anchor_carries_the_depart() {
+        let base = fragment("base");
+        let anchor = CompositeAnchor::new().with(base.clone(), 5).with_depart(42);
+        assert_eq!(anchor.depart(), 42);
+        // Set once at the first cell, carried unchanged by the slide.
+        let slid = anchor.shifted(&base, 3);
+        assert_eq!(slid.shift(&base), 8);
+        assert_eq!(slid.depart(), 42, "no shift applies to the depart");
+        // ... including a shift addressed at the depart itself.
+        assert_eq!(anchor.shifted(&Fragment::depart(), 7).depart(), 42);
+        // Composition: the left depart wins when set, never accumulates.
+        let other = CompositeAnchor::new().with(base.clone(), 2).with_depart(9);
+        let composed = anchor.compose(&other);
+        assert_eq!(composed.shift(&base), 7);
+        assert_eq!(composed.depart(), 42, "the depart is carried, not accumulated");
+        let composed_empty = CompositeAnchor::new()
+            .with(base.clone(), 1)
+            .compose(&other);
+        assert_eq!(composed_empty.depart(), 9, "right depart taken when left unset");
+        // Position fixing erases the positional accumulation, keeps
+        // the depart (independent channels).
+        let fixed = anchor.position_fixing(20);
+        assert_eq!(fixed.shift(&base), 20);
+        assert_eq!(fixed.depart(), 42, "the fixing of position does not erase the depart");
+        // An anchor without depart fixes to an anchor without depart.
+        let no_depart = CompositeAnchor::new().with(base.clone(), 3);
+        assert_eq!(no_depart.position_fixing(1).depart(), 0);
+        // The sliding-window instance is unchanged: {base, horizon}
+        // never carries a depart unless asked.
+        let window = CompositeAnchor::new().with(base.clone(), 1).with(fragment("horizon"), 4);
+        assert_eq!(window.depart(), 0);
+        assert_eq!(window.shifted(&base, 1).depart(), 0);
     }
 
     /// The relative anchor: the absolute position is the base plus

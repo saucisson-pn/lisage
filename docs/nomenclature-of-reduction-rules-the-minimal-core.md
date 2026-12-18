@@ -270,6 +270,8 @@ Scope and limits. The chain executes at handle creation, children before parents
 | positions | position shift | none | R-fix, positions face |
 | payloads / values | R-section, weighting face | R-section, complement face | the default-terminal designation: the object of the D_δ = D^def convention, not a rule |
 
+The depart channel (added to the contract, task A of the cyclic-lane track): the wrap-partner context recorded at the first cell of a cyclic reading and consumed by the closing check. It is a named fragment of the composite anchor (`depart`) alongside the positional fragments, but it is **wrap context, not position**: no shift of (ℤ, +) applies to it, and the positions face of R-fix does not erase it - the channels are independent. The closing coordinate n stays the argument of the (form, argument) pair, never a node and never an anchor field. The canonicity of the extended reading (a handle carrying position and depart) is an open point, pinned empirically by the gates of the cyclic-lane tasks, not proven here.
+
 Every group cell is the same rule, R-section, on its channel; the constant cells are R-fix. The terminal-designation cell is demoted: it is an encoding of the value side, the exact mirror of what R-default has become on the edges.
 
 ## 8. Traceability with the code identifiers
