@@ -26,7 +26,19 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="Client_Waiting_3">
+      </place>
+      <transition id="Send_Request_2">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Send_Request_2</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="Client_Waiting_3">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -42,7 +54,19 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="Server_Anwering_3_1">
+      </place>
+      <transition id="Send_Answer_3_2">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Send_Answer_3_2</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="Server_Anwering_3_1">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -52,7 +76,96 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="Client_Sending_3">
+      </place>
+      <transition id="Prepare_Request_2">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Prepare_Request_2</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <transition id="Read_Request_3_2">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Read_Request_3_2</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <transition id="Send_Answer_4_2">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Send_Answer_4_2</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <transition id="Send_Answer_1_1">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Send_Answer_1_1</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <transition id="Send_Request_4">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Send_Request_4</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <transition id="Prepare_Request_3">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Prepare_Request_3</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <transition id="Read_Request_1_1">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Read_Request_1_1</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <transition id="Read_Request_2_2">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Read_Request_2_2</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="Client_Sending_3">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -62,7 +175,19 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="RequestBuffer_3">
+      </place>
+      <transition id="Read_Request_1_2">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Read_Request_1_2</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="RequestBuffer_3">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -72,7 +197,19 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="Server_Anwering_1_2">
+      </place>
+      <transition id="Lose_Request_4">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Lose_Request_4</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="Server_Anwering_1_2">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -82,7 +219,19 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="Client_Waiting_1">
+      </place>
+      <transition id="Prepare_Request_1">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Prepare_Request_1</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="Client_Waiting_1">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -98,7 +247,19 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="Server_Anwering_1_1">
+      </place>
+      <transition id="Send_Answer_3_1">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Send_Answer_3_1</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="Server_Anwering_1_1">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -108,7 +269,19 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="RequestBuffer_1">
+      </place>
+      <transition id="Read_Request_4_1">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Read_Request_4_1</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="RequestBuffer_1">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -118,7 +291,19 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="Client_Sending_1">
+      </place>
+      <transition id="Send_Answer_2_1">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Send_Answer_2_1</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="Client_Sending_1">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -128,7 +313,19 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="Client_Waiting_4">
+      </place>
+      <transition id="Lose_Request_2">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Lose_Request_2</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="Client_Waiting_4">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -144,7 +341,19 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="Server_Anwering_4_1">
+      </place>
+      <transition id="Read_Request_3_1">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Read_Request_3_1</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="Server_Anwering_4_1">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -154,7 +363,19 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="Server_Anwering_4_2">
+      </place>
+      <transition id="Send_Answer_4_1">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Send_Answer_4_1</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="Server_Anwering_4_2">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -164,7 +385,19 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="Client_Sending_4">
+      </place>
+      <transition id="Send_Request_1">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Send_Request_1</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="Client_Sending_4">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -174,7 +407,19 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="RequestBuffer_4">
+      </place>
+      <transition id="Lose_Request_3">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Lose_Request_3</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="RequestBuffer_4">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -184,7 +429,19 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="Server_Waiting_2">
+      </place>
+      <transition id="Read_Request_2_1">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Read_Request_2_1</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="Server_Waiting_2">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -200,7 +457,19 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="Server_Anwering_2_2">
+      </place>
+      <transition id="Prepare_Request_4">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Prepare_Request_4</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="Server_Anwering_2_2">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -210,7 +479,30 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="Client_Waiting_2">
+      </place>
+      <transition id="Send_Answer_1_2">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Send_Answer_1_2</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <transition id="Send_Request_3">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Send_Request_3</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="Client_Waiting_2">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -226,7 +518,19 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="RequestBuffer_2">
+      </place>
+      <transition id="Send_Answer_2_2">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Send_Answer_2_2</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="RequestBuffer_2">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -236,7 +540,19 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="Client_Sending_2">
+      </place>
+      <transition id="Lose_Request_1">
+        <name>
+          <graphics>
+            <offset x="0" y="0"/>
+          </graphics>
+          <text>Lose_Request_1</text>
+        </name>
+        <graphics>
+          <position x="100" y="100"/>
+        </graphics>
+      </transition>
+      <place id="Client_Sending_2">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -246,7 +562,8 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="Server_Anwering_2_1">
+      </place>
+      <place id="Server_Anwering_2_1">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -256,7 +573,8 @@
         <graphics>
           <position x="100" y="100"/>
         </graphics>
-      </place><place id="Server_Waiting_1">
+      </place>
+      <place id="Server_Waiting_1">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -272,7 +590,8 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="RequestBufferSlots">
+      </place>
+      <place id="RequestBufferSlots">
         <name>
           <graphics>
             <offset x="0" y="0"/>

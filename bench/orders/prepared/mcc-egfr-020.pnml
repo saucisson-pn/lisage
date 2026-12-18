@@ -1,7 +1,46 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <pnml xmlns="http://www.pnml.org/version-2009/grammar/pnml">
 <net id="EGFr-PT-02010" type="http://www.pnml.org/version-2009/grammar/ptnet">
-<page id="page0"><name><text>DefaultPage</text></name><place id="CDK6_equals_0"><name><text>CDK6_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="pRB1_equals_0"><name><text>pRB1_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="pRB1_equals_1"><name><text>pRB1_equals_1</text></name></place><place id="CDK6_equals_1"><name><text>CDK6_equals_1</text></name></place><place id="CyclinE1_equals_0"><name><text>CyclinE1_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="CDK2_equals_1"><name><text>CDK2_equals_1</text></name></place><place id="CyclinE1_equals_1"><name><text>CyclinE1_equals_1</text></name></place><place id="CDK2_equals_0"><name><text>CDK2_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="CDK4_equals_1"><name><text>CDK4_equals_1</text></name></place><place id="p21_equals_1"><name><text>p21_equals_1</text></name></place><place id="p27_equals_1"><name><text>p27_equals_1</text></name></place><place id="CDK4_equals_0"><name><text>CDK4_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="p21_equals_0"><name><text>p21_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="p27_equals_0"><name><text>p27_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="EGF_equals_0"><name><text>EGF_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="EGF_equals_1"><name><text>EGF_equals_1</text></name></place><place id="ERBB2_equals_0"><name><text>ERBB2_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="ERBB3_equals_0"><name><text>ERBB3_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="ERBB2_equals_1"><name><text>ERBB2_equals_1</text></name></place><place id="ERBB3_equals_1"><name><text>ERBB3_equals_1</text></name></place><place id="ERBB1_2_equals_1"><name><text>ERBB1_2_equals_1</text></name></place><place id="ERBB1_3_equals_1"><name><text>ERBB1_3_equals_1</text></name></place><place id="ERBB1_equals_1"><name><text>ERBB1_equals_1</text></name></place><place id="ERBB2_3_equals_1"><name><text>ERBB2_3_equals_1</text></name></place><place id="ERBB1_equals_0"><name><text>ERBB1_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="ERBB1_2_equals_0"><name><text>ERBB1_2_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="ERBB1_3_equals_0"><name><text>ERBB1_3_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="ERBB2_3_equals_0"><name><text>ERBB2_3_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="IGF1R_equals_0"><name><text>IGF1R_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="IGF1R_equals_1"><name><text>IGF1R_equals_1</text></name></place><place id="AKT1_equals_1"><name><text>AKT1_equals_1</text></name></place><place id="AKT1_0"><name><text>AKT1_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="CyclinD1_equals_0"><name><text>CyclinD1_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="CyclinD1_equals_1"><name><text>CyclinD1_equals_1</text></name></place><place id="ERalpha_equals_0"><name><text>ERalpha_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="ERalpha_equals_1"><name><text>ERalpha_equals_1</text></name></place><place id="MEK1_equals_0"><name><text>MEK1_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="MEK1_equals_1"><name><text>MEK1_equals_1</text></name></place><place id="MYC_equals_0"><name><text>MYC_equals_0</text></name><initialMarking><text>1</text></initialMarking></place><place id="MYC_equals_1"><name><text>MYC_equals_1</text></name></place>
+<page id="page0"><name><text>DefaultPage</text></name><place id="CDK6_equals_0"><name><text>CDK6_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="pRB1_equals_0"><name><text>pRB1_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="pRB1_equals_1"><name><text>pRB1_equals_1</text></name></place>
+<place id="CDK6_equals_1"><name><text>CDK6_equals_1</text></name></place>
+<place id="CyclinE1_equals_0"><name><text>CyclinE1_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="CDK2_equals_1"><name><text>CDK2_equals_1</text></name></place>
+<place id="CyclinE1_equals_1"><name><text>CyclinE1_equals_1</text></name></place>
+<place id="CDK2_equals_0"><name><text>CDK2_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="CDK4_equals_1"><name><text>CDK4_equals_1</text></name></place>
+<place id="p21_equals_1"><name><text>p21_equals_1</text></name></place>
+<place id="p27_equals_1"><name><text>p27_equals_1</text></name></place>
+<place id="CDK4_equals_0"><name><text>CDK4_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="p21_equals_0"><name><text>p21_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="p27_equals_0"><name><text>p27_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="EGF_equals_0"><name><text>EGF_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="EGF_equals_1"><name><text>EGF_equals_1</text></name></place>
+<place id="ERBB2_equals_0"><name><text>ERBB2_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="ERBB3_equals_0"><name><text>ERBB3_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="ERBB2_equals_1"><name><text>ERBB2_equals_1</text></name></place>
+<place id="ERBB3_equals_1"><name><text>ERBB3_equals_1</text></name></place>
+<place id="ERBB1_2_equals_1"><name><text>ERBB1_2_equals_1</text></name></place>
+<place id="ERBB1_3_equals_1"><name><text>ERBB1_3_equals_1</text></name></place>
+<place id="ERBB1_equals_1"><name><text>ERBB1_equals_1</text></name></place>
+<place id="ERBB2_3_equals_1"><name><text>ERBB2_3_equals_1</text></name></place>
+<place id="ERBB1_equals_0"><name><text>ERBB1_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="ERBB1_2_equals_0"><name><text>ERBB1_2_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="ERBB1_3_equals_0"><name><text>ERBB1_3_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="ERBB2_3_equals_0"><name><text>ERBB2_3_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="IGF1R_equals_0"><name><text>IGF1R_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="IGF1R_equals_1"><name><text>IGF1R_equals_1</text></name></place>
+<place id="AKT1_equals_1"><name><text>AKT1_equals_1</text></name></place>
+<place id="AKT1_0"><name><text>AKT1_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="CyclinD1_equals_0"><name><text>CyclinD1_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="CyclinD1_equals_1"><name><text>CyclinD1_equals_1</text></name></place>
+<place id="ERalpha_equals_0"><name><text>ERalpha_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="ERalpha_equals_1"><name><text>ERalpha_equals_1</text></name></place>
+<place id="MEK1_equals_0"><name><text>MEK1_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="MEK1_equals_1"><name><text>MEK1_equals_1</text></name></place>
+<place id="MYC_equals_0"><name><text>MYC_equals_0</text></name><initialMarking><text>1</text></initialMarking></place>
+<place id="MYC_equals_1"><name><text>MYC_equals_1</text></name></place>
 <transition id="AKT1_equals_0_to_AKT1_equals_1_when_ERBB1_equals_1"><name><text>AKT1_equals_0_to_AKT1_equals_1_when_ERBB1_equals_1</text></name></transition>
 <transition id="AKT1_equals_0_to_AKT1_equals_1_when_ERBB1_2_equals_1"><name><text>AKT1_equals_0_to_AKT1_equals_1_when_ERBB1_2_equals_1</text></name></transition>
 <transition id="AKT1_equals_0_to_AKT1_equals_1_when_ERBB1_3_equals_1"><name><text>AKT1_equals_0_to_AKT1_equals_1_when_ERBB1_3_equals_1</text></name></transition>

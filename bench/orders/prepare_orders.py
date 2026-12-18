@@ -140,19 +140,20 @@ def total_span(order, arcs, trans):
 
 
 def reorder_pnml(text: str, places, new_order: list[str]) -> str:
+    """Permute the <place> blocks to new_order, keeping every other
+    element at its original position: the document order of the places
+    becomes new_order, transitions/arcs untouched (they reference ids)."""
     by_id = {p[0]: p[2] for p in places}
-    blocks = {p[0]: m for p in places for m in [PLACE_RE.search(text)]}
-    # rebuild: replace each place block by the reordered sequence
-    first = PLACE_RE.search(text)
-    start, end = first.span()
-    head, tail = text[:start], text[end:]
-    # find the end of the last place block in the place section
-    last_end = start
-    for m in PLACE_RE.finditer(text):
-        last_end = m.end()
-    section = text[start:last_end]
-    reordered = "".join(by_id[pid] for pid in new_order)
-    return text[:start] + reordered + text[last_end:]
+    positions = [m.span() for m in PLACE_RE.finditer(text)]
+    assert len(positions) == len(places)
+    out = []
+    cursor = 0
+    for (start, end), pid in zip(positions, new_order):
+        out.append(text[cursor:start])
+        out.append(by_id[pid])
+        cursor = end
+    out.append(text[cursor:])
+    return "".join(out)
 
 
 def prepare(model_path: Path, out_dir: Path) -> tuple[str, str]:

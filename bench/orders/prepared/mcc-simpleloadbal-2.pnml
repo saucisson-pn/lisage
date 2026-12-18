@@ -7,85 +7,116 @@
   <initialMarking>
     <text>1</text>
   </initialMarking>
-</place><place id="P-client_waiting_1">
+</place>
+<place id="P-client_waiting_1">
   <name><text>P-client_waiting_1</text></name>
-</place><place id="P-client_request_1">
+</place>
+<place id="P-client_request_1">
   <name><text>P-client_request_1</text></name>
-</place><place id="P-client_idle_2">
+</place>
+<place id="P-client_idle_2">
   <name><text>P-client_idle_2</text></name>
   <initialMarking>
     <text>1</text>
   </initialMarking>
-</place><place id="P-client_waiting_2">
+</place>
+<place id="P-client_waiting_2">
   <name><text>P-client_waiting_2</text></name>
-</place><place id="P-client_request_2">
+</place>
+<place id="P-client_request_2">
   <name><text>P-client_request_2</text></name>
-</place><place id="P-server_waiting_1">
+</place>
+<place id="P-server_waiting_1">
   <name><text>P-server_waiting_1</text></name>
-</place><place id="P-server_waiting_2">
+</place>
+<place id="P-server_waiting_2">
   <name><text>P-server_waiting_2</text></name>
-</place><place id="P-client_ack_1">
+</place>
+<place id="P-client_ack_1">
   <name><text>P-client_ack_1</text></name>
-</place><place id="P-server_idle_1">
+</place>
+<place id="P-server_idle_1">
   <name><text>P-server_idle_1</text></name>
   <initialMarking>
     <text>1</text>
   </initialMarking>
-</place><place id="P-server_processed_1">
+</place>
+<place id="P-server_processed_1">
   <name><text>P-server_processed_1</text></name>
-</place><place id="P-client_ack_2">
+</place>
+<place id="P-client_ack_2">
   <name><text>P-client_ack_2</text></name>
-</place><place id="P-server_idle_2">
+</place>
+<place id="P-server_idle_2">
   <name><text>P-server_idle_2</text></name>
   <initialMarking>
     <text>1</text>
   </initialMarking>
-</place><place id="P-server_processed_2">
+</place>
+<place id="P-server_processed_2">
   <name><text>P-server_processed_2</text></name>
-</place><place id="P-server_notification_1">
+</place>
+<place id="P-server_notification_1">
   <name><text>P-server_notification_1</text></name>
-</place><place id="P-server_notification_ack_1">
+</place>
+<place id="P-server_notification_ack_1">
   <name><text>P-server_notification_ack_1</text></name>
-</place><place id="P-server_notification_2">
+</place>
+<place id="P-server_notification_2">
   <name><text>P-server_notification_2</text></name>
-</place><place id="P-server_notification_ack_2">
+</place>
+<place id="P-server_notification_ack_2">
   <name><text>P-server_notification_ack_2</text></name>
-</place><place id="P-lb_routing_1_1">
+</place>
+<place id="P-lb_routing_1_1">
   <name><text>P-lb_routing_1_1</text></name>
-</place><place id="P-server_request_1_1">
+</place>
+<place id="P-server_request_1_1">
   <name><text>P-server_request_1_1</text></name>
-</place><place id="P-server_request_1_2">
+</place>
+<place id="P-server_request_1_2">
   <name><text>P-server_request_1_2</text></name>
-</place><place id="P-lb_routing_1_2">
+</place>
+<place id="P-lb_routing_1_2">
   <name><text>P-lb_routing_1_2</text></name>
-</place><place id="P-lb_load_1_0">
+</place>
+<place id="P-lb_load_1_0">
   <name><text>P-lb_load_1_0</text></name>
   <initialMarking>
     <text>1</text>
   </initialMarking>
-</place><place id="P-lb_load_2_0">
+</place>
+<place id="P-lb_load_2_0">
   <name><text>P-lb_load_2_0</text></name>
   <initialMarking>
     <text>1</text>
   </initialMarking>
-</place><place id="P-server_request_2_1">
+</place>
+<place id="P-server_request_2_1">
   <name><text>P-server_request_2_1</text></name>
-</place><place id="P-server_request_2_2">
+</place>
+<place id="P-server_request_2_2">
   <name><text>P-server_request_2_2</text></name>
-</place><place id="P-lb_idle_1">
+</place>
+<place id="P-lb_idle_1">
   <name><text>P-lb_idle_1</text></name>
   <initialMarking>
     <text>1</text>
   </initialMarking>
-</place><place id="P-lb_balancing_1">
+</place>
+<place id="P-lb_balancing_1">
   <name><text>P-lb_balancing_1</text></name>
-</place><place id="P-lb_load_1_1">
+</place>
+<place id="P-lb_load_1_1">
   <name><text>P-lb_load_1_1</text></name>
-</place><place id="P-lb_load_1_2">
+</place>
+<place id="P-lb_load_1_2">
   <name><text>P-lb_load_1_2</text></name>
-</place><place id="P-lb_load_2_1">
+</place>
+<place id="P-lb_load_2_1">
   <name><text>P-lb_load_2_1</text></name>
-</place><place id="P-lb_load_2_2">
+</place>
+<place id="P-lb_load_2_2">
   <name><text>P-lb_load_2_2</text></name>
 </place>
 <transition id="T-client_send_1">

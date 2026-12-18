@@ -7,43 +7,56 @@
       <place id="mr_cap">
         <name><text>mr_cap</text></name>
         <initialMarking><text>1</text></initialMarking>
-      </place><place id="ma_cap">
+      </place>
+      <place id="ma_cap">
         <name><text>ma_cap</text></name>
         <initialMarking><text>1</text></initialMarking>
-      </place><place id="da">
+      </place>
+      <place id="da">
         <name><text>da</text></name>
         <initialMarking><text>1</text></initialMarking>
-      </place><place id="da_a">
+      </place>
+      <place id="da_a">
         <name><text>da_a</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="ma">
+      </place>
+      <place id="ma">
         <name><text>ma</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="dr">
+      </place>
+      <place id="dr">
         <name><text>dr</text></name>
         <initialMarking><text>1</text></initialMarking>
-      </place><place id="dr_a">
+      </place>
+      <place id="dr_a">
         <name><text>dr_a</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="mr">
+      </place>
+      <place id="mr">
         <name><text>mr</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="a">
+      </place>
+      <place id="a">
         <name><text>a</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="c">
+      </place>
+      <place id="c">
         <name><text>c</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="r">
+      </place>
+      <place id="r">
         <name><text>r</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="r_cap">
+      </place>
+      <place id="r_cap">
         <name><text>r_cap</text></name>
         <initialMarking><text>1</text></initialMarking>
-      </place><place id="c_cap">
+      </place>
+      <place id="c_cap">
         <name><text>c_cap</text></name>
         <initialMarking><text>1</text></initialMarking>
-      </place><place id="a_cap">
+      </place>
+      <place id="a_cap">
         <name><text>a_cap</text></name>
         <initialMarking><text>1</text></initialMarking>
       </place>

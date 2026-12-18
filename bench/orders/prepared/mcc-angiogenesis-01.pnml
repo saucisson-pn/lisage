@@ -7,118 +7,156 @@
       <place id="Akt">
         <name><text>Akt</text></name>
         <initialMarking><text>1</text></initialMarking>
-      </place><place id="AktP3">
+      </place>
+      <place id="AktP3">
         <name><text>AktP3</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="AktStar">
+      </place>
+      <place id="AktStar">
         <name><text>AktStar</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="DAGE">
+      </place>
+      <place id="DAGE">
         <name><text>DAGE</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="Enz">
+      </place>
+      <place id="Enz">
         <name><text>Enz</text></name>
         <initialMarking><text>1</text></initialMarking>
-      </place><place id="KdStarG">
+      </place>
+      <place id="KdStarG">
         <name><text>KdStarG</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="Gab1">
+      </place>
+      <place id="Gab1">
         <name><text>Gab1</text></name>
         <initialMarking><text>1</text></initialMarking>
-      </place><place id="GP3">
+      </place>
+      <place id="GP3">
         <name><text>GP3</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarGP3">
+      </place>
+      <place id="KdStarGP3">
         <name><text>KdStarGP3</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarGStarP3kStar">
+      </place>
+      <place id="KdStarGStarP3kStar">
         <name><text>KdStarGStarP3kStar</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarGStarP3kStarP2">
+      </place>
+      <place id="KdStarGStarP3kStarP2">
         <name><text>KdStarGStarP3kStarP2</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarGStarP3k">
+      </place>
+      <place id="KdStarGStarP3k">
         <name><text>KdStarGStarP3k</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarGStarP3kStarP3">
+      </place>
+      <place id="KdStarGStarP3kStarP3">
         <name><text>KdStarGStarP3kStarP3</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarGStarP3kStarP3P2">
+      </place>
+      <place id="KdStarGStarP3kStarP3P2">
         <name><text>KdStarGStarP3kStarP3P2</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarGStarPgStar">
+      </place>
+      <place id="KdStarGStarPgStar">
         <name><text>KdStarGStarPgStar</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarGStarPgStarP2">
+      </place>
+      <place id="KdStarGStarPgStarP2">
         <name><text>KdStarGStarPgStarP2</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarGStarPg">
+      </place>
+      <place id="KdStarGStarPg">
         <name><text>KdStarGStarPg</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarGStarPgStarP3">
+      </place>
+      <place id="KdStarGStarPgStarP3">
         <name><text>KdStarGStarPgStarP3</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarGStarPgStarP3P2">
+      </place>
+      <place id="KdStarGStarPgStarP3P2">
         <name><text>KdStarGStarPgStarP3P2</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="DAG">
+      </place>
+      <place id="DAG">
         <name><text>DAG</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarPgStar">
+      </place>
+      <place id="KdStarPgStar">
         <name><text>KdStarPgStar</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarPgStarP2">
+      </place>
+      <place id="KdStarPgStarP2">
         <name><text>KdStarPgStarP2</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarPg">
+      </place>
+      <place id="KdStarPg">
         <name><text>KdStarPg</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="PtP3">
+      </place>
+      <place id="PtP3">
         <name><text>PtP3</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="Pip2">
+      </place>
+      <place id="Pip2">
         <name><text>Pip2</text></name>
         <initialMarking><text>1</text></initialMarking>
-      </place><place id="Pten">
+      </place>
+      <place id="Pten">
         <name><text>Pten</text></name>
         <initialMarking><text>1</text></initialMarking>
-      </place><place id="PtP2">
+      </place>
+      <place id="PtP2">
         <name><text>PtP2</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="PtP3P2">
+      </place>
+      <place id="PtP3P2">
         <name><text>PtP3P2</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="Pip3">
+      </place>
+      <place id="Pip3">
         <name><text>Pip3</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarGStar">
+      </place>
+      <place id="KdStarGStar">
         <name><text>KdStarGStar</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="GStarP3kP3">
+      </place>
+      <place id="GStarP3kP3">
         <name><text>GStarP3kP3</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarGStarP3kP3">
+      </place>
+      <place id="KdStarGStarP3kP3">
         <name><text>KdStarGStarP3kP3</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="P3k">
+      </place>
+      <place id="P3k">
         <name><text>P3k</text></name>
         <initialMarking><text>1</text></initialMarking>
-      </place><place id="GStarP3">
+      </place>
+      <place id="GStarP3">
         <name><text>GStarP3</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="GStarPgP3">
+      </place>
+      <place id="GStarPgP3">
         <name><text>GStarPgP3</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStar">
+      </place>
+      <place id="KdStar">
         <name><text>KdStar</text></name>
         <initialMarking><text>1</text></initialMarking>
-      </place><place id="KdStarGStarP3">
+      </place>
+      <place id="KdStarGStarP3">
         <name><text>KdStarGStarP3</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="KdStarGStarPgP3">
+      </place>
+      <place id="KdStarGStarPgP3">
         <name><text>KdStarGStarPgP3</text></name>
         <initialMarking><text>0</text></initialMarking>
-      </place><place id="Pg">
+      </place>
+      <place id="Pg">
         <name><text>Pg</text></name>
         <initialMarking><text>1</text></initialMarking>
       </place>

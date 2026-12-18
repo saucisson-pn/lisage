@@ -15,7 +15,8 @@
         <graphics>
           <position x="1952" y="3667"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_3_1">
+      </place>
+      <place id="Ext_Mem_Acc_3_1">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -25,7 +26,8 @@
         <graphics>
           <position x="1549" y="3315"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_4_1">
+      </place>
+      <place id="Ext_Mem_Acc_4_1">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -35,7 +37,8 @@
         <graphics>
           <position x="2312" y="479"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_5_1">
+      </place>
+      <place id="Ext_Mem_Acc_5_1">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -45,7 +48,8 @@
         <graphics>
           <position x="2019" y="1183"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_1_2">
+      </place>
+      <place id="Ext_Mem_Acc_1_2">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -55,7 +59,8 @@
         <graphics>
           <position x="1024" y="2415"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_3_2">
+      </place>
+      <place id="Ext_Mem_Acc_3_2">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -65,7 +70,8 @@
         <graphics>
           <position x="1031" y="2767"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_4_2">
+      </place>
+      <place id="Ext_Mem_Acc_4_2">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -75,7 +81,8 @@
         <graphics>
           <position x="531" y="479"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_5_2">
+      </place>
+      <place id="Ext_Mem_Acc_5_2">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -85,7 +92,8 @@
         <graphics>
           <position x="811" y="1183"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_1_3">
+      </place>
+      <place id="Ext_Mem_Acc_1_3">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -95,7 +103,8 @@
         <graphics>
           <position x="691" y="127"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_2_3">
+      </place>
+      <place id="Ext_Mem_Acc_2_3">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -105,7 +114,8 @@
         <graphics>
           <position x="2667" y="127"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_4_3">
+      </place>
+      <place id="Ext_Mem_Acc_4_3">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -115,7 +125,8 @@
         <graphics>
           <position x="915" y="479"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_5_3">
+      </place>
+      <place id="Ext_Mem_Acc_5_3">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -125,7 +136,8 @@
         <graphics>
           <position x="1611" y="127"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_1_4">
+      </place>
+      <place id="Ext_Mem_Acc_1_4">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -135,7 +147,8 @@
         <graphics>
           <position x="923" y="831"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_3_4">
+      </place>
+      <place id="Ext_Mem_Acc_3_4">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -145,7 +158,8 @@
         <graphics>
           <position x="1616" y="831"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_2_4">
+      </place>
+      <place id="Ext_Mem_Acc_2_4">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -155,7 +169,8 @@
         <graphics>
           <position x="1948" y="4235"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_1_5">
+      </place>
+      <place id="Ext_Mem_Acc_1_5">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -165,7 +180,8 @@
         <graphics>
           <position x="1226" y="1887"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_5_4">
+      </place>
+      <place id="Ext_Mem_Acc_5_4">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -175,7 +191,8 @@
         <graphics>
           <position x="1802" y="1183"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_3_5">
+      </place>
+      <place id="Ext_Mem_Acc_3_5">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -185,7 +202,8 @@
         <graphics>
           <position x="1237" y="1535"/>
         </graphics>
-      </place><place id="Ext_Mem_Acc_2_5">
+      </place>
+      <place id="Ext_Mem_Acc_2_5">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -195,7 +213,8 @@
         <graphics>
           <position x="2658" y="1535"/>
         </graphics>
-      </place><place id="Ext_Bus">
+      </place>
+      <place id="Ext_Bus">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -211,7 +230,8 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="Ext_Mem_Acc_4_5">
+      </place>
+      <place id="Ext_Mem_Acc_4_5">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -221,7 +241,8 @@
         <graphics>
           <position x="991" y="479"/>
         </graphics>
-      </place><place id="Memory_2">
+      </place>
+      <place id="Memory_2">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -237,7 +258,8 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="Memory_1">
+      </place>
+      <place id="Memory_1">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -253,7 +275,8 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="Memory_4">
+      </place>
+      <place id="Memory_4">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -269,7 +292,8 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="Memory_3">
+      </place>
+      <place id="Memory_3">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -285,7 +309,8 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="Active_1">
+      </place>
+      <place id="Active_1">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -301,7 +326,8 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="Memory_5">
+      </place>
+      <place id="Memory_5">
         <name>
           <graphics>
             <offset x="64" y="2"/>
@@ -317,7 +343,8 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="Active_3">
+      </place>
+      <place id="Active_3">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -333,7 +360,8 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="Active_2">
+      </place>
+      <place id="Active_2">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -349,7 +377,8 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="Queue_1">
+      </place>
+      <place id="Queue_1">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -359,7 +388,8 @@
         <graphics>
           <position x="1007" y="2063"/>
         </graphics>
-      </place><place id="Queue_2">
+      </place>
+      <place id="Queue_2">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -369,7 +399,8 @@
         <graphics>
           <position x="2339" y="3863"/>
         </graphics>
-      </place><place id="Active_4">
+      </place>
+      <place id="Active_4">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -385,7 +416,8 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="Active_5">
+      </place>
+      <place id="Active_5">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -401,7 +433,8 @@
           </graphics>
           <text>1</text>
         </initialMarking>
-      </place><place id="Queue_5">
+      </place>
+      <place id="Queue_5">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -411,7 +444,8 @@
         <graphics>
           <position x="1565" y="1359"/>
         </graphics>
-      </place><place id="OwnMemAcc_1">
+      </place>
+      <place id="OwnMemAcc_1">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -421,7 +455,8 @@
         <graphics>
           <position x="1611" y="2063"/>
         </graphics>
-      </place><place id="Queue_3">
+      </place>
+      <place id="Queue_3">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -431,7 +466,8 @@
         <graphics>
           <position x="1502" y="2963"/>
         </graphics>
-      </place><place id="Queue_4">
+      </place>
+      <place id="Queue_4">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -441,7 +477,8 @@
         <graphics>
           <position x="1041" y="655"/>
         </graphics>
-      </place><place id="OwnMemAcc_4">
+      </place>
+      <place id="OwnMemAcc_4">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -451,7 +488,8 @@
         <graphics>
           <position x="2088" y="655"/>
         </graphics>
-      </place><place id="OwnMemAcc_5">
+      </place>
+      <place id="OwnMemAcc_5">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -461,7 +499,8 @@
         <graphics>
           <position x="1369" y="1359"/>
         </graphics>
-      </place><place id="OwnMemAcc_2">
+      </place>
+      <place id="OwnMemAcc_2">
         <name>
           <graphics>
             <offset x="0" y="0"/>
@@ -471,7 +510,8 @@
         <graphics>
           <position x="2486" y="3809"/>
         </graphics>
-      </place><place id="OwnMemAcc_3">
+      </place>
+      <place id="OwnMemAcc_3">
         <name>
           <graphics>
             <offset x="0" y="0"/>

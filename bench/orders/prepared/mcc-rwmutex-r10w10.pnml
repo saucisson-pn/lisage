@@ -15,123 +15,172 @@
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p10</text></name></place><place id="p30"><name><text>p30</text></name></place><place id="p11">
+      <name><text>p10</text></name></place>
+      <place id="p30"><name><text>p30</text></name></place>
+      <place id="p11">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p11</text></name></place><place id="p31"><name><text>p31</text></name></place><place id="p2">
+      <name><text>p11</text></name></place>
+      <place id="p31"><name><text>p31</text></name></place>
+      <place id="p2">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p2</text></name></place><place id="p22"><name><text>p22</text></name></place><place id="p23"><name><text>p23</text></name></place><place id="p3">
+      <name><text>p2</text></name></place>
+      <place id="p22"><name><text>p22</text></name></place>
+      <place id="p23"><name><text>p23</text></name></place>
+      <place id="p3">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p3</text></name></place><place id="p24"><name><text>p24</text></name></place><place id="p4">
+      <name><text>p3</text></name></place>
+      <place id="p24"><name><text>p24</text></name></place>
+      <place id="p4">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p4</text></name></place><place id="p25"><name><text>p25</text></name></place><place id="p5">
+      <name><text>p4</text></name></place>
+      <place id="p25"><name><text>p25</text></name></place>
+      <place id="p5">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p5</text></name></place><place id="p26"><name><text>p26</text></name></place><place id="p6">
+      <name><text>p5</text></name></place>
+      <place id="p26"><name><text>p26</text></name></place>
+      <place id="p6">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p6</text></name></place><place id="p27"><name><text>p27</text></name></place><place id="p7">
+      <name><text>p6</text></name></place>
+      <place id="p27"><name><text>p27</text></name></place>
+      <place id="p7">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p7</text></name></place><place id="p28"><name><text>p28</text></name></place><place id="p8">
+      <name><text>p7</text></name></place>
+      <place id="p28"><name><text>p28</text></name></place>
+      <place id="p8">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p8</text></name></place><place id="p29"><name><text>p29</text></name></place><place id="p9">
+      <name><text>p8</text></name></place>
+      <place id="p29"><name><text>p29</text></name></place>
+      <place id="p9">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p9</text></name></place><place id="p1"><name><text>p1</text></name></place><place id="p21">
+      <name><text>p9</text></name></place>
+      <place id="p1"><name><text>p1</text></name></place>
+      <place id="p21">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p21</text></name></place><place id="p12">
+      <name><text>p21</text></name></place>
+      <place id="p12">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p12</text></name></place><place id="p42"><name><text>p42</text></name></place><place id="p13">
+      <name><text>p12</text></name></place>
+      <place id="p42"><name><text>p42</text></name></place>
+      <place id="p13">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p13</text></name></place><place id="p43"><name><text>p43</text></name></place><place id="p14">
+      <name><text>p13</text></name></place>
+      <place id="p43"><name><text>p43</text></name></place>
+      <place id="p14">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p14</text></name></place><place id="p44"><name><text>p44</text></name></place><place id="p15">
+      <name><text>p14</text></name></place>
+      <place id="p44"><name><text>p44</text></name></place>
+      <place id="p15">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p15</text></name></place><place id="p45"><name><text>p45</text></name></place><place id="p16">
+      <name><text>p15</text></name></place>
+      <place id="p45"><name><text>p45</text></name></place>
+      <place id="p16">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p16</text></name></place><place id="p46"><name><text>p46</text></name></place><place id="p17">
+      <name><text>p16</text></name></place>
+      <place id="p46"><name><text>p46</text></name></place>
+      <place id="p17">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p17</text></name></place><place id="p47"><name><text>p47</text></name></place><place id="p18">
+      <name><text>p17</text></name></place>
+      <place id="p47"><name><text>p47</text></name></place>
+      <place id="p18">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p18</text></name></place><place id="p48"><name><text>p48</text></name></place><place id="p19">
+      <name><text>p18</text></name></place>
+      <place id="p48"><name><text>p48</text></name></place>
+      <place id="p19">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p19</text></name></place><place id="p49"><name><text>p49</text></name></place><place id="p20">
+      <name><text>p19</text></name></place>
+      <place id="p49"><name><text>p49</text></name></place>
+      <place id="p20">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p20</text></name></place><place id="p32">
+      <name><text>p20</text></name></place>
+      <place id="p32">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p32</text></name></place><place id="p33">
+      <name><text>p32</text></name></place>
+      <place id="p33">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p33</text></name></place><place id="p34">
+      <name><text>p33</text></name></place>
+      <place id="p34">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p34</text></name></place><place id="p35">
+      <name><text>p34</text></name></place>
+      <place id="p35">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p35</text></name></place><place id="p36">
+      <name><text>p35</text></name></place>
+      <place id="p36">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p36</text></name></place><place id="p37">
+      <name><text>p36</text></name></place>
+      <place id="p37">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p37</text></name></place><place id="p38">
+      <name><text>p37</text></name></place>
+      <place id="p38">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p38</text></name></place><place id="p39">
+      <name><text>p38</text></name></place>
+      <place id="p39">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p39</text></name></place><place id="p40">
+      <name><text>p39</text></name></place>
+      <place id="p40">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p40</text></name></place><place id="p41">
+      <name><text>p40</text></name></place>
+      <place id="p41">
         <initialMarking>
           <text>1</text>
         </initialMarking>
-      <name><text>p41</text></name></place><place id="p50"><name><text>p50</text></name></place>
+      <name><text>p41</text></name></place>
+      <place id="p50"><name><text>p50</text></name></place>
       <transition id="t1"><name><text>t1</text></name></transition>
       <transition id="t10"><name><text>t10</text></name></transition>
       <transition id="t11"><name><text>t11</text></name></transition>

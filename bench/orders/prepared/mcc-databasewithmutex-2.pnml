@@ -14,169 +14,361 @@
 <name>
 <text>MesBuffReply_2_1</text>
 </name>
-</place><place id="updating_2_1">
+</place>
+<transition id="Update_1_2">
+<name>
+<text>Update_1_2</text>
+</name>
+</transition>
+<place id="updating_2_1">
 <name>
 <text>updating_2_1</text>
 </name>
-</place><place id="RecBuff_2_1">
+</place>
+<place id="RecBuff_2_1">
 <name>
 <text>RecBuff_2_1</text>
 </name>
-</place><place id="Message_2_1">
+</place>
+<transition id="Release_1_2">
+<name>
+<text>Release_1_2</text>
+</name>
+</transition>
+<transition id="Update_2_2">
+<name>
+<text>Update_2_2</text>
+</name>
+</transition>
+<transition id="SendReply_2_2">
+<name>
+<text>SendReply_2_2</text>
+</name>
+</transition>
+<transition id="SendMsg_1_1">
+<name>
+<text>SendMsg_1_1</text>
+</name>
+</transition>
+<transition id="end_update_2_1">
+<name>
+<text>end_update_2_1</text>
+</name>
+</transition>
+<transition id="Start_1_1">
+<name>
+<text>Start_1_1</text>
+</name>
+</transition>
+<transition id="SendMsg_2_1">
+<name>
+<text>SendMsg_2_1</text>
+</name>
+</transition>
+<transition id="Release_2_2">
+<name>
+<text>Release_2_2</text>
+</name>
+</transition>
+<transition id="SendReply_1_2">
+<name>
+<text>SendReply_1_2</text>
+</name>
+</transition>
+<transition id="end_update_1_1">
+<name>
+<text>end_update_1_1</text>
+</name>
+</transition>
+<transition id="Start_2_1">
+<name>
+<text>Start_2_1</text>
+</name>
+</transition>
+<transition id="SendReply_2_1">
+<name>
+<text>SendReply_2_1</text>
+</name>
+</transition>
+<transition id="Release_1_1">
+<name>
+<text>Release_1_1</text>
+</name>
+</transition>
+<place id="Message_2_1">
 <name>
 <text>Message_2_1</text>
 </name>
-</place><place id="WaitMutex_1_1">
+</place>
+<transition id="SendReply_1_1">
+<name>
+<text>SendReply_1_1</text>
+</name>
+</transition>
+<place id="WaitMutex_1_1">
 <name>
 <text>WaitMutex_1_1</text>
 </name>
-</place><place id="Modify_1_1">
+</place>
+<transition id="end_update_1_2">
+<name>
+<text>end_update_1_2</text>
+</name>
+</transition>
+<place id="Modify_1_1">
 <name>
 <text>Modify_1_1</text>
 </name>
-</place><place id="all_passive_2">
+</place>
+<transition id="Release_2_1">
+<name>
+<text>Release_2_1</text>
+</name>
+</transition>
+<transition id="Start_2_2">
+<name>
+<text>Start_2_2</text>
+</name>
+</transition>
+<place id="all_passive_2">
 <name>
 <text>all_passive_2</text>
 </name>
 <initialMarking>
 <text>1</text>
 </initialMarking>
-</place><place id="RecBuff_2_2">
+</place>
+<transition id="Change_1_2">
+<name>
+<text>Change_1_2</text>
+</name>
+</transition>
+<place id="RecBuff_2_2">
 <name>
 <text>RecBuff_2_2</text>
 </name>
-</place><place id="updating_2_2">
+</place>
+<transition id="Acquire_2_1">
+<name>
+<text>Acquire_2_1</text>
+</name>
+</transition>
+<transition id="SendMsg_2_2">
+<name>
+<text>SendMsg_2_2</text>
+</name>
+</transition>
+<place id="updating_2_2">
 <name>
 <text>updating_2_2</text>
 </name>
-</place><place id="MesBuffReply_2_2">
+</place>
+<transition id="Change_2_2">
+<name>
+<text>Change_2_2</text>
+</name>
+</transition>
+<place id="MesBuffReply_2_2">
 <name>
 <text>MesBuffReply_2_2</text>
 </name>
-</place><place id="Message_2_2">
+</place>
+<transition id="end_update_2_2">
+<name>
+<text>end_update_2_2</text>
+</name>
+</transition>
+<place id="Message_2_2">
 <name>
 <text>Message_2_2</text>
 </name>
-</place><place id="MesBuffReply_1_2">
+</place>
+<transition id="SendMsg_1_2">
+<name>
+<text>SendMsg_1_2</text>
+</name>
+</transition>
+<place id="MesBuffReply_1_2">
 <name>
 <text>MesBuffReply_1_2</text>
 </name>
-</place><place id="updating_1_2">
+</place>
+<transition id="Start_1_2">
+<name>
+<text>Start_1_2</text>
+</name>
+</transition>
+<place id="updating_1_2">
 <name>
 <text>updating_1_2</text>
 </name>
-</place><place id="RecBuff_1_2">
+</place>
+<transition id="Acquire_1_1">
+<name>
+<text>Acquire_1_1</text>
+</name>
+</transition>
+<place id="RecBuff_1_2">
 <name>
 <text>RecBuff_1_2</text>
 </name>
-</place><place id="Message_1_2">
+</place>
+<transition id="Update_1_1">
+<name>
+<text>Update_1_1</text>
+</name>
+</transition>
+<transition id="Acquire_2_2">
+<name>
+<text>Acquire_2_2</text>
+</name>
+</transition>
+<place id="Message_1_2">
 <name>
 <text>Message_1_2</text>
 </name>
-</place><place id="Modify_2_2">
+</place>
+<transition id="Update_2_1">
+<name>
+<text>Update_2_1</text>
+</name>
+</transition>
+<place id="Modify_2_2">
 <name>
 <text>Modify_2_2</text>
 </name>
-</place><place id="WaitMutex_2_2">
+</place>
+<transition id="Acquire_1_2">
+<name>
+<text>Acquire_1_2</text>
+</name>
+</transition>
+<transition id="Change_2_1">
+<name>
+<text>Change_2_1</text>
+</name>
+</transition>
+<place id="WaitMutex_2_2">
 <name>
 <text>WaitMutex_2_2</text>
 </name>
-</place><place id="WaitMutex_1_2">
+</place>
+<place id="WaitMutex_1_2">
 <name>
 <text>WaitMutex_1_2</text>
 </name>
-</place><place id="Modify_1_2">
+</place>
+<place id="Modify_1_2">
 <name>
 <text>Modify_1_2</text>
 </name>
-</place><place id="Acknowledge_2_2">
+</place>
+<place id="Acknowledge_2_2">
 <name>
 <text>Acknowledge_2_2</text>
 </name>
-</place><place id="Active_1_2">
+</place>
+<place id="Active_1_2">
 <name>
 <text>Active_1_2</text>
 </name>
-</place><place id="RecBuff_1_1">
+</place>
+<place id="RecBuff_1_1">
 <name>
 <text>RecBuff_1_1</text>
 </name>
-</place><place id="updating_1_1">
+</place>
+<place id="updating_1_1">
 <name>
 <text>updating_1_1</text>
 </name>
-</place><place id="all_passive_1">
+</place>
+<place id="all_passive_1">
 <name>
 <text>all_passive_1</text>
 </name>
 <initialMarking>
 <text>1</text>
 </initialMarking>
-</place><place id="MesBuffReply_1_1">
+</place>
+<place id="MesBuffReply_1_1">
 <name>
 <text>MesBuffReply_1_1</text>
 </name>
-</place><place id="Message_1_1">
+</place>
+<place id="Message_1_1">
 <name>
 <text>Message_1_1</text>
 </name>
-</place><place id="Modify_2_1">
+</place>
+<place id="Modify_2_1">
 <name>
 <text>Modify_2_1</text>
 </name>
-</place><place id="WaitMutex_2_1">
+</place>
+<place id="WaitMutex_2_1">
 <name>
 <text>WaitMutex_2_1</text>
 </name>
-</place><place id="Active_2_2">
+</place>
+<place id="Active_2_2">
 <name>
 <text>Active_2_2</text>
 </name>
-</place><place id="Acknowledge_1_2">
+</place>
+<place id="Acknowledge_1_2">
 <name>
 <text>Acknowledge_1_2</text>
 </name>
-</place><place id="Mutex_2">
+</place>
+<place id="Mutex_2">
 <name>
 <text>Mutex_2</text>
 </name>
 <initialMarking>
 <text>1</text>
 </initialMarking>
-</place><place id="all_active_1">
+</place>
+<place id="all_active_1">
 <name>
 <text>all_active_1</text>
 </name>
 <initialMarking>
 <text>1</text>
 </initialMarking>
-</place><place id="Acknowledge_2_1">
+</place>
+<place id="Acknowledge_2_1">
 <name>
 <text>Acknowledge_2_1</text>
 </name>
-</place><place id="Active_1_1">
+</place>
+<place id="Active_1_1">
 <name>
 <text>Active_1_1</text>
 </name>
-</place><place id="all_active_2">
+</place>
+<place id="all_active_2">
 <name>
 <text>all_active_2</text>
 </name>
 <initialMarking>
 <text>1</text>
 </initialMarking>
-</place><place id="Mutex_1">
+</place>
+<place id="Mutex_1">
 <name>
 <text>Mutex_1</text>
 </name>
 <initialMarking>
 <text>1</text>
 </initialMarking>
-</place><place id="Acknowledge_1_1">
+</place>
+<place id="Acknowledge_1_1">
 <name>
 <text>Acknowledge_1_1</text>
 </name>
-</place><place id="Active_2_1">
+</place>
+<place id="Active_2_1">
 <name>
 <text>Active_2_1</text>
 </name>
