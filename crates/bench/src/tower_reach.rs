@@ -187,9 +187,9 @@ pub fn detect_ring_modules(network: &crate::pnml::NetworkPetri) -> Option<(usize
                 ring = false;
             }
         }
-        for k in 0..n {
+        for (k, signature) in signatures.iter_mut().enumerate() {
             if s_idx == Some(k) || t_idx == Some(k) {
-                signatures[k].push(format!(
+                signature.push(format!(
                     "{} -> {}",
                     normalize(&arc.source, k),
                     normalize(&arc.target, k)
