@@ -17,17 +17,17 @@
 #include <stddef.h>
 
 typedef struct {
-    char id[128];
+    char id[256];
     unsigned long initial_marking;
 } PnmlPlace;
 
 typedef struct {
-    char id[128];
+    char id[256];
 } PnmlTransition;
 
 typedef struct {
-    char source[128];
-    char target[128];
+    char source[256];
+    char target[256];
     unsigned long weight;
 } PnmlArc;
 
