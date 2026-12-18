@@ -175,6 +175,16 @@ def prepare(model_path: Path, out_dir: Path) -> tuple[str, str]:
     return choice, f"span={span}"
 
 
+def write_variants(model_path: Path, out_dir: Path) -> None:
+    """All candidate orders as prepared files (for cmp-3 per-tool optimal)."""
+    text, places, arcs, trans = parse(model_path)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for name, order in (("doc", order_doc(places, arcs, trans)),
+                        ("bfs", order_bfs(places, arcs, trans)),
+                        ("mindeg", order_mindeg(places, arcs, trans))):
+        (out_dir / f"{model_path.stem}.{name}.pnml").write_text(reorder_pnml(text, places, order))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
@@ -194,6 +204,7 @@ def main() -> int:
         return 1
     for model in models:
         choice, info = prepare(model, OUT)
+        write_variants(model, REPO / "bench" / "orders" / "variants")
         print(f"{model.name}: order={choice} {info}")
     if args.check:
         done = subprocess.run(["git", "status", "--porcelain", str(OUT)],
