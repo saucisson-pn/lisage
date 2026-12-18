@@ -1,0 +1,13 @@
+# Review bundle exclusions (gabarit >= 0.13.0, ADR-0025): the globs below
+# are never passed to the reviewer sessions, on top of the always-excluded
+# test trees (R8: **/tests/**).
+[review]
+exclude = [
+    # benchmark data: deposits, traces, results
+    "bench-results/**",
+    "crates/bench/models/**",
+    # vendored third-party sources pinned by SHA (data, not reviewable code)
+    "docker/libsdd/libsdd-src/**",
+    # test trees (R8) - restated explicitly for clarity
+    "**/tests/**",
+]
