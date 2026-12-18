@@ -139,7 +139,10 @@ int run(const char *charge, const char *tool_name) {
   using obuilder = sdd::order_builder<conf>;
 
   PnmlNet net;
-  if (pnml_mini_parse(&net) != 0) return 1;
+  // Multi-valued lane: values are token counts (flat_set<unsigned>), so
+  // non-1-safe models and weighted arcs are in scope - unlike the
+  // boolean witnesses, which keep the strict 1-safe parse.
+  if (pnml_mini_parse_multi(&net) != 0) return 1;
   const int p = (int)net.place_count;
 
   // Library initialization, outside the measured block. The manager lives
@@ -165,10 +168,10 @@ int run(const char *charge, const char *tool_name) {
 #endif
   order ord{ob};
 
-  // Initial marking: each place level maps to {marking}.
+  // Initial marking: each place level maps to {token count} (multi-valued).
   SDD m0{ord, [&](const typename conf::Identifier &id) {
     const int index = place_index<conf>(id);
-    return flat_set{(unsigned int)(net.places[index].initial_marking ? 1 : 0)};
+    return flat_set{(unsigned int)net.places[index].initial_marking};
   }};
 
   // One homomorphism per transition, pnmc firing_rule style: post arcs
@@ -181,11 +184,11 @@ int run(const char *charge, const char *tool_name) {
     for (size_t a = 0; a < net.arc_count; a++) {
       if (strcmp(net.arcs[a].target, net.transitions[t].id) == 0) {
         long index = pnml_mini_place_index(&net, net.arcs[a].source);
-        if (index >= 0) pre_arcs.emplace_back(index, 1u);
+        if (index >= 0) pre_arcs.emplace_back(index, (unsigned int)net.arcs[a].weight);
       }
       if (strcmp(net.arcs[a].source, net.transitions[t].id) == 0) {
         long index = pnml_mini_place_index(&net, net.arcs[a].target);
-        if (index >= 0) post_arcs.emplace_back(index, 1u);
+        if (index >= 0) post_arcs.emplace_back(index, (unsigned int)net.arcs[a].weight);
       }
     }
     auto by_position_desc = [&](const std::pair<long, unsigned int> &lhs,

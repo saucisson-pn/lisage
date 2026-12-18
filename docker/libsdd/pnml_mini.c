@@ -37,7 +37,7 @@ static int tag_attribute(const char *tag, const char *name, char *out, size_t ou
     return 1;
 }
 
-/* Finds the inner text of <initialMarking><text>N</text></initialMarking>
+/* Finds the inner text of <initialMarking>...<text>N</text>...</initialMarking>
  * within the place element body [body, body_end). */
 static unsigned long place_initial_marking(const char *body, const char *body_end) {
     const char *tag = strstr(body, "<initialMarking>");
@@ -48,7 +48,24 @@ static unsigned long place_initial_marking(const char *body, const char *body_en
     return strtoul(text, NULL, 10);
 }
 
-int pnml_mini_parse(PnmlNet *net) {
+/* Arc weight of one arc element: the weight="W" attribute of the tag,
+ * else the <inscription>...<text>W</text> child, else 1. `tag_end`
+ * points at the '>' closing the arc tag; a self-closing tag ("/>") has
+ * no inscription child. */
+static unsigned long arc_weight(const char *tag, const char *tag_end) {
+    char raw[32];
+    if (tag_attribute(tag, "weight", raw, sizeof raw)) return strtoul(raw, NULL, 10);
+    if (tag_end >= tag && tag_end[-1] == '/') return 1; /* self-closing */
+    const char *close = strstr(tag_end, "</arc>");
+    if (!close) return 1;
+    const char *tag_open = strstr(tag_end, "<inscription>");
+    if (!tag_open || tag_open >= close) return 1;
+    const char *text = strstr(tag_open, "<text>");
+    if (!text || text >= close) return 1;
+    return strtoul(text + strlen("<text>"), NULL, 10);
+}
+
+static int pnml_mini_parse_impl(PnmlNet *net, int allow_unsafe) {
     char *doc = read_all_stdin();
     if (!doc) return 2;
     memset(net, 0, sizeof *net);
@@ -72,7 +89,7 @@ int pnml_mini_parse(PnmlNet *net) {
         const char *close = strstr(body, "</place>");
         if (!close) return 2;
         place->initial_marking = place_initial_marking(body, close);
-        if (place->initial_marking > 1) {
+        if (!allow_unsafe && place->initial_marking > 1) {
             fprintf(stderr, "pnml_mini: model is not 1-safe (place %s has %lu tokens)\n",
                     place->id, place->initial_marking);
             return 2;
@@ -103,10 +120,11 @@ int pnml_mini_parse(PnmlNet *net) {
         PnmlArc *arc = &net->arcs[net->arc_count];
         if (!tag_attribute(cursor, "source", arc->source, sizeof arc->source)) return 2;
         if (!tag_attribute(cursor, "target", arc->target, sizeof arc->target)) return 2;
+        const char *tag_end = strchr(cursor, '>');
+        if (!tag_end) return 2;
+        arc->weight = arc_weight(cursor, tag_end);
         net->arc_count++;
-        cursor = strchr(cursor, '>');
-        if (!cursor) return 2;
-        cursor++;
+        cursor = tag_end + 1;
     }
     free(doc);
     /* Parser bound only. The lanes that keep places in u64 bitmasks
@@ -118,6 +136,14 @@ int pnml_mini_parse(PnmlNet *net) {
         return 2;
     }
     return 0;
+}
+
+int pnml_mini_parse(PnmlNet *net) {
+    return pnml_mini_parse_impl(net, 0);
+}
+
+int pnml_mini_parse_multi(PnmlNet *net) {
+    return pnml_mini_parse_impl(net, 1);
 }
 
 long pnml_mini_place_index(const PnmlNet *net, const char *id) {

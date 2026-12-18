@@ -194,14 +194,158 @@ fn bench_flat(n: u64, rep: usize, model_dir: &str) {
     );
 }
 
+/// CTL reachability (EF) on the *real* P/T net, at the n where the
+/// explicit marking domain is tractable: forward BFS for R, then a
+/// backward BFS over the net's own transition relation for
+/// EF(eating_0) and EF(eating_0 and eating_1). This is the same
+/// semantics libsdd evaluates symbolically; the materialized form's EX
+/// is the cell-automaton transposition (oracle-tested in its own
+/// domain) and is not the net's transition relation.
+fn bench_ctl(n: u64, rep: usize, model_dir: &str) {
+    use lisage_bench::pnml::{NodeId, PlaceId};
+    use std::collections::{HashMap, HashSet, VecDeque};
+
+    let path = format!("{model_dir}/philosophers-n{n}.pnml");
+    let net = load_pnml_network(&path).expect("net");
+    let initial: Vec<u64> = net
+        .places
+        .iter()
+        .map(|place| place.initial_marking)
+        .collect();
+    // Per-transition pre/post place index lists (unit-weight philosophers).
+    let mut pre: Vec<Vec<usize>> = vec![Vec::new(); net.transition_count()];
+    let mut post: Vec<Vec<usize>> = vec![Vec::new(); net.transition_count()];
+    for arc in &net.arcs {
+        match (&arc.source, &arc.target) {
+            (NodeId::Place(src), NodeId::Transition(tgt)) => {
+                let t = net
+                    .transitions
+                    .iter()
+                    .position(|tr| &tr.identifier == tgt)
+                    .expect("transition");
+                let s = net.place_index(src).expect("place");
+                pre[t].push(s);
+            }
+            (NodeId::Transition(src), NodeId::Place(tgt)) => {
+                let t = net
+                    .transitions
+                    .iter()
+                    .position(|tr| &tr.identifier == src)
+                    .expect("transition");
+                let s = net.place_index(tgt).expect("place");
+                post[t].push(s);
+            }
+            _ => {}
+        }
+    }
+    let fire = |m: &[u64], t: usize| -> Option<Vec<u64>> {
+        if pre[t].iter().any(|&i| m[i] == 0) {
+            return None;
+        }
+        let mut next = m.to_vec();
+        for &i in &pre[t] {
+            next[i] -= 1;
+        }
+        for &i in &post[t] {
+            next[i] += 1;
+        }
+        Some(next)
+    };
+
+    // Forward BFS: the reachable set R, indexed, with the edge list
+    // kept so the backward EF pass is linear in the edges.
+    let started = Instant::now();
+    let mut ids: HashMap<Vec<u64>, u32> = HashMap::new();
+    let mut states: Vec<Vec<u64>> = Vec::new();
+    let mut forward: Vec<Vec<u32>> = Vec::new();
+    let mut queue: VecDeque<u32> = VecDeque::new();
+    ids.insert(initial.clone(), 0);
+    states.push(initial.clone());
+    forward.push(Vec::new());
+    queue.push_back(0);
+    while let Some(id) = queue.pop_front() {
+        let marking = states[id as usize].clone();
+        for t in 0..net.transition_count() {
+            if let Some(next) = fire(&marking, t) {
+                let next_id = *ids.entry(next.clone()).or_insert_with(|| {
+                    states.push(next);
+                    forward.push(Vec::new());
+                    queue.push_back(states.len() as u32 - 1);
+                    states.len() as u32 - 1
+                });
+                forward[id as usize].push(next_id);
+            }
+        }
+    }
+    let build_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let total = states.len() as u64;
+    let reverse: Vec<Vec<u32>> = {
+        let mut rev: Vec<Vec<u32>> = vec![Vec::new(); states.len()];
+        for (src, outs) in forward.iter().enumerate() {
+            for &dst in outs {
+                rev[dst as usize].push(src as u32);
+            }
+        }
+        rev
+    };
+
+    // Backward BFS over the real relation for EF(phi) cap R.
+    let ef_count = |prop: &dyn Fn(&[u64]) -> bool| -> (u64, f64) {
+        let started = Instant::now();
+        let mut seen: HashSet<u32> = states
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| prop(m))
+            .map(|(i, _)| i as u32)
+            .collect();
+        let mut frontier: Vec<u32> = seen.iter().copied().collect();
+        while let Some(target) = frontier.pop() {
+            for &predecessor in &reverse[target as usize] {
+                if seen.insert(predecessor) {
+                    frontier.push(predecessor);
+                }
+            }
+        }
+        (seen.len() as u64, started.elapsed().as_secs_f64() * 1000.0)
+    };
+
+    let eat0 = net
+        .place_index(&PlaceId("eating_0".to_string()))
+        .expect("eating_0");
+    let eat1 = net
+        .place_index(&PlaceId("eating_1".to_string()))
+        .expect("eating_1");
+    let is_eat0 = |m: &[u64]| m[eat0] >= 1;
+    let is_eat01 = |m: &[u64]| m[eat0] >= 1 && m[eat1] >= 1;
+    let (ef_a, ef_a_ms) = ef_count(&is_eat0);
+    let (ef_ab, ef_ab_ms) = ef_count(&is_eat01);
+    println!(
+        "{{\"engine\":\"lisage-explicit-ctl\",\"n\":{n},\"rep\":{rep},\"ctl\":\"EF\",\
+\"satisfactions_R\":{total},\"satisfactions_EF_A_in_R\":{ef_a},\"ef_A_ms\":{ef_a_ms:.3},\
+\"satisfactions_EF_AB_in_R\":{ef_ab},\"ef_AB_ms\":{ef_ab_ms:.3},\"build_ms\":{build_ms:.3},\
+\"verdict_A_covers_R\":{},\"verdict_AB_empty\":{}}}",
+        ef_a == total,
+        ef_ab == 0
+    );
+}
+
 fn main() {
     let mut n_list: Vec<u64> = vec![6, 12, 63, 256, 1024];
     let mut flat_list: Vec<u64> = vec![6, 12];
+    let mut ctl_list: Vec<u64> = Vec::new();
     let mut reps = 3usize;
     let mut model_dir = "crates/bench/models".to_string();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--ctl" => {
+                let raw = args.next().expect("--ctl value");
+                ctl_list = raw
+                    .split(',')
+                    .filter(|part| !part.trim().is_empty())
+                    .map(|part| part.trim().parse().expect("n"))
+                    .collect();
+            }
             "--n" => {
                 n_list = args
                     .next()
@@ -236,6 +380,11 @@ fn main() {
     for &n in &flat_list {
         for rep in 0..reps {
             bench_flat(n, rep, &model_dir);
+        }
+    }
+    for &n in &ctl_list {
+        for rep in 0..reps {
+            bench_ctl(n, rep, &model_dir);
         }
     }
 }
