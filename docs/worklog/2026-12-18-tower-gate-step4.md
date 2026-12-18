@@ -15,16 +15,19 @@
   - Flag: `REACH_TOWER_VERIFY=1` in confrontation; result carries
     `tower_verify` ("ok (<ms>)" / "off"), a mismatch exits FAILURE
     loudly. The bench oracle gate above is untouched.
-  - Overhead measured (debug binary, single runs): n=6 tower 8.1 ms,
-    verify adds 106.7 ms (flat alone 74.6 ms); n=12 tower 7.9 ms,
-    verify adds 1041 ms (flat alone 1026 ms). So the verify costs about
-    one flat-lane round, as designed; the ~1/16-of-flat expectation of
-    the brief is not met at this grain - reported as measured. n=63
-    verify exceeds 120 s in debug; deferred to the release rebuild.
+  - Overhead measured, release binary (single runs): n=6 tower
+    0.64 ms, verify adds 5.46 ms (flat 6.3 ms); n=12 tower 0.60 ms,
+    verify adds 68.1 ms (flat 79.0 ms); n=63 tower 2.7 ms, verify
+    exceeds 60 s (the verify round runs the frontier engine, slower
+    than the saturation-chained flat lane's 28.4 s at n=63). So the
+    verify costs about 0.9x one flat-lane round, as designed; the
+    ~1/16-of-flat expectation of the brief is not met - reported as
+    measured. (Debug numbers: n=6 verify +106.7 ms, n=12 +1041 ms.)
   - `cargo nextest run -p lisage-bench`: 181 passed, 4 skipped
     (pre-existing), 0 failed. New test pins verified 416 == flat 416.
-  - cmp-3 completed meanwhile (CMP3_EXIT=0, table.md + traces.jsonl in
-    bench/results/cmp-3/); the release binary is free to rebuild.
+  - cmp-3 completed (CMP3_EXIT=0) and its results are committed
+    (bench/results/cmp-3/, commit e7b562d); the release binary was
+    rebuilt with steps 1-4 and used for the measurements above.
 - Known limits: verify overhead measured in debug, single runs, not
   medians; release numbers pending the rebuild. Step 5 (tower by
   variable shift) is NOT started - still under reflection per the owner.
