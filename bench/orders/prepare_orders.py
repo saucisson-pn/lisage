@@ -33,6 +33,7 @@ import re
 import sys
 from collections import deque
 from pathlib import Path
+import subprocess
 
 REPO = Path(__file__).resolve().parents[2]
 RAW = REPO / "bench" / "models" / "mcc"
@@ -178,6 +179,15 @@ def main() -> int:
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     models = sorted(RAW.glob("*.pnml")) + sorted(PHIL.glob("philosophers-n*.pnml"))
+    # the philosophers ladder: generate the missing sizes (63, 256, 1024)
+    ladder = REPO / "bench" / "models" / "philosophers"
+    ladder.mkdir(parents=True, exist_ok=True)
+    for n in (63, 256, 1024):
+        target = ladder / f"philosophers-n{n}.pnml"
+        if not target.exists():
+            subprocess.run([sys.executable, "scripts/gen_philosophers_pnml.py", str(n), str(target)],
+                           check=True, cwd=REPO)
+        models.append(target)
     if not models:
         print("no models found", file=sys.stderr)
         return 1
@@ -185,7 +195,6 @@ def main() -> int:
         choice, info = prepare(model, OUT)
         print(f"{model.name}: order={choice} {info}")
     if args.check:
-        import subprocess
         done = subprocess.run(["git", "status", "--porcelain", str(OUT)],
                             capture_output=True, text=True, cwd=REPO)
         if done.stdout.strip():
