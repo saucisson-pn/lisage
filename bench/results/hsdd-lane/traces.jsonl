@@ -1,0 +1,7 @@
+{"lane":"hsdd-lane","n":3,"nodes":637,"satisfactions":20,"time_ms":1.921}
+{"lane":"hsdd-lane","n":4,"nodes":2001,"satisfactions":56,"time_ms":7.383,"oracle":56,"oracle_ok":true}
+{"lane":"hsdd-lane","n":5,"nodes":4580,"satisfactions":152,"time_ms":16.942}
+{"lane":"hsdd-lane","n":6,"nodes":9336,"satisfactions":416,"time_ms":39.689,"oracle":416,"oracle_ok":true}
+{"lane":"hsdd-lane","n":7,"nodes":16571,"satisfactions":1136,"time_ms":85.316}
+{"lane":"hsdd-lane","n":8,"nodes":27398,"satisfactions":3104,"time_ms":232.414,"oracle":3104,"oracle_ok":true}
+{"lane":"hsdd-lane","n":12,"nodes":117354,"satisfactions":172928,"time_ms":1006.156,"oracle":172928,"oracle_ok":true}

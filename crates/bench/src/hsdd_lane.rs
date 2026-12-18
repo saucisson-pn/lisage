@@ -407,6 +407,95 @@ pub fn eval_hom(table: &mut HsddTable, hom: &Hom, x: HsddId) -> HsddId {
     }
 }
 
+
+// ---------------------------------------------------------------------------
+// The philosophers encoding with the shared forks at the enclosing
+// level (the pnmc-style encoding): module i holds (thinking, hungry,
+// eating, fork) at variables 4i..4i+3, module-major order. The wrap:
+// take_forks_i / release_i touch fork_{i-1 mod n} - for i = 0 that is
+// fork_{n-1}, the bottom variable of the order.
+// ---------------------------------------------------------------------------
+
+/// Variable of the thinking place of module i.
+pub fn var_thinking(i: u64) -> u64 {
+    4 * i
+}
+/// Variable of the hungry place of module i.
+pub fn var_hungry(i: u64) -> u64 {
+    4 * i + 1
+}
+/// Variable of the eating place of module i.
+pub fn var_eating(i: u64) -> u64 {
+    4 * i + 2
+}
+/// Variable of the fork place of module i.
+pub fn var_fork(i: u64) -> u64 {
+    4 * i + 3
+}
+
+/// The initial marking: every philosopher thinking, every fork free.
+pub fn initial_marking(table: &mut HsddTable, n: u64) -> HsddId {
+    let mut root = table.one();
+    // Deepest variable first so the literal nodes chain correctly.
+    for i in (0..n).rev() {
+        root = conjoin_literal(table, root, var_fork(i), 1);
+        root = conjoin_literal(table, root, var_eating(i), 0);
+        root = conjoin_literal(table, root, var_hungry(i), 0);
+        root = conjoin_literal(table, root, var_thinking(i), 1);
+    }
+    root
+}
+
+/// The three transitions of module i as local homomorphisms.
+pub fn module_transitions(i: u64, n: u64) -> Vec<Hom> {
+    let previous = (i + n - 1) % n;
+    vec![
+        Hom::Local {
+            pre: vec![(var_thinking(i), 1)],
+            post: vec![(var_hungry(i), 1), (var_thinking(i), 0)],
+        },
+        Hom::Local {
+            pre: vec![
+                (var_hungry(i), 1),
+                (var_fork(i), 1),
+                (var_fork(previous), 1),
+            ],
+            post: vec![
+                (var_eating(i), 1),
+                (var_hungry(i), 0),
+                (var_fork(i), 0),
+                (var_fork(previous), 0),
+            ],
+        },
+        Hom::Local {
+            pre: vec![(var_eating(i), 1)],
+            post: vec![
+                (var_thinking(i), 1),
+                (var_fork(i), 1),
+                (var_fork(previous), 1),
+                (var_eating(i), 0),
+            ],
+        },
+    ]
+}
+
+/// Reachability by homomorphism fixpoint, libsdd-style:
+/// fix( init + sum of the transition images ). Returns the table (for
+/// the storage profile) and the reachability SDD.
+pub fn philosophers_reach_by_hom_fixpoint(n: u64) -> (HsddTable, HsddId) {
+    let mut table = HsddTable::new((0..4 * n).collect());
+    let initial = initial_marking(&mut table, n);
+    let mut step = Hom::Constant(initial);
+    for i in 0..n {
+        for transition in module_transitions(i, n) {
+            step = Hom::Sum(Box::new(step), Box::new(transition));
+        }
+    }
+    let fixpoint = Hom::Fix(Box::new(step));
+    let reach = eval_hom(&mut table, &fixpoint, initial);
+    (table, reach)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
