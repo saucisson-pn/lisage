@@ -806,11 +806,110 @@ pub fn ring_adjacency(cells: &[(u64, u64)]) -> Vec<Vec<bool>> {
     adjacent
 }
 
-/// Set fixpoint on the cycle: each position keeps only the cells
-/// that have a legal predecessor and successor (mod n). Sweeps are
-/// Gauss-Seidel over the positions; the sets only shrink, so the
-/// fixpoint is reached in finitely many sweeps. Returns the per-position
-/// allowed-cell bitmasks - the sheet content of the materialized form.
+/// One Gauss-Seidel sweep over the positions WITHOUT the wrap-around:
+/// each position keeps only the cells that have a legal predecessor
+/// and successor among positions 0..n-1 (the bounds see only inward).
+fn sweep_open_chain(sets: &mut [u32], adjacent: &[Vec<bool>]) {
+    let k = adjacent.len();
+    let n_positions = sets.len();
+    for i in 0..n_positions {
+        let previous = if i == 0 {
+            u32::MAX // the open end: no constraint from the left bound
+        } else {
+            sets[i - 1]
+        };
+        let next = if i + 1 == n_positions {
+            u32::MAX // the open end: no constraint from the right bound
+        } else {
+            sets[i + 1]
+        };
+        let mut allowed = 0u32;
+        for (c, _) in (0..k).enumerate() {
+            let has_previous = (0..k).any(|p| previous & (1 << p) != 0 && adjacent[p][c]);
+            let has_next = (0..k).any(|s| next & (1 << s) != 0 && adjacent[c][s]);
+            if has_previous && has_next {
+                allowed |= 1 << c;
+            }
+        }
+        sets[i] &= allowed;
+    }
+}
+
+/// The closure phase (step 3): the explicit set derived from the arcs
+/// crossing the first/last module seam, applied AT THE BOUNDS. With the
+/// seam active, positions 0 and n-1 constrain each other through the
+/// wrap-around pair; with an empty closure (a chain) the phase is a
+/// no-op and the net is an open chain. Returns whether anything changed.
+fn apply_closure_at_bounds(sets: &mut [u32], adjacent: &[Vec<bool>], seam_active: bool) -> bool {
+    if !seam_active || sets.len() < 2 {
+        return false;
+    }
+    let k = adjacent.len();
+    let n_positions = sets.len();
+    let first = sets[0];
+    let last = sets[n_positions - 1];
+    let mut changed = false;
+    // Position 0 sees its left neighbor = position n-1 (the seam).
+    let mut allowed0 = 0u32;
+    for (c, _) in (0..k).enumerate() {
+        let has_previous = (0..k).any(|p| last & (1 << p) != 0 && adjacent[p][c]);
+        let has_next = (0..k).any(|s| sets[1] & (1 << s) != 0 && adjacent[c][s]);
+        if has_previous && has_next {
+            allowed0 |= 1 << c;
+        }
+    }
+    let restricted0 = first & allowed0;
+    changed |= restricted0 != first;
+    sets[0] = restricted0;
+    // Position n-1 sees its right neighbor = position 0 (the seam).
+    let mut allowed_last = 0u32;
+    for (c, _) in (0..k).enumerate() {
+        let has_previous = (0..k).any(|p| sets[n_positions - 2] & (1 << p) != 0 && adjacent[p][c]);
+        let has_next = (0..k).any(|s| sets[0] & (1 << s) != 0 && adjacent[c][s]);
+        if has_previous && has_next {
+            allowed_last |= 1 << c;
+        }
+    }
+    let restricted_last = last & allowed_last;
+    changed |= restricted_last != last;
+    sets[n_positions - 1] = restricted_last;
+    changed
+}
+
+/// Set fixpoint on the cycle, phased (step 3): each round is one
+/// open-chain sweep followed by the explicit closure phase at the
+/// bounds; the loop stops when a full round changes nothing. The sets
+/// only shrink, so the fixpoint is reached in finitely many rounds.
+/// `seam_active` comes from the certificate's closure set (the actual
+/// arcs crossing the 0/n-1 seam), never from `n`. Returns the
+/// per-position allowed-cell bitmasks and the round count.
+pub fn closure_sets_phased(
+    adjacent: &[Vec<bool>],
+    n: u64,
+    seam_active: bool,
+) -> Result<(Vec<u32>, usize), ErrorHsdd> {
+    let k = adjacent.len();
+    let n_positions = n as usize;
+    let mut sets: Vec<u32> = vec![(1u32 << k) - 1; n_positions];
+    let mut rounds = 0usize;
+    loop {
+        rounds += 1;
+        let before = sets.clone();
+        sweep_open_chain(&mut sets, adjacent);
+        apply_closure_at_bounds(&mut sets, adjacent, seam_active);
+        if sets == before {
+            return Ok((sets, rounds));
+        }
+        if rounds > n_positions {
+            // Cannot happen on a finite shrinking lattice, but a
+            // non-converging driver is a bug, never a silent loop.
+            return Err(ErrorHsdd::RingSizeOutOfRange(n));
+        }
+    }
+}
+
+/// Legacy wrap-inside-the-sweep fixpoint (pre-step-3), kept for the
+/// differential test: same fixpoint, closure folded into the sweep.
 pub fn closure_sets(adjacent: &[Vec<bool>], n: u64) -> Result<(Vec<u32>, usize), ErrorHsdd> {
     let k = adjacent.len();
     let n_positions = n as usize;
@@ -859,14 +958,28 @@ pub fn saturate_ring_bottom_up(
     if certificate.chain {
         return Err(ErrorHsdd::ChainWithoutClosure);
     }
-    saturate_ring_bottom_up_unchecked(certificate.positions, variant)
+    // Step 3: the closure is an explicit phase of the loop, active iff
+    // the certificate's closure set (the actual arcs crossing the 0/n-1
+    // seam) is non-empty.
+    let seam_active = !certificate.closure_ops.is_empty();
+    saturate_ring_bottom_up_phased(certificate.positions, seam_active, variant)
 }
 
 /// Raw-n variant, kept for tests and internal tooling. The contract
 /// is the one of [`reach_tower_unchecked`]: `n` must come from
-/// [`decompose`], never from the place count alone.
+/// [`decompose`], never from the place count alone. Assumes a closed
+/// ring (seam active) - the legacy wrap-inside-the-sweep fixpoint.
 pub fn saturate_ring_bottom_up_unchecked(
     n: u64,
+    variant: SaturationVariant,
+) -> Result<RingSaturation, ErrorHsdd> {
+    saturate_ring_bottom_up_phased(n, true, variant)
+}
+
+/// The sweep with the closure as an explicit phase at the bounds.
+fn saturate_ring_bottom_up_phased(
+    n: u64,
+    seam_active: bool,
     variant: SaturationVariant,
 ) -> Result<RingSaturation, ErrorHsdd> {
     if !(3..=LIMIT_POSITIONS).contains(&n) {
@@ -875,7 +988,7 @@ pub fn saturate_ring_bottom_up_unchecked(
     let cells = module_cells_by_saturation(variant);
     let k = cells.len();
     let adjacent = ring_adjacency(&cells);
-    let (sets, sweeps) = closure_sets(&adjacent, n)?;
+    let (sets, sweeps) = closure_sets_phased(&adjacent, n, seam_active)?;
     let n_positions = n as usize;
     // Cardinal by forward DP over the positions, keeping the start cell:
     // ways[s][c] = number of chains w_0..w_i with w_0 = s and w_i = c.

@@ -277,3 +277,45 @@ fn test_decompose_certificate_feeds_the_tower() {
         Err(ErrorHsdd::ChainWithoutClosure)
     ));
 }
+
+/// Step 3: the phased sweep (closure as an explicit phase at the
+/// bounds) reaches the SAME fixpoint as the legacy wrap-inside sweep,
+/// in a bounded number of rounds, and the counts stay pinned to the
+/// oracle (416 at n=6, 172928 at n=12).
+#[test]
+fn test_phased_closure_matches_legacy_and_oracle() {
+    use lisage_bench::tower_reach::{
+        closure_sets, closure_sets_phased, decompose, module_cells_by_saturation, ring_adjacency,
+        saturate_ring_bottom_up,
+    };
+    use lisage_bench::saturation::SaturationVariant;
+    for n in [6u64, 12] {
+        let cells = module_cells_by_saturation(SaturationVariant::Chained);
+        let adjacent = ring_adjacency(&cells);
+        let (legacy_sets, legacy_sweeps) = closure_sets(&adjacent, n).expect("legacy fixpoint");
+        let (phased_sets, rounds) =
+            closure_sets_phased(&adjacent, n, true).expect("phased fixpoint");
+        assert_eq!(legacy_sets, phased_sets, "same fixpoint at n={n}");
+        assert!(rounds <= 4, "rounds {rounds} <= 4 at n={n}");
+        assert!(legacy_sweeps <= 4, "legacy sweeps {legacy_sweeps} <= 4 at n={n}");
+
+        let path = format!("models/philosophers-n{n}.pnml");
+        let net = load_pnml_network(&path).expect("parsed");
+        let certificate = decompose(&net).expect("certificate");
+        let sweep = saturate_ring_bottom_up(&certificate, SaturationVariant::Chained)
+            .expect("phased sweep");
+        let oracle = reachable_count(&net).expect("oracle") as u128;
+        let states = match sweep.states {
+            RingCount::Exact(value) => value,
+            other => panic!("expected exact count, got {other:?}"),
+        };
+        assert_eq!(states, oracle, "phased sweep count == oracle at n={n}");
+        assert!(sweep.sweeps_to_fixpoint <= 4);
+    }
+    // philosophers-n6 pinned: 416.
+    let net = load_pnml_network("models/philosophers-n6.pnml").expect("parsed");
+    let certificate = decompose(&net).expect("certificate");
+    let sweep =
+        saturate_ring_bottom_up(&certificate, SaturationVariant::Chained).expect("sweep");
+    assert!(matches!(sweep.states, RingCount::Exact(416)));
+}
