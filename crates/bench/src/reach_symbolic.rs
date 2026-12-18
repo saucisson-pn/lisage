@@ -376,13 +376,21 @@ fn initial_marking(pool: &mut MarkingPool, network: &NetworkPetri) -> Result<Nod
     Ok(initial)
 }
 
-/// Fixpoint: reachable union image-of-reachable, until a sterile round.
+/// Fixpoint over a frontier: only the newly reached markings are imaged
+/// each round. The image memos (per transition) and the union memo
+/// persist across rounds - nodes are interned, so a memo entry stays
+/// valid forever and every node is processed once per transition in
+/// total, not once per round.
 fn fixpoint(
     pool: &mut MarkingPool,
     weights: &[(Vec<u64>, Vec<u64>)],
     initial: NodeId,
 ) -> Result<NodeId, ChargeError> {
     let mut reachable = initial;
+    let mut frontier = initial;
+    let mut image_memos: Vec<BTreeMap<NodeId, NodeId>> =
+        weights.iter().map(|_| BTreeMap::new()).collect();
+    let mut union_memo: BTreeMap<(NodeId, NodeId), NodeId> = BTreeMap::new();
     let mut iterations = 0u32;
     loop {
         iterations += 1;
@@ -395,17 +403,17 @@ fn fixpoint(
             });
         }
         let mut image_union = terminal(pool, false);
-        for (pre, post) in weights {
-            let mut memo = BTreeMap::new();
-            let image = image(pool, reachable, pre, post, &mut memo)?;
-            let mut union_memo = BTreeMap::new();
+        for (index, (pre, post)) in weights.iter().enumerate() {
+            let image = image(pool, frontier, pre, post, &mut image_memos[index])?;
             image_union = union(pool, image_union, image, &mut union_memo);
         }
-        let mut union_memo = BTreeMap::new();
         let next = union(pool, reachable, image_union, &mut union_memo);
         if next == reachable {
             break;
         }
+        // The next frontier is the image union itself: already visited
+        // nodes are memoized, so the re-image is free.
+        frontier = image_union;
         reachable = next;
     }
     Ok(reachable)

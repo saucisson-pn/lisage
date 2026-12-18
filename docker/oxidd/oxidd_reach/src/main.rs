@@ -298,9 +298,15 @@ fn main() -> AllocResult<()> {
 
         // visited depends only on the p current variables: the count over
         // all 2p levels is the reachable count times 2^p.
-        let mut cache = SatCountCache::<u64, std::collections::hash_map::RandomState>::default();
-        let minterms = visited.sat_count::<u64, std::collections::hash_map::RandomState>(VARIABLES_PER_PLACE * place_count, &mut cache);
-        let satisfactions = minterms / (1u64 << place_count);
+        // u128: at 2p = 64 levels the minterm count reaches
+        // reachable * 2^32, and the intermediate 2^64 scale overflows u64.
+        let mut cache = SatCountCache::<u128, std::collections::hash_map::RandomState>::default();
+        let minterms = visited
+            .sat_count::<u128, std::collections::hash_map::RandomState>(
+                VARIABLES_PER_PLACE * place_count,
+                &mut cache,
+            );
+        let satisfactions = minterms / (1u128 << place_count);
         let nodes = visited.node_count();
         let time_ms = start.elapsed().as_secs_f64() * 1000.0;
         Ok((satisfactions, nodes, time_ms))
