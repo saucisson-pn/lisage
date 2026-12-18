@@ -89,7 +89,10 @@ pub fn reach_tower(n: u64) -> Result<TowerReach, ErrorHsdd> {
 /// into replicated modules of `module_size` contiguous places when
 /// the place count is a multiple of it (the philosophers ring is the
 /// module of 4: three states + one fork). General pipeline parameter,
-/// not a hard-coded model name.
+/// not a hard-coded model name. Kept as a pure helper for tests
+/// (tests/tower.rs); the confrontation tower lane deliberately does
+/// NOT use it as a fallback - only structural detection qualifies a net.
+#[allow(dead_code)]
 pub fn tower_ring_size(place_count: usize, module_size: usize) -> Option<u64> {
     if module_size == 0 || !place_count.is_multiple_of(module_size) {
         return None;
