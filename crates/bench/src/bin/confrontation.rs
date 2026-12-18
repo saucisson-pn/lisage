@@ -129,19 +129,49 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         // into replicated modules of 4 places (the ring), the reachable
         // set is represented by the constant-size tower and counted by
         // structural folds; the flat oracle still cross-checks the count.
+        // The gate's verdict is reported in the result as `tower_gate`.
+        let mut tower_gate = String::new();
         if representation == "tower" || representation == "tower-sweep" {
-            // The tower's cell encoding is the philosophers module, so the
-            // lane fires only when the net is *structurally* a ring of
-            // replicated modules of 4 places (shifted-signature detection).
-            // No place-count fallback: a net whose place count is divisible
+            // Step-1 gate, loud and early: every transition is classified
+            // in module coordinates. A non-local footprint is an immediate
+            // explicit error, never a silent count; a chain (empty closure)
+            // or a non-ring net falls back to the flat lanes with the
+            // fallback announced in the trace and the result. No
+            // place-count fallback: a net whose place count is divisible
             // by 4 is not thereby a ring, and the tower closure on a
             // non-ring counts wrong (caught by the explicit oracle on
-            // egfr-020 / simpleloadbal-2). Non-rings fall through to the
-            // flat lanes below.
-            let detected = lisage_bench::tower_reach::detect_ring_modules(&network)
-                .filter(|(module_size, _)| *module_size == 4)
-                .map(|(_, n)| n);
-            if let Some(n) = detected {
+            // egfr-020 / simpleloadbal-2).
+            use lisage_bench::tower_reach::DecompositionError;
+            let gate = lisage_bench::tower_reach::classify_transitions(&network);
+            let n = match &gate {
+                Err(DecompositionError::NonLocalFootprint { .. }) => {
+                    eprintln!("confrontation: tower lane refused: {gate:?}");
+                    return ExitCode::FAILURE;
+                }
+                Ok(classification) if classification.chain => {
+                    tower_gate = "chain: empty closure, announced flat-lane fallback".to_string();
+                    eprintln!(
+                        "confrontation: tower lane: chain (empty closure), announced flat-lane fallback"
+                    );
+                    None
+                }
+                Ok(_) => match lisage_bench::tower_reach::tower_ring_positions(&network) {
+                    Some(n) => Some(n),
+                    None => {
+                        tower_gate =
+                            "not a ring of 4-place modules, announced flat-lane fallback"
+                                .to_string();
+                        eprintln!("confrontation: tower lane: {tower_gate}");
+                        None
+                    }
+                },
+                Err(_) => {
+                    tower_gate = "not module-partitionable, announced flat-lane fallback".to_string();
+                    eprintln!("confrontation: tower lane: {tower_gate}");
+                    None
+                }
+            };
+            if let Some(n) = n {
                 // tower-sweep: the bottom-up saturation on the cyclic
                 // controller (module derived by the generalist engine,
                 // position sweeps with the wrap-around closure) instead of
@@ -325,8 +355,13 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
         let _ = started;
+        let tower_gate = if tower_gate.is_empty() {
+            "none".to_string()
+        } else {
+            tower_gate
+        };
         println!(
-            "{{\"tool\":\"lisage\",\"variant\":\"{}\",\"representation\":\"{}\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"charge\":\"{}\",\"parameters\":{{\"model\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+            "{{\"tool\":\"lisage\",\"variant\":\"{}\",\"representation\":\"{}\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"charge\":\"{}\",\"parameters\":{{\"model\":\"{}\"}},\"time_ms\":{:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{},\"tower_gate\":\"{tower_gate}\"}}",
             charge.variant(),
             representation,
             charge.label(),

@@ -88,6 +88,91 @@ fn test_detect_ring_modules_on_the_net() {
     assert_eq!(detect_ring_modules(&erk), None);
 }
 
+/// The checked tower entry point refuses nets that are not structurally
+/// rings of 4-place modules - even when the place count is divisible
+/// by 4. egfr-020 (40 places, non-ring) is the regression case: its
+/// raw-n tower count was wrong (23168 vs the true 4200). Only
+/// structural detection qualifies a net.
+#[test]
+fn test_tower_ring_positions_is_detection_only() {
+    use lisage_bench::tower_reach::tower_ring_positions;
+    let phil = load_pnml_network("models/philosophers-n6.pnml").expect("parsed");
+    assert_eq!(tower_ring_positions(&phil), Some(6));
+    let erk = load_pnml_network("models/erk-000001.pnml").expect("parsed");
+    assert_eq!(tower_ring_positions(&erk), None);
+    // 4-divisible non-ring: the place count must NOT qualify the net.
+    let egfr = load_pnml_network("../../bench/models/mcc/mcc-egfr-020.pnml").expect("parsed");
+    assert_eq!(egfr.place_count() % 4, 0, "egfr-020 is the 4-divisible case");
+    assert_eq!(tower_ring_positions(&egfr), None);
+}
+
+/// Step-1 gate: on the philosophers ring every transition is classified
+/// in O(|T|); only the transitions crossing the 0/n-1 seam (take_forks_0,
+/// release_0) are Closure, the rest Local, and the ring is not a chain.
+#[test]
+fn test_classify_transitions_on_the_ring() {
+    use lisage_bench::tower_reach::{DecompositionError, classify_transitions};
+    let phil = load_pnml_network("models/philosophers-n6.pnml").expect("parsed");
+    let classification = classify_transitions(&phil).expect("classified");
+    assert_eq!(classification.module_size, 4);
+    assert_eq!(classification.positions, 6);
+    assert!(!classification.chain);
+    let closure_ids: Vec<&str> = classification
+        .closure
+        .iter()
+        .map(|(id, _)| id.as_str())
+        .collect();
+    assert_eq!(closure_ids, ["take_forks_0", "release_0"]);
+    assert_eq!(classification.local.len(), 3 * 6 - 2);
+    // egfr-020 is refused by structure (non-local footprint), never by
+    // a name list.
+    let egfr = load_pnml_network("../../bench/models/mcc/mcc-egfr-020.pnml").expect("parsed");
+    assert!(matches!(
+        classify_transitions(&egfr),
+        Err(DecompositionError::NonLocalFootprint { .. }) | Err(DecompositionError::NotIndexed)
+    ));
+}
+
+/// Step-1 gate: a 3-module chain (no arc across the 2/0 seam) classifies
+/// with an empty closure and is reported as a chain.
+#[test]
+fn test_classify_transitions_reports_a_chain() {
+    use lisage_bench::pnml::{NetworkPetri, PnmlDocument};
+    use lisage_bench::tower_reach::classify_transitions;
+    let mut pnml = String::from("<?xml version=\"1.0\"?><pnml><net id=\"chain\"><page id=\"pg\">");
+    for module in 0..3 {
+        for place in 0..4 {
+            pnml.push_str(&format!(
+                "<place id=\"p{place}_{module}\"><initialMarking><text>0</text></initialMarking></place>"
+            ));
+        }
+    }
+    // One transition per module, arcs within the module or to the next
+    // module only - never across the 2/0 seam.
+    for module in 0..3 {
+        pnml.push_str(&format!("<transition id=\"t_{module}\"></transition>"));
+        pnml.push_str(&format!(
+            "<arc id=\"a{module}x\" source=\"p0_{module}\" target=\"t_{module}\"></arc>"
+        ));
+        pnml.push_str(&format!(
+            "<arc id=\"a{module}y\" source=\"t_{module}\" target=\"p1_{module}\"></arc>"
+        ));
+        if module + 1 < 3 {
+            pnml.push_str(&format!(
+                "<arc id=\"a{module}z\" source=\"t_{module}\" target=\"p2_{}\"></arc>",
+                module + 1
+            ));
+        }
+    }
+    pnml.push_str("</page></net></pnml>");
+    let net = NetworkPetri::from_pnml(&PnmlDocument(pnml)).expect("parsed");
+    let classification = classify_transitions(&net).expect("classified");
+    assert_eq!(classification.positions, 3);
+    assert!(classification.chain, "no seam arc: the net is a chain");
+    assert!(classification.closure.is_empty());
+    assert_eq!(classification.local.len(), 3);
+}
+
 /// The saturation engines compute the module on the tower
 /// representation: 5 legal cells, constant in n, and the saturated tower
 /// keeps the flat-oracle cardinal.

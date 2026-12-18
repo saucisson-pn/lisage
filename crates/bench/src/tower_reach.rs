@@ -63,6 +63,11 @@ fn build_saturation(
 /// Reachability over the tower representation of a ring of `n`
 /// positions: module + ring + saturation node, cardinal by circular
 /// trace. The DD node count is independent of n.
+///
+/// Precondition: the underlying net is a genuine ring of `n` replicated
+/// 4-place modules. This function trusts `n` - it cannot check it.
+/// Deriving `n` from a net must go through [`tower_ring_positions`]
+/// (structural detection), never from the place count alone.
 pub fn reach_tower(n: u64) -> Result<TowerReach, ErrorHsdd> {
     if n == 0 || n > LIMIT_POSITIONS {
         return Err(ErrorHsdd::RingSizeOutOfRange(n));
@@ -125,6 +130,30 @@ fn identifier_index(identifier: &str) -> Option<usize> {
 /// is the philosophers module, so the tower lane must additionally match
 /// module_size 4; detection alone proves the *structure*, not the cells.
 pub fn detect_ring_modules(network: &crate::pnml::NetworkPetri) -> Option<(usize, u64)> {
+    let (module_size, n, signatures, ring) = module_signatures(network)?;
+    let mut sorted: Vec<_> = signatures
+        .iter()
+        .map(|s| {
+            let mut s = s.clone();
+            s.sort();
+            s
+        })
+        .collect();
+    let first = sorted.first().cloned()?;
+    if ring && sorted.iter_mut().all(|s| *s == first) {
+        Some((module_size, n))
+    } else {
+        None
+    }
+}
+
+/// Shift-normalized arc signatures of every module of `network`, plus
+/// the ring-coupling flag (every arc connects modules k and k±1 only).
+/// Returns `(module_size, n, signatures, ring)` - the raw material of
+/// ring detection; `detect_ring_modules` adds the uniformity check.
+fn module_signatures(
+    network: &crate::pnml::NetworkPetri,
+) -> Option<(usize, u64, Vec<Vec<String>>, bool)> {
     use crate::pnml::NodeId;
     let place_count = network.place_count();
     // Module index of each place: the trailing decimal index of its id
@@ -200,6 +229,191 @@ pub fn detect_ring_modules(network: &crate::pnml::NetworkPetri) -> Option<(usize
             }
         }
     }
+    Some((module_size, n as u64, signatures, ring))
+}
+
+/// Canonical philosophers ring (n = 4): the reference module signature.
+/// A detected ring qualifies for the tower only when its module cells
+/// match this template's semantics, not just its shape.
+const CANONICAL_RING_PNML: &str = include_str!("../models/philosophers-n4.pnml");
+
+/// Typed error of the tower decomposition gate (step 1 of the
+/// tower-hardening track): loud and early, never a silent count.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum DecompositionError {
+    /// A place or transition id carries no trailing decimal index, or
+    /// the place count is not a multiple of the module count.
+    NotIndexed,
+    /// A transition's support reaches a module at distance >= 2: the
+    /// net is not decomposable into neighbor-coupled modules. This is
+    /// the loud refusal - never a silent count.
+    NonLocalFootprint { transition: String, support: Vec<usize> },
+    /// The net is partitionable but not a uniform ring of 4-place
+    /// modules matching the canonical cell module.
+    WrongModuleSize(usize),
+    /// Modules do not share one shift-normalized arc signature.
+    NonUniformModules,
+    /// The module semantics differ from the canonical philosophers
+    /// template.
+    SemanticMismatch,
+}
+
+impl std::fmt::Display for DecompositionError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DecompositionError::NotIndexed => {
+                write!(formatter, "ids without module indices / indivisible place count")
+            }
+            DecompositionError::NonLocalFootprint { transition, support } => {
+                write!(
+                    formatter,
+                    "non-local footprint on transition {transition} (module support {support:?})"
+                )
+            }
+            DecompositionError::WrongModuleSize(size) => {
+                write!(formatter, "module size {size} != 4 (the tower's cell encoding)")
+            }
+            DecompositionError::NonUniformModules => {
+                write!(formatter, "modules do not share one arc signature")
+            }
+            DecompositionError::SemanticMismatch => {
+                write!(formatter, "module semantics differ from the canonical ring template")
+            }
+        }
+    }
+}
+
+impl std::error::Error for DecompositionError {}
+
+/// Class of one transition in module coordinates (step 1 gate).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TransitionClass {
+    /// Support within {k-1, k, k+1}: module-local or adjacent coupling.
+    Local,
+    /// An arc crosses the first/last module seam (modules 0 and n-1):
+    /// the ring closure operation.
+    Closure,
+}
+
+/// Classification of every transition of the net, in O(|T|), in module
+/// coordinates. The closure set is derived from the actual arcs crossing
+/// the 0/n-1 seam, never from `n`; an empty closure means the net is a
+/// chain, reported via `chain`.
+#[derive(Clone, Debug)]
+pub struct TransitionClassification {
+    /// Places per module.
+    pub module_size: usize,
+    /// Number of modules (n).
+    pub positions: u64,
+    /// (transition id, module index) classified Local.
+    pub local: Vec<(String, u64)>,
+    /// (transition id, module index) classified Closure.
+    pub closure: Vec<(String, u64)>,
+    /// True when the closure set is empty: the net is a chain.
+    pub chain: bool,
+}
+
+/// Step-1 gate: classify every transition of `network` in module
+/// coordinates. Any transition whose support reaches a module at distance
+/// >= 2 is an immediate explicit error, never a silent count.
+pub fn classify_transitions(
+    network: &crate::pnml::NetworkPetri,
+) -> Result<TransitionClassification, DecompositionError> {
+    use crate::pnml::NodeId;
+    let place_count = network.place_count();
+    let place_indices: Vec<Option<usize>> = network
+        .places
+        .iter()
+        .map(|place| identifier_index(&place.identifier.0))
+        .collect();
+    let n = place_indices
+        .iter()
+        .max()
+        .copied()
+        .flatten()
+        .ok_or(DecompositionError::NotIndexed)?
+        + 1;
+    if n < 3 || !place_count.is_multiple_of(n) || place_indices.iter().any(|i| i.is_none()) {
+        return Err(DecompositionError::NotIndexed);
+    }
+    let module_size = place_count / n;
+    let place_modules: Vec<usize> = place_indices.iter().map(|i| i.unwrap_or(0)).collect();
+    let endpoint_module = |id: &NodeId| -> Option<usize> {
+        match id {
+            NodeId::Place(p) => network.place_index(p).and_then(|i| place_modules.get(i).copied()),
+            NodeId::Transition(t) => identifier_index(&t.0),
+        }
+    };
+    let mut local = Vec::new();
+    let mut closure = Vec::new();
+    for transition in &network.transitions {
+        let Some(k) = identifier_index(&transition.identifier.0) else {
+            return Err(DecompositionError::NotIndexed);
+        };
+        let mut support = vec![k];
+        let mut crosses_seam = false;
+        let own_node = NodeId::Transition(transition.identifier.clone());
+        for arc in &network.arcs {
+            let touches = arc.source == own_node || arc.target == own_node;
+            if !touches {
+                continue;
+            }
+            let other = if arc.source == own_node {
+                endpoint_module(&arc.target)
+            } else {
+                endpoint_module(&arc.source)
+            };
+            let Some(j) = other else {
+                return Err(DecompositionError::NotIndexed);
+            };
+            support.push(j);
+            if (k == 0 && j == n - 1) || (k == n - 1 && j == 0) {
+                crosses_seam = true;
+            }
+        }
+        support.sort_unstable();
+        support.dedup();
+        let local_support = support.iter().all(|&j| {
+            let distance = (j + n - k) % n;
+            distance <= 1 || distance == n - 1
+        });
+        if !local_support {
+            return Err(DecompositionError::NonLocalFootprint {
+                transition: transition.identifier.0.clone(),
+                support,
+            });
+        }
+        let entry = (transition.identifier.0.clone(), k as u64);
+        if crosses_seam {
+            closure.push(entry);
+        } else {
+            local.push(entry);
+        }
+    }
+    let chain = closure.is_empty();
+    Ok(TransitionClassification {
+        module_size,
+        positions: n as u64,
+        local,
+        closure,
+        chain,
+    })
+}
+
+/// Checked tower entry point: the number of ring positions of `network`,
+/// but only when the net is *structurally* a ring of replicated modules
+/// of 4 places (shifted-signature detection) AND its module semantics
+/// match the canonical philosophers cell module. Returns `None` for
+/// every other net - a place count divisible by 4 is NOT a ring, and
+/// feeding such an `n` to `reach_tower` / `saturate_ring_bottom_up`
+/// would count a closure on a non-ring (measured wrong on egfr-020:
+/// 23168 vs the true 4200). Callers deriving `n` from a net must go
+/// through here, not from `place_count`.
+pub fn tower_ring_positions(network: &crate::pnml::NetworkPetri) -> Option<u64> {
+    let (module_size, n, signatures, ring) = module_signatures(network)?;
+    if module_size != 4 || !ring {
+        return None;
+    }
     let mut sorted: Vec<_> = signatures
         .iter()
         .map(|s| {
@@ -209,8 +423,32 @@ pub fn detect_ring_modules(network: &crate::pnml::NetworkPetri) -> Option<(usize
         })
         .collect();
     let first = sorted.first().cloned()?;
-    if ring && sorted.iter_mut().all(|s| *s == first) {
-        Some((module_size, n as u64))
+    if !sorted.iter_mut().all(|s| *s == first) {
+        return None;
+    }
+    // Semantic anchor: module 0's normalized signature must equal the
+    // canonical philosophers module's. The shift normalization makes
+    // the comparison independent of n (neighbors read as #1 / #-1).
+    let template = crate::pnml::NetworkPetri::from_pnml(&crate::pnml::PnmlDocument(
+        CANONICAL_RING_PNML.to_string(),
+    ))
+    .ok()?;
+    let (_, _, template_signatures, template_ring) = module_signatures(&template)?;
+    if !template_ring {
+        return None;
+    }
+    let mut template_sorted: Vec<_> = template_signatures
+        .into_iter()
+        .map(|mut s| {
+            s.sort();
+            s
+        })
+        .collect();
+    let template_first = template_sorted.first().cloned()?;
+    if template_sorted.iter_mut().all(|s| *s == template_first)
+        && sorted.first().cloned()? == template_first
+    {
+        Some(n)
     } else {
         None
     }
@@ -343,7 +581,8 @@ pub fn module_by_saturation(variant: SaturationVariant) -> u64 {
 
 /// Reachability over the tower representation with the saturation
 /// engines computing the module: same constant-size structure, same
-/// fold for the ring cardinal.
+/// fold for the ring cardinal. Same precondition as [`reach_tower`]:
+/// `n` is trusted, derive it from a net via [`tower_ring_positions`].
 pub fn reach_tower_saturated(n: u64, variant: SaturationVariant) -> Result<TowerReach, ErrorHsdd> {
     let module_cells = module_by_saturation(variant);
     let mut reach = reach_tower(n)?;
@@ -522,6 +761,8 @@ pub fn closure_sets(adjacent: &[Vec<bool>], n: u64) -> Result<(Vec<u32>, usize),
 /// by position sweeps with the cycle cut at position 0 and closed by
 /// the wrap-around pair, and the cardinal is accumulated position by
 /// position. Same result as the closed-form fold and the flat oracle.
+/// Same precondition as [`reach_tower`]: `n` is trusted - derive it from
+/// a net via [`tower_ring_positions`], never from the place count.
 pub fn saturate_ring_bottom_up(
     n: u64,
     variant: SaturationVariant,
