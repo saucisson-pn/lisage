@@ -14,7 +14,7 @@
 #define PNML_MINI_INITIAL_ARC_CAPACITY 32
 /* Maximum supported place count (the witnesses index places in a
  * fixed-width mask, one bit per place). */
-#define PNML_MINI_MAXIMUM_PLACES 24
+#define PNML_MINI_MAXIMUM_PLACES 63
 /* Error code of the parser: malformed input or a non-1-safe model. */
 #define PNML_MINI_ERROR_MALFORMED 2
 /* Error code of the parser: stdin read error. */

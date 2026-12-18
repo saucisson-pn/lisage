@@ -37,6 +37,10 @@ const POOL_CONTROLLER_ID: u64 = 0;
 /// terminal is the default payload (ADR-0103 item 9).
 const DEFAULT_DESIGNATION: u64 = 0;
 
+/// Maximum place count of the symbolic lane (guard: one DD level per
+/// place; the heaviest charge of the lane sits far below).
+const MAXIMUM_SYMBOLIC_PLACES: usize = 1024;
+
 /// Key algebra of an integer-keyed DD over `number_variables` levels:
 /// level l is place l, the arc keys are the token counts 0..=TOKEN_BOUND.
 #[derive(Clone)]
@@ -416,7 +420,7 @@ pub fn reachable_symbolic(network: &NetworkPetri) -> Result<(u64, u64), ChargeEr
             detail: "PNML net without places".to_string(),
         });
     }
-    if places > u32::BITS as usize {
+    if places > MAXIMUM_SYMBOLIC_PLACES {
         return Err(ChargeError::InvalidInput {
             detail: format!("too many places for the lane (p={places})"),
         });
