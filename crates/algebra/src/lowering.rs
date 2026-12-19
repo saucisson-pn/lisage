@@ -5,9 +5,11 @@
 //! inverse. Paths are ordered from a terminal toward the root, which makes
 //! the reference variable zero the variable immediately above a terminal.
 
+mod computation;
 mod operation;
 mod plan;
 
+pub use computation::*;
 pub use operation::*;
 pub use plan::*;
 

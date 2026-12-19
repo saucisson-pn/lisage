@@ -284,6 +284,148 @@ mod operation_tests {
     }
 }
 
+mod computation_tests {
+    use std::cell::Cell;
+
+    use super::{TestError, XorCodec};
+    use lisage_algebra::lowering::{
+        check_commutation, compile_computation, compile_observer, CommutationError,
+        ControllerOrigin, ControllerPath, LowVariable, LoweredController, ModelComputation,
+        ModelObserver, ModelVariable, OperationError, PathSegment,
+    };
+
+    fn path() -> ControllerPath {
+        ControllerPath::from_segments(vec![PathSegment::new(
+            ModelVariable(10),
+            LowVariable(0),
+        )])
+    }
+
+    fn controller() -> LoweredController<&'static str, &'static str, XorCodec> {
+        let mut origin = ControllerOrigin::new();
+        origin
+            .bind(path(), ModelVariable(10), LowVariable(0))
+            .expect("the binding is valid");
+        LoweredController::new("business", "low", origin, XorCodec)
+    }
+
+    struct AddOne;
+
+    impl ModelComputation for AddOne {
+        type Value = u64;
+        type Error = TestError;
+
+        fn compute(&self, value: &u64) -> Result<u64, TestError> {
+            if *value == 98 {
+                return Err(TestError::Rejected);
+            }
+            Ok(*value + 1)
+        }
+    }
+
+    struct FlipFlopping {
+        calls: Cell<u64>,
+    }
+
+    impl ModelComputation for FlipFlopping {
+        type Value = u64;
+        type Error = TestError;
+
+        fn compute(&self, value: &u64) -> Result<u64, TestError> {
+            self.calls.set(self.calls.get() + 1);
+            Ok(*value + self.calls.get())
+        }
+    }
+
+    struct ObservePlusOne;
+
+    impl ModelObserver for ObservePlusOne {
+        type Value = u64;
+        type Output = u64;
+        type Error = TestError;
+
+        fn observe(&self, value: &u64) -> Result<u64, TestError> {
+            if *value == 98 {
+                return Err(TestError::Rejected);
+            }
+            Ok(*value + 1)
+        }
+    }
+
+    #[test]
+    fn computations_commute_with_the_codec() {
+        let controller = controller();
+        let path = path();
+        let compiled = compile_computation(&controller, path.clone(), AddOne);
+        let encoded = controller.encode_value(&path, &1).expect("encoding works");
+        let expected = controller.encode_value(&path, &2).expect("encoding works");
+        assert_eq!(compiled.execute(&encoded), Ok(expected));
+        assert_eq!(compiled.path(), &path);
+        assert_eq!(compiled.computation().compute(&1), Ok(2));
+        assert_eq!(check_commutation(&compiled, &[0, 1, 2]), Ok(()));
+    }
+
+    #[test]
+    fn computation_errors_keep_their_boundary() {
+        let controller = controller();
+        let path = path();
+        let compiled = compile_computation(&controller, path.clone(), AddOne);
+        assert_eq!(
+            compiled.execute(&99),
+            Err(OperationError::Codec(TestError::Rejected))
+        );
+        let encoded = controller.encode_value(&path, &98).expect("encoding works");
+        assert_eq!(
+            compiled.execute(&encoded),
+            Err(OperationError::Computation(TestError::Rejected))
+        );
+        assert_eq!(
+            check_commutation(&compiled, &[98]),
+            Err(CommutationError::Computation(TestError::Rejected))
+        );
+        assert_eq!(
+            check_commutation(&compiled, &[99]),
+            Err(CommutationError::Codec(TestError::Rejected))
+        );
+    }
+
+    #[test]
+    fn commutation_rejects_a_non_deterministic_model_operation() {
+        let controller = controller();
+        let compiled = compile_computation(
+            &controller,
+            path(),
+            FlipFlopping {
+                calls: Cell::new(0),
+            },
+        );
+        assert_eq!(
+            check_commutation(&compiled, &[1]),
+            Err(CommutationError::Mismatch { index: 0 })
+        );
+    }
+
+    #[test]
+    fn observers_decode_before_observing() {
+        let controller = controller();
+        let path = path();
+        let compiled = compile_observer(&controller, path.clone(), ObservePlusOne);
+        let encoded = controller.encode_value(&path, &4).expect("encoding works");
+        assert_eq!(compiled.observe(&encoded), Ok(5));
+        assert_eq!(compiled.path(), &path);
+        assert_eq!(compiled.observer().observe(&4), Ok(5));
+        assert_eq!(
+            compiled.observe(&99),
+            Err(OperationError::Codec(TestError::Rejected))
+        );
+        let encoded = controller.encode_value(&path, &98).expect("encoding works");
+        assert_eq!(
+            compiled.observe(&encoded),
+            Err(OperationError::Computation(TestError::Rejected))
+        );
+    }
+}
+
 mod plan_tests {
     use lisage_algebra::lowering::{
         ControllerCodec, ControllerOrigin, ControllerPath, ControllerPlan, IdentityCodec,
