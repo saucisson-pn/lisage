@@ -1,0 +1,13 @@
+{"lane":"interleaved-saturate","n":3,"count":20,"dd_nodes":16,"sat_ms":0.368,"wrap_share":0.1667,"wrap_firings":1,"total_firings":6,"fold_ms":0.003,"machine_ms":0.013,"hsdd_nodes":637,"hsdd_ms":1.735}
+{"lane":"interleaved-saturate","n":4,"count":56,"dd_nodes":26,"sat_ms":0.705,"wrap_share":0.1250,"wrap_firings":1,"total_firings":8,"fold_ms":0.003,"machine_ms":0.003,"hsdd_nodes":2001,"hsdd_ms":6.441}
+{"lane":"interleaved-saturate","n":5,"count":152,"dd_nodes":36,"sat_ms":1.029,"wrap_share":0.1000,"wrap_firings":1,"total_firings":10,"fold_ms":0.005,"machine_ms":0.219,"hsdd_nodes":4580,"hsdd_ms":17.204}
+{"lane":"interleaved-saturate","n":6,"count":416,"dd_nodes":46,"sat_ms":1.690,"wrap_share":0.0833,"wrap_firings":1,"total_firings":12,"fold_ms":0.006,"machine_ms":1.051,"hsdd_nodes":9336,"hsdd_ms":40.484}
+{"lane":"interleaved-saturate","n":7,"count":1136,"dd_nodes":56,"sat_ms":2.407,"wrap_share":0.0714,"wrap_firings":1,"total_firings":14,"fold_ms":0.007,"machine_ms":0.009,"hsdd_nodes":16571,"hsdd_ms":78.928}
+{"lane":"interleaved-saturate","n":8,"count":3104,"dd_nodes":66,"sat_ms":3.506,"wrap_share":0.0625,"wrap_firings":1,"total_firings":16,"fold_ms":0.008,"machine_ms":0.011,"hsdd_nodes":27398,"hsdd_ms":141.648}
+{"lane":"interleaved-saturate","n":12,"count":172928,"dd_nodes":106,"sat_ms":8.989,"wrap_share":0.0417,"wrap_firings":1,"total_firings":24,"fold_ms":0.010,"machine_ms":0.012,"hsdd_nodes":117354,"hsdd_ms":987.501}
+{"lane":"interleaved-saturate","n":13,"count":472448,"dd_nodes":116,"sat_ms":14.188,"wrap_share":0.0385,"wrap_firings":1,"total_firings":26,"fold_ms":0.014,"machine_ms":0.014,"hsdd_nodes":154820,"hsdd_ms":1333.729}
+{"lane":"interleaved-saturate","n":16,"count":9634304,"dd_nodes":146,"sat_ms":18.483,"wrap_share":0.0312,"wrap_firings":1,"total_firings":32,"fold_ms":0.016,"machine_ms":0.017,"hsdd_nodes":315086,"hsdd_ms":3559.300}
+{"lane":"interleaved-saturate","n":20,"count":536754176,"dd_nodes":186,"sat_ms":33.931,"wrap_share":0.0250,"wrap_firings":1,"total_firings":40,"fold_ms":0.020,"machine_ms":0.026,"hsdd_nodes":663794,"hsdd_ms":9089.442}
+{"lane":"interleaved-saturate","n":24,"count":29904084992,"dd_nodes":226,"sat_ms":53.857,"wrap_share":0.0208,"wrap_firings":1,"total_firings":48,"fold_ms":0.027,"machine_ms":0.022,"hsdd_nodes":1206678,"hsdd_ms":22401.586}
+{"lane":"interleaved-saturate","n":28,"count":1666040692736,"dd_nodes":266,"sat_ms":74.055,"wrap_share":0.0179,"wrap_firings":1,"total_firings":56,"fold_ms":0.029,"machine_ms":0.026,"hsdd_nodes":0,"hsdd_ms":0.000}
+{"lane":"interleaved-saturate","n":32,"count":92819813433344,"dd_nodes":306,"sat_ms":106.202,"wrap_share":0.0156,"wrap_firings":1,"total_firings":64,"fold_ms":0.032,"machine_ms":0.025,"hsdd_nodes":0,"hsdd_ms":0.000}
