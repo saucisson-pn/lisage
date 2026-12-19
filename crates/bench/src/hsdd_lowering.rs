@@ -10,10 +10,10 @@ use std::collections::BTreeSet;
 use std::convert::Infallible;
 
 use lisage_core::lowering::{
-    compile_initial_marking, compile_read, compile_support, compile_top_cell, compile_write,
     CompileError, CompiledSupport, CompiledTopCell, ControllerOrigin, ControllerPath,
     IdentityCodec, LowVariable, LoweredController, ModelInitialMarking, ModelRead, ModelSupport,
     ModelTopCell, ModelVariable, ModelWrite, OriginError, PathSegment, VariableRef,
+    compile_initial_marking, compile_read, compile_support, compile_top_cell, compile_write,
 };
 
 /// The number of binary places in one philosopher module.
@@ -287,10 +287,7 @@ pub fn compile_operation(
         .map(|address| address.cell)
         .min()
         .ok_or(FoldError::EmptySupport)?;
-    let top_cell = compile_top_cell(
-        controller,
-        &ModelTopCell::new(cell_path(top), top),
-    )?;
+    let top_cell = compile_top_cell(controller, &ModelTopCell::new(cell_path(top), top))?;
     Ok(CompiledOperation {
         reads: compiled_reads,
         writes: compiled_writes,
@@ -360,10 +357,7 @@ mod tests {
         );
         let first_ref = VariableRef::new(first, LowVariable(3));
         let second_ref = VariableRef::new(second, LowVariable(3));
-        assert_eq!(
-            controller.decode_variable(&first_ref),
-            Ok(ModelVariable(0))
-        );
+        assert_eq!(controller.decode_variable(&first_ref), Ok(ModelVariable(0)));
         assert_eq!(
             controller.decode_variable(&second_ref),
             Ok(ModelVariable(4))
