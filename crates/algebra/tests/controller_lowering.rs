@@ -1,3 +1,67 @@
+use lisage_algebra::lowering::{ControllerCodec, ControllerPath};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum TestError {
+    Rejected,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct XorCodec;
+
+fn codec_mask(path: &ControllerPath) -> u64 {
+    path.segments().iter().fold(0x5a, |mask, segment| {
+        mask.rotate_left(1) ^ segment.origin.0 ^ segment.low.0
+    })
+}
+
+fn encode_test(path: &ControllerPath, value: &u64) -> Result<u64, TestError> {
+    if *value == 99 {
+        return Err(TestError::Rejected);
+    }
+    Ok(*value ^ codec_mask(path))
+}
+
+fn decode_test(path: &ControllerPath, value: &u64) -> Result<u64, TestError> {
+    if *value == 99 {
+        return Err(TestError::Rejected);
+    }
+    Ok(*value ^ codec_mask(path))
+}
+
+impl ControllerCodec for XorCodec {
+    type ModelDomain = u64;
+    type LowDomain = u64;
+    type ModelValue = u64;
+    type LowValue = u64;
+    type ModelTerminal = u64;
+    type LowTerminal = u64;
+    type Error = TestError;
+
+    fn encode_domain(&self, path: &ControllerPath, domain: &u64) -> Result<u64, TestError> {
+        encode_test(path, domain)
+    }
+
+    fn decode_domain(&self, path: &ControllerPath, domain: &u64) -> Result<u64, TestError> {
+        decode_test(path, domain)
+    }
+
+    fn encode_value(&self, path: &ControllerPath, value: &u64) -> Result<u64, TestError> {
+        encode_test(path, value)
+    }
+
+    fn decode_value(&self, path: &ControllerPath, value: &u64) -> Result<u64, TestError> {
+        decode_test(path, value)
+    }
+
+    fn encode_terminal(&self, path: &ControllerPath, terminal: &u64) -> Result<u64, TestError> {
+        encode_test(path, terminal)
+    }
+
+    fn decode_terminal(&self, path: &ControllerPath, terminal: &u64) -> Result<u64, TestError> {
+        decode_test(path, terminal)
+    }
+}
+
 mod origin_tests {
     use lisage_algebra::lowering::{
         ControllerOrigin, ControllerPath, LowVariable, ModelVariable, OriginError, PathSegment,
@@ -70,6 +134,153 @@ mod origin_tests {
         );
         assert_eq!(origin.encode(&path, ModelVariable(10)), Ok(LowVariable(0)));
         assert_eq!(origin.len(), 1);
+    }
+}
+
+mod operation_tests {
+    use super::{codec_mask, TestError, XorCodec};
+    use lisage_algebra::lowering::{
+        check_path_roundtrip, compile_initial_marking, compile_read, compile_support,
+        compile_terminal_result, compile_top_cell, compile_write, decode_initial_marking,
+        decode_read, decode_terminal_result, decode_top_cell, decode_write, CompileError,
+        CompiledInitialMarking, ControllerOrigin, ControllerPath, LowVariable, LoweredController,
+        ModelInitialMarking, ModelRead, ModelSupport, ModelTerminalResult, ModelTopCell,
+        ModelVariable, ModelWrite, OriginError, PathRoundtripError, PathSamples, PathSegment,
+        VariableRef,
+    };
+
+    fn path(origin: u64) -> ControllerPath {
+        ControllerPath::from_segments(vec![PathSegment::new(
+            ModelVariable(origin),
+            LowVariable(0),
+        )])
+    }
+
+    fn controller() -> LoweredController<&'static str, &'static str, XorCodec> {
+        let mut origin = ControllerOrigin::new();
+        for variable in [10, 20] {
+            origin
+                .bind(
+                    path(variable),
+                    ModelVariable(variable),
+                    LowVariable(0),
+                )
+                .expect("the path binding is valid");
+        }
+        LoweredController::new("business", "low", origin, XorCodec)
+    }
+
+    #[test]
+    fn reads_and_writes_are_compiled_before_execution() {
+        let controller = controller();
+        let path = path(10);
+        let read = ModelRead::new(path.clone(), ModelVariable(10), 7);
+        let compiled_read = compile_read(&controller, &read).expect("the read compiles");
+        assert_eq!(
+            compiled_read.reference,
+            VariableRef::new(path.clone(), LowVariable(0))
+        );
+        assert_eq!(compiled_read.value, 7 ^ codec_mask(&path));
+        assert_eq!(decode_read(&controller, &compiled_read), Ok(read));
+
+        let write = ModelWrite::new(path.clone(), ModelVariable(10), 8);
+        let compiled_write = compile_write(&controller, &write).expect("the write compiles");
+        assert_eq!(
+            compiled_write.reference,
+            VariableRef::new(path.clone(), LowVariable(0))
+        );
+        assert_eq!(compiled_write.value, 8 ^ codec_mask(&path));
+        assert_eq!(decode_write(&controller, &compiled_write), Ok(write));
+    }
+
+    #[test]
+    fn support_and_initial_marking_keep_path_context() {
+        let controller = controller();
+        let mut support = ModelSupport::new();
+        support.insert(path(10), ModelVariable(10));
+        support.insert(path(20), ModelVariable(20));
+        let compiled_support = compile_support(&controller, &support).expect("support compiles");
+        assert_eq!(compiled_support.len(), 2);
+        assert!(compiled_support.variables.contains(&VariableRef::new(
+            path(10),
+            LowVariable(0)
+        )));
+        assert!(compiled_support.variables.contains(&VariableRef::new(
+            path(20),
+            LowVariable(0)
+        )));
+
+        let mut marking = ModelInitialMarking::new();
+        marking.insert(path(10), ModelVariable(10), 7);
+        marking.insert(path(20), ModelVariable(20), 8);
+        let compiled = compile_initial_marking(&controller, &marking)
+            .expect("the initial marking compiles");
+        assert_eq!(compiled.len(), 2);
+        assert_eq!(decode_initial_marking(&controller, &compiled), Ok(marking));
+        let empty = CompiledInitialMarking::<u64>::new();
+        assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn domains_top_cells_and_terminals_have_compiled_counterparts() {
+        let controller = controller();
+        let path = path(10);
+        let top_cell = ModelTopCell::new(path.clone(), 11);
+        let compiled = compile_top_cell(&controller, &top_cell).expect("the top cell compiles");
+        assert_eq!(compiled.domain, 11 ^ codec_mask(&path));
+        assert_eq!(decode_top_cell(&controller, &compiled), Ok(top_cell));
+
+        let terminal = ModelTerminalResult::new(path.clone(), 12);
+        let compiled = compile_terminal_result(&controller, &terminal)
+            .expect("the terminal result compiles");
+        assert_eq!(compiled.terminal, 12 ^ codec_mask(&path));
+        assert_eq!(
+            decode_terminal_result(&controller, &compiled),
+            Ok(terminal)
+        );
+    }
+
+    #[test]
+    fn compile_errors_preserve_origin_and_transform_causes() {
+        let controller = controller();
+        let path = path(10);
+        let unknown = ModelRead::new(path.clone(), ModelVariable(99), 1);
+        assert!(matches!(
+            compile_read(&controller, &unknown),
+            Err(CompileError::Origin(
+                OriginError::UnknownModelBinding { .. }
+            ))
+        ));
+        let rejected = ModelWrite::new(path.clone(), ModelVariable(10), 99);
+        assert_eq!(
+            compile_write(&controller, &rejected),
+            Err(CompileError::Transform(TestError::Rejected))
+        );
+    }
+
+    #[test]
+    fn path_roundtrip_checks_all_codec_boundaries() {
+        let controller = controller();
+        let path = path(10);
+        let samples = PathSamples::new(vec![1, 2], vec![3, 4], vec![5, 6]);
+        assert_eq!(
+            check_path_roundtrip(&controller, &path, ModelVariable(10), &samples),
+            Ok(())
+        );
+        let rejected = PathSamples::new(vec![], vec![99], vec![]);
+        assert_eq!(
+            check_path_roundtrip(&controller, &path, ModelVariable(10), &rejected),
+            Err(PathRoundtripError::Transform(TestError::Rejected))
+        );
+        assert_eq!(
+            check_path_roundtrip(&controller, &path, ModelVariable(99), &samples),
+            Err(PathRoundtripError::Origin(
+                OriginError::UnknownModelBinding {
+                    path: path.clone(),
+                    variable: ModelVariable(99),
+                }
+            ))
+        );
     }
 }
 

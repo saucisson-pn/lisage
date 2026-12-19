@@ -5,8 +5,10 @@
 //! inverse. Paths are ordered from a terminal toward the root, which makes
 //! the reference variable zero the variable immediately above a terminal.
 
+mod operation;
 mod plan;
 
+pub use operation::*;
 pub use plan::*;
 
 use std::collections::BTreeMap;
