@@ -576,3 +576,34 @@ where
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_model_support_reports_empty() {
+        // Kills the is_empty -> false mutant: an empty support must
+        // report empty, not the opposite.
+        let support = ModelSupport::new();
+        assert!(support.is_empty());
+        assert_eq!(support.len(), 0);
+        let mut support = ModelSupport::new();
+        support.insert(ControllerPath::new(), ModelVariable(0));
+        assert!(!support.is_empty());
+        assert_eq!(support.len(), 1);
+    }
+
+    #[test]
+    fn initial_marking_len_counts_assignments() {
+        // Kills the len -> 1 mutant: empty is 0, two inserts are 2.
+        let mut marking = ModelInitialMarking::<u64>::new();
+        assert_eq!(marking.len(), 0);
+        assert!(marking.is_empty());
+        marking.insert(ControllerPath::new(), ModelVariable(0), 1);
+        assert_eq!(marking.len(), 1);
+        marking.insert(ControllerPath::new(), ModelVariable(1), 2);
+        assert_eq!(marking.len(), 2);
+        assert!(!marking.is_empty());
+    }
+}
