@@ -16,6 +16,7 @@ LICENSE
 Makefile
 README.md
 allowed-root.txt
+bench
 bench-results
 crates
 deny.toml
