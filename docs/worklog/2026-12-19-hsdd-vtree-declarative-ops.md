@@ -129,3 +129,18 @@ in place. It was rejected because the defects were architectural (the
 global saturate loop, the complement-based kernel), and patching them
 would have kept a lane that still corresponded to nothing in the
 reference.
+
+## Rust verification + bench on the runner (2026-12-19)
+
+- `cargo nextest run -p lisage-bench`: 190 passed, 6 skipped - the rewrite
+  compiles and its in-file tests (oracle counts, determinism, 51n+2 node
+  pin, op declarations) are green.
+- Bench (`bench/results/hsdd-vtree/traces2.jsonl`): count_ok=true at every
+  n from 3 to 32; nodes = 51n+2 (94 at n=3, 1570 at n=32); sat 0.27 ms
+  (n=3) to 30.2 s (n=32, super-linear in time, linear in storage).
+- vs libsdd-hsdd (same host, `bench/results/hsdd-vtree/libsdd-hsdd.txt`):
+  at n=16 the reference holds 72 nodes / 1.04 ms vs 754 nodes / 14.96 ms
+  for the lane - a 10.5x node gap and 14.3x time gap, growing with n
+  (5.9x/0.5x at n=4). libsdd-hsdd's remaining edge is its compressed-SDD
+  normalization and hom cache; the lane's kernel is now correct and
+  linear, which was the architectural blocker.

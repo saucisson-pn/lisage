@@ -1,0 +1,13 @@
+{"lane":"hsdd-vtree","n":3,"oracle":20,"count":20,"count_ok":true,"nodes":94,"sat_ms":0.271,"wrap_firings":1,"total_firings":6}
+{"lane":"hsdd-vtree","n":4,"oracle":56,"count":56,"count_ok":true,"nodes":142,"sat_ms":0.347,"wrap_firings":1,"total_firings":8}
+{"lane":"hsdd-vtree","n":5,"oracle":152,"count":152,"count_ok":true,"nodes":193,"sat_ms":0.490,"wrap_firings":1,"total_firings":10}
+{"lane":"hsdd-vtree","n":6,"oracle":416,"count":416,"count_ok":true,"nodes":244,"sat_ms":0.582,"wrap_firings":1,"total_firings":12}
+{"lane":"hsdd-vtree","n":7,"oracle":1136,"count":1136,"count_ok":true,"nodes":295,"sat_ms":0.740,"wrap_firings":1,"total_firings":14}
+{"lane":"hsdd-vtree","n":8,"oracle":3104,"count":3104,"count_ok":true,"nodes":346,"sat_ms":0.910,"wrap_firings":1,"total_firings":16}
+{"lane":"hsdd-vtree","n":10,"oracle":23168,"count":23168,"count_ok":true,"nodes":448,"sat_ms":1.876,"wrap_firings":1,"total_firings":20}
+{"lane":"hsdd-vtree","n":12,"oracle":172928,"count":172928,"count_ok":true,"nodes":550,"sat_ms":3.008,"wrap_firings":1,"total_firings":24}
+{"lane":"hsdd-vtree","n":14,"oracle":1290752,"count":1290752,"count_ok":true,"nodes":652,"sat_ms":6.295,"wrap_firings":1,"total_firings":28}
+{"lane":"hsdd-vtree","n":16,"oracle":9634304,"count":9634304,"count_ok":true,"nodes":754,"sat_ms":14.958,"wrap_firings":1,"total_firings":32}
+{"lane":"hsdd-vtree","n":20,"oracle":536754176,"count":536754176,"count_ok":true,"nodes":958,"sat_ms":96.019,"wrap_firings":1,"total_firings":40}
+{"lane":"hsdd-vtree","n":24,"oracle":29904084992,"count":29904084992,"count_ok":true,"nodes":1162,"sat_ms":646.900,"wrap_firings":1,"total_firings":48}
+{"lane":"hsdd-vtree","n":32,"oracle":92819813433344,"count":92819813433344,"count_ok":true,"nodes":1570,"sat_ms":30207.027,"wrap_firings":1,"total_firings":64}
