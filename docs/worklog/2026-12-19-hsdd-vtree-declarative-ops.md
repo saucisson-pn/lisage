@@ -196,3 +196,53 @@ Two measurement corrections, recorded for honesty:
   not the 10.5x of table-vs-live. After the cofactor memo, the
   remaining libsdd edge is the compressed-SDD normalization (a
   live-node factor of ~2), no longer the evaluation cache.
+
+## The harness encoding and the module fold: live nodes now equal libsdd
+
+The node comparison of the verification section above was invalid twice
+over: the lane encoded two ternary places per philosopher where the
+harness (gen_philosophers_pnml.py, the net libsdd_reach.cpp reads)
+uses four binary places per module, and the lane figure was the whole
+unique table where libsdd reports the live DFS (sdd::tools::nodes).
+The owner position: with the harness encoding, a faithful hsdd lane
+must hold the same live node count as libsdd-hsdd; only time and
+memory may differ. Both halves of that parity are now in the lane:
+
+- The encoding is the harness one: one module per philosopher, the four
+  binary places [thinking, hungry, eating, fork], the fork shared
+  between philosophers i and i-1; the events are the PNML transitions
+  (get_hungry / take_forks / release), reads = pre literals, writes =
+  post literals with consumed places written back to 0. The machine
+  oracle is unchanged: |R_n| is encoding-independent.
+- The fold: in libsdd order construction (sdd/order/order.hh,
+  mk_nodes_ptr) every nested chain is numbered from its leaf, so all
+  modules place chains share their variables and identical module
+  contents unify - the fold the harness comment documents. The lane
+  mirrors it: flat nodes are keyed by their position within the
+  module, never their absolute place.
+
+Evidence (the line-matched Python port of the new lane, same kernel,
+same saturation, cofactor memos on):
+
+- Counts exact at every n of 3..32, effective firings 2n, wrap 1,
+  deterministic across runs.
+- Live node count = 4n + 8 EXACTLY at every measured n: 20 (n=3), 24,
+  28, 32, 36, 40 (n=8), 48, 56, 72 (n=16), 88 (n=20), 104 (n=24),
+  136 (n=32) - every libsdd-hsdd measurement
+  (bench/results/hsdd-vtree/libsdd-hsdd.txt) matched to the node.
+  Decomposition: 13 flat (constant: the folded module-state chains)
+  and 4n - 5 hier. The encoding alone is NOT enough: the same kernel
+  without the fold holds 17n - 5 live nodes; the parity needs the
+  variable discipline too.
+- Storage: a marginal 54 interned nodes per cell (54n - 71: 361 at
+  n=8, 793 at n=16, 1657 at n=32) - the new storage pins. Timing
+  with the cofactor memos: 5.5 ms (n=16), 11.2 ms (n=32) in the port.
+
+The bench binary now reports "live" (the DFS from the root, the figure
+libsdd reports) next to "nodes" (the whole unique table). Expected
+bench line: count_ok = true and live = 4n + 8 at every n. Known
+limits, unchanged in kind: the Rust module was authored without a
+toolchain and validated on the port; make check, cargo test and the
+bench re-run are the confirmation, and the live pin (24/40/72) is the
+libsdd equality - if the bench disagrees, the live count is the
+criterion and the libsdd trace is the evidence.

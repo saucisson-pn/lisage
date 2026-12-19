@@ -12,8 +12,12 @@
 //! - Data structure: the hierarchical SDD of `sdd/dd/definition.hh`.
 //!   Hierarchical nodes carry arcs (prime sub-SDD, successor), flat
 //!   nodes carry arcs (value set, successor). The controller (the
-//!   order) is the spine of the bench harness: cell i nests the place
-//!   chain [pc_i, fork_i], cells are chained, cell 0 at the root.
+//!   order) is the spine of the bench harness: cell i (philosopher
+//!   i) nests its module, the four binary places [thinking_i,
+//!   hungry_i, eating_i, fork_i] of scripts/gen_philosophers_pnml.py
+//!   (the net docker/libsdd/libsdd_reach.cpp reads), cells chained,
+//!   cell 0 at the root. The encoding corresponds too now, not just
+//!   the architecture.
 //! - Kernel: direct, no complement anywhere (the library has none).
 //!   The n-ary union of `sdd/dd/sum.hh` refines valuations by
 //!   intersection and difference; intersection and difference follow
@@ -44,9 +48,9 @@
 //! declaration (reads, writes, computation) and the engines consume
 //! it; the saturation is the first consumer.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::interleaved_lane::{Event, F, T};
+use crate::interleaved_lane::Event;
 
 /// A live SDD identifier: 0 is the |0| terminal, 1 is the |1|
 /// terminal, anything else indexes the table's nodes.
@@ -58,6 +62,16 @@ const ZERO: SddId = SddId(0);
 /// The |1| terminal (the empty order only).
 const ONE: SddId = SddId(1);
 
+/// The places per cell: the module size of the harness order, one
+/// module per philosopher with the four binary places [thinking,
+/// hungry, eating, fork]. The cells place chains share their
+/// variables, like the harness order construction (sdd/order/order.hh
+/// numbers every nested chain from its leaf, so all modules chains
+/// get the same variables and identical module contents unify - the
+/// fold its comment documents): a flat node identity is its position
+/// within its module, never its absolute place.
+const PLACES_PER_CELL: u64 = 4;
+
 /// One interned node of the hierarchical table: a flat node over a
 /// place (the leaves of the controller), or a hierarchical node over a
 /// cell (the internal levels).
@@ -65,7 +79,8 @@ const ONE: SddId = SddId(1);
 enum Node {
     /// A flat node: arcs (value set, successor).
     Flat {
-        /// The place (variable) of this node.
+        /// The position of this node place within its module (the
+        /// shared variable of the fold).
         place: u64,
         /// The arcs: pairwise disjoint value sets, no dead arc.
         arcs: Vec<(BTreeSet<u64>, SddId)>,
@@ -85,7 +100,7 @@ enum Node {
 enum NodeKey {
     /// The key of a flat node.
     Flat {
-        /// The place.
+        /// The position within the module.
         place: u64,
         /// The arcs: (sorted values, successor), sorted.
         arcs: Vec<(Vec<u64>, SddId)>,
@@ -100,8 +115,10 @@ enum NodeKey {
 }
 
 /// One level of the controller: a cell (hierarchical level, one per
-/// philosopher) or a place (flat level, the pc or the fork of one
-/// cell).
+/// philosopher) or a place (flat level, one of the four places of
+/// one module). A place level carries the absolute place (the walk
+/// address); the node it matches stores the position within the
+/// module.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Level {
     /// The hierarchical level of cell `n`.
@@ -112,8 +129,8 @@ pub enum Level {
 
 /// The hierarchical SDD table over the philosophers controller: cells
 /// chained as a spine (cell 0 at the root), each cell nesting its
-/// place chain [pc, fork]. All variables are 3-valued (e < h < t,
-/// f < m < p).
+/// module of four binary places [thinking, hungry, eating, fork] -
+/// the model of the bench harness, gen_philosophers_pnml.py.
 pub struct Table {
     /// The number of cells (philosophers).
     cells: u64,
@@ -159,10 +176,13 @@ impl Table {
         &self.nodes[(ident.0 - 2) as usize]
     }
 
-    /// Intern a flat node: drop dead arcs (empty values, |0|
-    /// successor), merge arcs with the same successor (union of the
-    /// value sets), store the arcs in a fixed sorted order.
+    /// Intern a flat node, keyed by its position within its module
+    /// (the fold: all cells chains share their variables): drop dead
+    /// arcs (empty values, |0| successor), merge arcs with the same
+    /// successor (union of the value sets), store the arcs in a
+    /// fixed sorted order.
     fn intern_flat(&mut self, place: u64, arcs: Vec<(BTreeSet<u64>, SddId)>) -> SddId {
+        let slot = place % PLACES_PER_CELL;
         let mut by_successor: BTreeMap<SddId, BTreeSet<u64>> = BTreeMap::new();
         for (values, successor) in arcs {
             if successor == ZERO || values.is_empty() {
@@ -179,7 +199,7 @@ impl Table {
             .collect();
         key_arcs.sort();
         let key = NodeKey::Flat {
-            place,
+            place: slot,
             arcs: key_arcs.clone(),
         };
         if let Some(ident) = self.intern_map.get(&key) {
@@ -191,7 +211,7 @@ impl Table {
             .map(|(values, successor)| (values.into_iter().collect(), successor))
             .collect();
         self.nodes.push(Node::Flat {
-            place,
+            place: slot,
             arcs: node_arcs,
         });
         self.intern_map.insert(key, ident);
@@ -591,18 +611,20 @@ impl Table {
     /// The initial marking as a full SDD along the controller, like
     /// the `SDD(order, initializer)` constructor: every cell one arc
     /// (prime, successor), every place one arc ({value}, successor).
-    /// All thinking, all forks free.
+    /// The PNML initial marking: every philosopher thinking, every
+    /// fork available.
     pub fn initial_marking(&mut self) -> SddId {
         fn build_place(table: &mut Table, place: u64) -> SddId {
-            let value = if place % 2 == 0 {
-                u64::from(T)
-            } else {
-                u64::from(F)
+            // [thinking, hungry, eating, fork] = [1, 0, 0, 1] per
+            // module, the m0 of gen_philosophers_pnml.py.
+            let value = match place % PLACES_PER_CELL {
+                0 | 3 => 1,
+                _ => 0,
             };
-            let successor = if place % 2 == 0 {
-                build_place(table, place + 1)
-            } else {
+            let successor = if place % PLACES_PER_CELL == PLACES_PER_CELL - 1 {
                 ONE
+            } else {
+                build_place(table, place + 1)
             };
             table.intern_flat(place, vec![(BTreeSet::from([value]), successor)])
         }
@@ -610,7 +632,7 @@ impl Table {
             if cell == table.cells {
                 return ONE;
             }
-            let prime = build_place(table, 2 * cell);
+            let prime = build_place(table, PLACES_PER_CELL * cell);
             let successor = build_cell(table, cell + 1);
             table.intern_hier(cell, vec![(prime, successor)])
         }
@@ -652,6 +674,34 @@ pub fn count_combinations(table: &Table, ident: SddId) -> u128 {
         count
     }
     rec(table, ident, &mut HashMap::new())
+}
+
+/// The live node count of a saturated SDD: the DFS from the root,
+/// every node once, the two terminals excluded. This is
+/// `sdd::tools::nodes` of the harness - the figure the libsdd-hsdd
+/// bench reports, and the honest node comparison between the two.
+pub fn live_nodes(table: &Table, root: SddId) -> usize {
+    fn rec(table: &Table, ident: SddId, seen: &mut HashSet<SddId>) {
+        if ident == ZERO || ident == ONE || !seen.insert(ident) {
+            return;
+        }
+        match table.get(ident) {
+            Node::Flat { arcs, .. } => {
+                for (_, successor) in arcs {
+                    rec(table, *successor, seen);
+                }
+            }
+            Node::Hier { arcs, .. } => {
+                for (prime, successor) in arcs {
+                    rec(table, *prime, seen);
+                    rec(table, *successor, seen);
+                }
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    rec(table, root, &mut seen);
+    seen.len()
 }
 
 /// A declared operation on the controller: the nodes it reads, the
@@ -709,17 +759,52 @@ impl Op {
     pub fn top_cell(&self) -> u64 {
         self.support()
             .iter()
-            .map(|place| *place / 2)
+            .map(|place| *place / PLACES_PER_CELL)
             .min()
             .expect("non-empty support")
     }
 
-    /// Whether the support spans the seam of the ring: the first
-    /// cell's fork and the last cell's fork.
+    /// Whether the support spans the seam of the ring: the first cell
+    /// and the last cell (the fork of philosopher n-1, shared with
+    /// philosopher 0).
     pub fn is_wrap(&self, cells: u64) -> bool {
         let support = self.support();
-        support.contains(&1) && support.contains(&(2 * cells - 1))
+        let first = support.first().expect("non-empty support") / PLACES_PER_CELL;
+        let last = support.last().expect("non-empty support") / PLACES_PER_CELL;
+        first == 0 && last == cells - 1
     }
+}
+
+/// The philosophers model of the bench harness
+/// (scripts/gen_philosophers_pnml.py, the net
+/// docker/libsdd/libsdd_reach.cpp reads): one module per philosopher,
+/// the four binary places [thinking, hungry, eating, fork], the fork
+/// shared between philosophers i and i-1. The events are the
+/// transitions: reads are the pre literals (the required values),
+/// writes are the post literals with the consumed places written back
+/// to 0 (a 1-safe net).
+pub fn philosophers_events(n: u64) -> Vec<Event> {
+    let mut events = Vec::new();
+    for i in 0..n {
+        let thinking = PLACES_PER_CELL * i;
+        let hungry = thinking + 1;
+        let eating = thinking + 2;
+        let fork = thinking + 3;
+        let left_fork = PLACES_PER_CELL * ((i + n - 1) % n) + PLACES_PER_CELL - 1;
+        events.push(Event {
+            pre: vec![(thinking, 1)],
+            post: vec![(thinking, 0), (hungry, 1)],
+        });
+        events.push(Event {
+            pre: vec![(hungry, 1), (fork, 1), (left_fork, 1)],
+            post: vec![(hungry, 0), (eating, 1), (fork, 0), (left_fork, 0)],
+        });
+        events.push(Event {
+            pre: vec![(eating, 1)],
+            post: vec![(eating, 0), (thinking, 1), (fork, 1), (left_fork, 1)],
+        });
+    }
+    events
 }
 
 /// Per-level saturation work counters, the wrap (seam) operations
@@ -795,18 +880,21 @@ impl<'table> Saturator<'table> {
         let result = match (level, self.table.get(ident).clone()) {
             (Level::Cell(cell), Node::Hier { cell: node_cell, arcs }) => {
                 debug_assert_eq!(cell, node_cell, "level and node disagree");
-                if place / 2 == cell {
+                if place / PLACES_PER_CELL == cell {
+                    let prime_level = Level::Place(PLACES_PER_CELL * cell);
                     let mut new_arcs: Vec<(SddId, SddId)> = Vec::with_capacity(arcs.len());
                     for (prime, successor) in &arcs {
-                        let new_prime =
-                            self.apply_read(*prime, Level::Place(2 * cell), place, values);
+                        let new_prime = self.apply_read(*prime, prime_level, place, values);
                         if new_prime != ZERO {
                             new_arcs.push((new_prime, *successor));
                         }
                     }
                     self.table.intern_hier(cell, new_arcs)
                 } else {
-                    debug_assert!(place / 2 > cell, "read target not below the level");
+                    debug_assert!(
+                        place / PLACES_PER_CELL > cell,
+                        "read target not below the level"
+                    );
                     let mut new_arcs: Vec<(SddId, SddId)> = Vec::with_capacity(arcs.len());
                     for (prime, successor) in &arcs {
                         let new_successor =
@@ -819,8 +907,8 @@ impl<'table> Saturator<'table> {
                 }
             }
             (Level::Place(current), Node::Flat { place: node_place, arcs }) => {
-                debug_assert_eq!(current, node_place, "level and node disagree");
-                if node_place == place {
+                debug_assert_eq!(current % PLACES_PER_CELL, node_place, "level and node disagree");
+                if node_place == place % PLACES_PER_CELL {
                     let mut new_arcs: Vec<(BTreeSet<u64>, SddId)> =
                         Vec::with_capacity(arcs.len());
                     for (arc_values, successor) in &arcs {
@@ -832,13 +920,13 @@ impl<'table> Saturator<'table> {
                     }
                     self.table.intern_flat(node_place, new_arcs)
                 } else {
-                    debug_assert!(node_place < place, "read target not below the level");
+                    debug_assert!(current < place, "read target not below the level");
                     let mut new_arcs: Vec<(BTreeSet<u64>, SddId)> =
                         Vec::with_capacity(arcs.len());
                     for (arc_values, successor) in &arcs {
                         let new_successor = self.apply_read(
                             *successor,
-                            Level::Place(node_place + 1),
+                            Level::Place(current + 1),
                             place,
                             values,
                         );
@@ -874,14 +962,14 @@ impl<'table> Saturator<'table> {
         let result = match (level, self.table.get(ident).clone()) {
             (Level::Cell(cell), Node::Hier { cell: node_cell, arcs }) => {
                 debug_assert_eq!(cell, node_cell, "level and node disagree");
-                if place / 2 == cell {
+                if place / PLACES_PER_CELL == cell {
                     // The target is in this cell's nested chain: the
                     // primes are rewritten per arc, the colliding
                     // pieces merge through the union.
+                    let prime_level = Level::Place(PLACES_PER_CELL * cell);
                     let mut pieces: Vec<SddId> = Vec::with_capacity(arcs.len());
                     for (prime, successor) in &arcs {
-                        let new_prime =
-                            self.apply_write(*prime, Level::Place(2 * cell), place, value);
+                        let new_prime = self.apply_write(*prime, prime_level, place, value);
                         if new_prime != ZERO {
                             pieces.push(self.table.intern_hier(
                                 cell,
@@ -891,7 +979,10 @@ impl<'table> Saturator<'table> {
                     }
                     self.table.sum(&pieces)
                 } else {
-                    debug_assert!(place / 2 > cell, "write target not below the level");
+                    debug_assert!(
+                        place / PLACES_PER_CELL > cell,
+                        "write target not below the level"
+                    );
                     let mut new_arcs: Vec<(SddId, SddId)> = Vec::with_capacity(arcs.len());
                     for (prime, successor) in &arcs {
                         let new_successor =
@@ -904,8 +995,8 @@ impl<'table> Saturator<'table> {
                 }
             }
             (Level::Place(current), Node::Flat { place: node_place, arcs }) => {
-                debug_assert_eq!(current, node_place, "level and node disagree");
-                if node_place == place {
+                debug_assert_eq!(current % PLACES_PER_CELL, node_place, "level and node disagree");
+                if node_place == place % PLACES_PER_CELL {
                     let mut pieces: Vec<SddId> = Vec::with_capacity(arcs.len());
                     for (_, successor) in &arcs {
                         pieces.push(self.table.intern_flat(
@@ -915,13 +1006,13 @@ impl<'table> Saturator<'table> {
                     }
                     self.table.sum(&pieces)
                 } else {
-                    debug_assert!(node_place < place, "write target not below the level");
+                    debug_assert!(current < place, "write target not below the level");
                     let mut new_arcs: Vec<(BTreeSet<u64>, SddId)> =
                         Vec::with_capacity(arcs.len());
                     for (arc_values, successor) in &arcs {
                         let new_successor = self.apply_write(
                             *successor,
-                            Level::Place(node_place + 1),
+                            Level::Place(current + 1),
                             place,
                             value,
                         );
@@ -1067,7 +1158,7 @@ pub fn saturate(events: &[Event], n: u64) -> (Table, SddId, SaturationStats) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interleaved_lane::{machine_count, philosophers_events, H};
+    use crate::interleaved_lane::machine_count;
     use std::collections::BTreeSet;
 
     #[test]
@@ -1101,11 +1192,10 @@ mod tests {
     #[test]
     fn the_storage_profile_is_pinned() {
         // The profile measured by the validated reference
-        // implementation of this lane: linear, 51 nodes per cell
-        // (the two terminals included). The previous lane needed
-        // 5370 nodes at n = 8 for wrong counts; the bench harness
-        // needs 40 there.
-        for (n, expected) in [(8u64, 346usize), (16u64, 754usize)] {
+        // implementation of this lane on the harness encoding:
+        // linear, a marginal 54 interned nodes per cell (the two
+        // terminals included, 54n - 71).
+        for (n, expected) in [(8u64, 361usize), (16u64, 793usize)] {
             let events = philosophers_events(n);
             let (table, _root, _stats) = saturate(&events, n);
             assert_eq!(table.len(), expected, "n = {n}");
@@ -1113,24 +1203,39 @@ mod tests {
     }
 
     #[test]
+    fn the_live_profile_matches_libsdd_hsdd() {
+        // The live node count (the DFS from the root, the two
+        // terminals excluded) equals the libsdd-hsdd measurements
+        // exactly (bench/results/hsdd-vtree/libsdd-hsdd.txt): with
+        // the harness encoding and the module fold, 4n + 8 - same
+        // controller, same kernel discipline, same live DAG.
+        for (n, expected) in [(4u64, 24usize), (8u64, 40usize), (16u64, 72usize)] {
+            let events = philosophers_events(n);
+            let (table, root, _stats) = saturate(&events, n);
+            assert_eq!(live_nodes(&table, root), expected, "n = {n}");
+        }
+    }
+
+    #[test]
     fn operations_declare_their_controller_nodes() {
         let events = philosophers_events(4);
-        let hungry = Op::from_event(&events[0]);
-        assert_eq!(hungry.support(), vec![0]);
-        assert_eq!(hungry.top_cell(), 0);
-        assert_eq!(
-            hungry.reads().to_vec(),
-            vec![(0, BTreeSet::from([u64::from(T)]))]
-        );
-        assert_eq!(hungry.writes().to_vec(), vec![(0, u64::from(H))]);
-        let take = Op::from_event(&events[1]);
-        assert_eq!(take.support(), vec![0, 1, 3]);
+        // [thinking, hungry, eating, fork] per module, the fork
+        // shared between philosophers i and i-1: get_hungry_0 stays
+        // inside module 0.
+        let get_hungry = Op::from_event(&events[0]);
+        assert_eq!(get_hungry.support(), vec![0, 1]);
+        assert_eq!(get_hungry.top_cell(), 0);
+        assert_eq!(get_hungry.reads().to_vec(), vec![(0, BTreeSet::from([1]))]);
+        assert_eq!(get_hungry.writes().to_vec(), vec![(0, 0), (1, 1)]);
+        // take_forks_1 consumes fork_1 and fork_0: cells 0 and 1.
+        let take = Op::from_event(&events[4]);
+        assert_eq!(take.support(), vec![3, 5, 7]);
         assert_eq!(take.top_cell(), 0);
         assert!(!take.is_wrap(4));
-        // take_3 wraps around to the first cell's fork: its support
-        // spans the seam, it must fire at the root.
-        let seam_take = Op::from_event(&events[10]);
-        assert_eq!(seam_take.support(), vec![1, 6, 7]);
+        // take_forks_0 wraps around to fork_3: its support spans the
+        // seam (cells 0 and 3), it must fire at the root.
+        let seam_take = Op::from_event(&events[1]);
+        assert_eq!(seam_take.support(), vec![1, 3, 15]);
         assert_eq!(seam_take.top_cell(), 0);
         assert!(seam_take.is_wrap(4));
     }
