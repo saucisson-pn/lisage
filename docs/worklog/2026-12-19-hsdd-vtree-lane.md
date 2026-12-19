@@ -50,3 +50,13 @@
 Shipping the flat interleaved lane (committed, green) as the lisage
 headline was kept; the hierarchical lane stays WIP until the
 order-dependence is root-caused.
+
+## Bench vs libsdd-hsdd (2026-12-19, bench/results/hsdd-vtree/)
+
+- hsdd_vtree (WIP): counts WRONG at every n (count_ok=false, e.g. n=8: 4904
+  vs oracle 3104), nodes 405..5370 and sat_ms 58..14822 (n=3..8, exploding;
+  n=10 killed after minutes). Reported as measured, not as a valid result.
+- libsdd-hsdd (real ahamez/libsdd binary, PNML on stdin): nodes = 4n+8
+  (24 at n=4, 72 at n=16), time 0.4..1.1 ms, RSS ~9.4 MiB, counts exact
+  (56..9634304 match the oracle). This is the reference profile the lane
+  must reach.

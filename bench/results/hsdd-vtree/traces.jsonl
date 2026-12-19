@@ -1,0 +1,6 @@
+{"lane":"hsdd-vtree","n":3,"oracle":20,"count":32,"count_ok":false,"nodes":559,"sat_ms":132.491,"wrap_firings":2,"total_firings":9}
+{"lane":"hsdd-vtree","n":4,"oracle":56,"count":32,"count_ok":false,"nodes":405,"sat_ms":57.996,"wrap_firings":2,"total_firings":7}
+{"lane":"hsdd-vtree","n":5,"oracle":152,"count":16,"count_ok":false,"nodes":602,"sat_ms":198.443,"wrap_firings":0,"total_firings":4}
+{"lane":"hsdd-vtree","n":6,"oracle":416,"count":8,"count_ok":false,"nodes":519,"sat_ms":111.785,"wrap_firings":0,"total_firings":3}
+{"lane":"hsdd-vtree","n":7,"oracle":1136,"count":232,"count_ok":false,"nodes":1595,"sat_ms":1094.786,"wrap_firings":2,"total_firings":15}
+{"lane":"hsdd-vtree","n":8,"oracle":3104,"count":4904,"count_ok":false,"nodes":5370,"sat_ms":14822.128,"wrap_firings":8,"total_firings":50}

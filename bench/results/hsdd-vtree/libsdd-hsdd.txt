@@ -1,0 +1,15 @@
+{"tool":"libsdd-hsdd","variant":"reach","representation":"hierarchical","charge":"stdin","parameters":{"p":"16"},"time_ms":0.676,"rss_max_kib":9352,"nodes":24,"satisfactions":56}
+n=4 libsdd_hsdd 0.00s 9204KB
+{"tool":"libsdd-hsdd","variant":"reach","representation":"hierarchical","charge":"stdin","parameters":{"p":"24"},"time_ms":0.403,"rss_max_kib":9388,"nodes":32,"satisfactions":416}
+n=6 libsdd_hsdd 0.00s 9332KB
+{"tool":"libsdd-hsdd","variant":"reach","representation":"hierarchical","charge":"stdin","parameters":{"p":"32"},"time_ms":0.499,"rss_max_kib":9416,"nodes":40,"satisfactions":3104}
+n=8 libsdd_hsdd 0.00s 9380KB
+{"tool":"libsdd-hsdd","variant":"reach","representation":"hierarchical","charge":"stdin","parameters":{"p":"40"},"time_ms":0.611,"rss_max_kib":9440,"nodes":48,"satisfactions":23168}
+n=10 libsdd_hsdd 0.00s 9332KB
+{"tool":"libsdd-hsdd","variant":"reach","representation":"hierarchical","charge":"stdin","parameters":{"p":"48"},"time_ms":0.778,"rss_max_kib":9472,"nodes":56,"satisfactions":172928}
+n=12 libsdd_hsdd 0.00s 9444KB
+{"tool":"libsdd-hsdd","variant":"reach","representation":"hierarchical","charge":"stdin","parameters":{"p":"56"},"time_ms":1.066,"rss_max_kib":9460,"nodes":64,"satisfactions":1290752}
+n=14 libsdd_hsdd 0.00s 9488KB
+{"tool":"libsdd-hsdd","variant":"reach","representation":"hierarchical","charge":"stdin","parameters":{"p":"64"},"time_ms":1.043,"rss_max_kib":9560,"nodes":72,"satisfactions":9634304}
+n=16 libsdd_hsdd 0.00s 9572KB
+DONE
