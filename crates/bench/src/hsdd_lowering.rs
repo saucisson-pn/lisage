@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::convert::Infallible;
 
 use lisage_core::lowering::{
-    CompileError, CompiledSupport, CompiledTopCell, ControllerOrigin, ControllerPath,
+    CompileError, CompiledSupport, CompiledTopCell, ControllerOrigin, ControllerPath, ControllerPlan,
     IdentityCodec, LowVariable, LoweredController, ModelInitialMarking, ModelRead, ModelSupport,
     ModelTopCell, ModelVariable, ModelWrite, OriginError, PathSegment, VariableRef,
     compile_initial_marking, compile_read, compile_support, compile_top_cell, compile_write,
@@ -42,6 +42,9 @@ pub struct LowController {
 
 /// The source-retaining controller used by the bench adapter.
 pub type FoldController = LoweredController<ModelController, LowController, FoldCodec>;
+
+/// The optional plan around the same source and target controller types.
+pub type FoldPlan = ControllerPlan<ModelController, LowController, FoldCodec>;
 
 /// A failure while constructing or compiling the HSDD lowering.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -105,9 +108,22 @@ pub fn cell_path(cell: u64) -> ControllerPath {
     ControllerPath::from_segments(segments)
 }
 
+/// Return the legacy absolute cell of a business place.
+pub fn legacy_cell(place: u64) -> u64 {
+    place / PLACES_PER_CELL
+}
+
+/// Return the legacy top-down slot of a business place.
+///
+/// This is a compatibility address for the existing node keys, not the
+/// terminal-relative variable produced by the lowering.
+pub fn legacy_slot(place: u64) -> u64 {
+    place % PLACES_PER_CELL
+}
+
 /// Build the path enclosing an absolute business place.
 pub fn place_path(place: u64) -> ControllerPath {
-    cell_path(place / PLACES_PER_CELL)
+    cell_path(legacy_cell(place))
 }
 
 /// Construct the bijective origin map of a philosopher controller.
@@ -163,7 +179,7 @@ impl PlaceAddress {
             });
         }
         let slot = PLACES_PER_CELL - 1 - reference.variable.0;
-        if slot != model.0 % PLACES_PER_CELL {
+        if slot != legacy_slot(model.0) {
             return Err(FoldError::RepresentationMismatch {
                 reference: reference.clone(),
                 model,
@@ -172,7 +188,7 @@ impl PlaceAddress {
         Ok(Self {
             reference: reference.clone(),
             walk: model.0,
-            cell: model.0 / PLACES_PER_CELL,
+            cell: legacy_cell(model.0),
             slot,
         })
     }

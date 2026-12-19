@@ -52,7 +52,14 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::hsdd_lowering::PLACES_PER_CELL;
+use lisage_core::lowering::{ControllerPlan, LoweringMode, VariableRef};
+
+use crate::hsdd_lowering::{
+    CompiledMarking, CompiledOperation, CompiledPlaceRead, CompiledPlaceWrite, FoldError, FoldPlan,
+    ModelController, PLACES_PER_CELL, PlaceAddress, compile_operation,
+    controller as lowering_controller, initial_marking as compile_initial_marking, legacy_cell,
+    legacy_slot,
+};
 use crate::interleaved_lane::Event;
 
 /// A live SDD identifier: 0 is the |0| terminal, 1 is the |1|
@@ -68,7 +75,7 @@ const ONE: SddId = SddId(1);
 /// One interned node of the hierarchical table: a flat node over a
 /// place (the leaves of the controller), or a hierarchical node over a
 /// cell (the internal levels).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Node {
     /// A flat node: arcs (value set, successor).
     Flat {
@@ -124,6 +131,7 @@ pub enum Level {
 /// chained as a spine (cell 0 at the root), each cell nesting its
 /// module of four binary places [thinking, hungry, eating, fork] -
 /// the model of the bench harness, gen_philosophers_pnml.py.
+#[derive(Debug, PartialEq, Eq)]
 pub struct Table {
     /// The number of cells (philosophers).
     cells: u64,
@@ -169,13 +177,12 @@ impl Table {
         &self.nodes[(ident.0 - 2) as usize]
     }
 
-    /// Intern a flat node, keyed by its position within its module
-    /// (the fold: all cells chains share their variables): drop dead
+    /// Intern a flat node from an already compiled legacy slot: drop dead
     /// arcs (empty values, |0| successor), merge arcs with the same
-    /// successor (union of the value sets), store the arcs in a
-    /// fixed sorted order.
-    fn intern_flat(&mut self, place: u64, arcs: Vec<(BTreeSet<u64>, SddId)>) -> SddId {
-        let slot = place % PLACES_PER_CELL;
+    /// successor (union of the value sets), store the arcs in a fixed
+    /// sorted order. Absolute-to-slot conversion belongs to the controller
+    /// adapter, not to this storage primitive.
+    fn intern_flat(&mut self, slot: u64, arcs: Vec<(BTreeSet<u64>, SddId)>) -> SddId {
         let mut by_successor: BTreeMap<SddId, BTreeSet<u64>> = BTreeMap::new();
         for (values, successor) in arcs {
             if successor == ZERO || values.is_empty() {
@@ -600,21 +607,22 @@ impl Table {
     /// the `SDD(order, initializer)` constructor: every cell one arc
     /// (prime, successor), every place one arc ({value}, successor).
     /// The PNML initial marking: every philosopher thinking, every
-    /// fork available.
+    /// fork available. This is the unchanged identity path.
     pub fn initial_marking(&mut self) -> SddId {
         fn build_place(table: &mut Table, place: u64) -> SddId {
             // [thinking, hungry, eating, fork] = [1, 0, 0, 1] per
             // module, the m0 of gen_philosophers_pnml.py.
-            let value = match place % PLACES_PER_CELL {
+            let slot = legacy_slot(place);
+            let value = match slot {
                 0 | 3 => 1,
                 _ => 0,
             };
-            let successor = if place % PLACES_PER_CELL == PLACES_PER_CELL - 1 {
+            let successor = if slot == PLACES_PER_CELL - 1 {
                 ONE
             } else {
                 build_place(table, place + 1)
             };
-            table.intern_flat(place, vec![(BTreeSet::from([value]), successor)])
+            table.intern_flat(slot, vec![(BTreeSet::from([value]), successor)])
         }
         fn build_cell(table: &mut Table, cell: u64) -> SddId {
             if cell == table.cells {
@@ -625,6 +633,39 @@ impl Table {
             table.intern_hier(cell, vec![(prime, successor)])
         }
         build_cell(self, 0)
+    }
+
+    /// Build the same initial marking from addresses compiled before
+    /// execution. The marking is sorted by absolute walk address and has
+    /// one singleton value set per place.
+    pub fn initial_marking_lowered(&mut self, marking: &CompiledMarking) -> SddId {
+        fn build_place(table: &mut Table, marking: &CompiledMarking, index: usize) -> SddId {
+            let place = &marking.places[index];
+            let successor = if place.address.slot == PLACES_PER_CELL - 1 {
+                ONE
+            } else {
+                build_place(table, marking, index + 1)
+            };
+            table.intern_flat(
+                place.address.slot,
+                vec![(place.values.clone(), successor)],
+            )
+        }
+        fn build_cell(table: &mut Table, marking: &CompiledMarking, cell: u64) -> SddId {
+            if cell == table.cells {
+                return ONE;
+            }
+            let first = (cell * PLACES_PER_CELL) as usize;
+            let prime = build_place(table, marking, first);
+            let successor = build_cell(table, marking, cell + 1);
+            table.intern_hier(cell, vec![(prime, successor)])
+        }
+        assert_eq!(
+            marking.places.len(),
+            (self.cells * PLACES_PER_CELL) as usize,
+            "compiled marking does not cover the controller"
+        );
+        build_cell(self, marking, 0)
     }
 }
 
@@ -743,7 +784,7 @@ impl Op {
     pub fn top_cell(&self) -> u64 {
         self.support()
             .iter()
-            .map(|place| *place / PLACES_PER_CELL)
+            .map(|place| legacy_cell(*place))
             .min()
             .expect("non-empty support")
     }
@@ -753,8 +794,8 @@ impl Op {
     /// philosopher 0).
     pub fn is_wrap(&self, cells: u64) -> bool {
         let support = self.support();
-        let first = support.first().expect("non-empty support") / PLACES_PER_CELL;
-        let last = support.last().expect("non-empty support") / PLACES_PER_CELL;
+        let first = legacy_cell(*support.first().expect("non-empty support"));
+        let last = legacy_cell(*support.last().expect("non-empty support"));
         first == 0 && last == cells - 1
     }
 }
@@ -793,12 +834,115 @@ pub fn philosophers_events(n: u64) -> Vec<Event> {
 
 /// Per-level saturation work counters, the wrap (seam) operations
 /// counted separately.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SaturationStats {
     /// Effective firings per cell.
     pub firings_per_level: Vec<u64>,
     /// Effective firings of the wrap (seam) operations.
     pub wrap_firings: u64,
+}
+
+/// An execution address resolved before any kernel descent.
+#[derive(Clone, Debug)]
+struct TargetAddress {
+    walk: u64,
+    cell: u64,
+    slot: u64,
+    reference: Option<VariableRef>,
+}
+
+impl TargetAddress {
+    fn legacy(place: u64) -> Self {
+        Self {
+            walk: place,
+            cell: legacy_cell(place),
+            slot: legacy_slot(place),
+            reference: None,
+        }
+    }
+
+    fn compiled(address: &PlaceAddress) -> Self {
+        Self {
+            walk: address.walk,
+            cell: address.cell,
+            slot: address.slot,
+            reference: Some(address.reference.clone()),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct ReadTarget {
+    address: TargetAddress,
+    values: BTreeSet<u64>,
+}
+
+impl ReadTarget {
+    fn legacy(place: u64, values: &BTreeSet<u64>) -> Self {
+        Self {
+            address: TargetAddress::legacy(place),
+            values: values.clone(),
+        }
+    }
+
+    fn compiled(read: &CompiledPlaceRead) -> Self {
+        Self {
+            address: TargetAddress::compiled(&read.address),
+            values: read.values.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct WriteTarget {
+    address: TargetAddress,
+    value: u64,
+}
+
+impl WriteTarget {
+    fn legacy(place: u64, value: u64) -> Self {
+        Self {
+            address: TargetAddress::legacy(place),
+            value,
+        }
+    }
+
+    fn compiled(write: &CompiledPlaceWrite) -> Self {
+        Self {
+            address: TargetAddress::compiled(&write.address),
+            value: write.value,
+        }
+    }
+}
+
+/// The two execution representations share one kernel. The legacy variant
+/// retains the old declarations; the lowered variant contains only compiled
+/// addresses and values.
+enum ExecutionOp {
+    Legacy(Op),
+    Lowered(CompiledOperation),
+}
+
+impl ExecutionOp {
+    fn top_cell(&self) -> u64 {
+        match self {
+            Self::Legacy(op) => op.top_cell(),
+            Self::Lowered(op) => op.top_cell.domain,
+        }
+    }
+
+    fn is_wrap(&self, cells: u64) -> bool {
+        match self {
+            Self::Legacy(op) => op.is_wrap(cells),
+            Self::Lowered(op) => op.is_wrap(),
+        }
+    }
+}
+
+#[derive(Clone)]
+enum InitialMarking {
+    Legacy,
+    Lowered(CompiledMarking),
 }
 
 /// The saturation engine: the consumer of the declared operations.
@@ -809,24 +953,26 @@ pub struct SaturationStats {
 struct Saturator<'table> {
     /// The table being saturated.
     table: &'table mut Table,
-    /// The declared operations.
-    ops: Vec<Op>,
+    /// The declared or compiled operations.
+    ops: Vec<ExecutionOp>,
+    /// The identity or compiled initial marking.
+    initial: InitialMarking,
     /// The operations to fire per cell (their declared top cell).
     ops_by_cell: Vec<Vec<usize>>,
     /// The per-(operation, node) fire cache.
     fire_cache: HashMap<(usize, SddId), SddId>,
     /// The per-(cell, node) fixpoint memo.
     sat_memo: HashMap<(u64, SddId), SddId>,
-    /// The per-(node, place, values) read-cofactor memo. Applying a
-    /// declared read is a pure function of the node, so a repeated
-    /// application is a lookup, never a second descent. This is the
-    /// hom evaluation cache of libsdd at node granularity; without it,
-    /// an operation whose support spans the whole spine (the seam
-    /// operations) walks the shared prefix as a tree, one visit per
-    /// path, exponential in the spine depth.
-    read_memo: HashMap<(SddId, u64, BTreeSet<u64>), SddId>,
-    /// The per-(node, place, value) write-cofactor memo, same role.
-    write_memo: HashMap<(SddId, u64, u64), SddId>,
+    /// The per-(node, walk, path reference, values) read-cofactor memo.
+    /// Applying a declared read is a pure function of the node, so a
+    /// repeated application is a lookup, never a second descent. Lowered
+    /// keys retain the path whenever equal low variables have different
+    /// origins. This is the hom evaluation cache of libsdd at node
+    /// granularity; without it, an operation whose support spans the whole
+    /// spine walks the shared prefix as a tree, one visit per path.
+    read_memo: HashMap<(SddId, u64, Option<VariableRef>, BTreeSet<u64>), SddId>,
+    /// The per-(node, walk, path reference, value) write-cofactor memo.
+    write_memo: HashMap<(SddId, u64, Option<VariableRef>, u64), SddId>,
     /// The effective firings per cell.
     firings_per_level: Vec<u64>,
     /// The effective firings of the wrap operations.
@@ -836,28 +982,29 @@ struct Saturator<'table> {
 impl<'table> Saturator<'table> {
     /// Run the whole saturation from the initial marking.
     fn run(&mut self) -> SddId {
-        let initial = self.table.initial_marking();
+        let initial = match self.initial.clone() {
+            InitialMarking::Legacy => self.table.initial_marking(),
+            InitialMarking::Lowered(marking) => self.table.initial_marking_lowered(&marking),
+        };
         self.saturate_cell(0, initial)
     }
 
-    /// The sub-SDD of `ident` (at `level`) whose words have `place`'s
-    /// value in `values`: the declared read, applied by descending the
-    /// controller. Refinement keeps the arcs disjoint, no union
-    /// needed. Memoized per (node, place, values).
-    fn apply_read(
-        &mut self,
-        ident: SddId,
-        level: Level,
-        place: u64,
-        values: &BTreeSet<u64>,
-    ) -> SddId {
+    /// The sub-SDD of `ident` (at `level`) whose words have the compiled
+    /// target's value in its accepted set. Refinement keeps the arcs
+    /// disjoint, no union needed. The memo key retains the path reference.
+    fn apply_read(&mut self, ident: SddId, level: Level, target: &ReadTarget) -> SddId {
         if ident == ZERO {
             return ZERO;
         }
         if ident == ONE {
             unreachable!("read reached the |1| terminal mid-order");
         }
-        let memo_key = (ident, place, values.clone());
+        let memo_key = (
+            ident,
+            target.address.walk,
+            target.address.reference.clone(),
+            target.values.clone(),
+        );
         if let Some(hit) = self.read_memo.get(&memo_key) {
             return *hit;
         }
@@ -870,11 +1017,11 @@ impl<'table> Saturator<'table> {
                 },
             ) => {
                 debug_assert_eq!(cell, node_cell, "level and node disagree");
-                if place / PLACES_PER_CELL == cell {
+                if target.address.cell == cell {
                     let prime_level = Level::Place(PLACES_PER_CELL * cell);
                     let mut new_arcs: Vec<(SddId, SddId)> = Vec::with_capacity(arcs.len());
                     for (prime, successor) in &arcs {
-                        let new_prime = self.apply_read(*prime, prime_level, place, values);
+                        let new_prime = self.apply_read(*prime, prime_level, target);
                         if new_prime != ZERO {
                             new_arcs.push((new_prime, *successor));
                         }
@@ -882,13 +1029,13 @@ impl<'table> Saturator<'table> {
                     self.table.intern_hier(cell, new_arcs)
                 } else {
                     debug_assert!(
-                        place / PLACES_PER_CELL > cell,
+                        target.address.cell > cell,
                         "read target not below the level"
                     );
                     let mut new_arcs: Vec<(SddId, SddId)> = Vec::with_capacity(arcs.len());
                     for (prime, successor) in &arcs {
                         let new_successor =
-                            self.apply_read(*successor, Level::Cell(cell + 1), place, values);
+                            self.apply_read(*successor, Level::Cell(cell + 1), target);
                         if new_successor != ZERO {
                             new_arcs.push((*prime, new_successor));
                         }
@@ -904,26 +1051,31 @@ impl<'table> Saturator<'table> {
                 },
             ) => {
                 debug_assert_eq!(
-                    current % PLACES_PER_CELL,
+                    legacy_slot(current),
                     node_place,
                     "level and node disagree"
                 );
-                if node_place == place % PLACES_PER_CELL {
+                if node_place == target.address.slot {
                     let mut new_arcs: Vec<(BTreeSet<u64>, SddId)> = Vec::with_capacity(arcs.len());
                     for (arc_values, successor) in &arcs {
-                        let kept: BTreeSet<u64> =
-                            arc_values.intersection(values).copied().collect();
+                        let kept: BTreeSet<u64> = arc_values
+                            .intersection(&target.values)
+                            .copied()
+                            .collect();
                         if !kept.is_empty() {
                             new_arcs.push((kept, *successor));
                         }
                     }
                     self.table.intern_flat(node_place, new_arcs)
                 } else {
-                    debug_assert!(current < place, "read target not below the level");
+                    debug_assert!(
+                        current < target.address.walk,
+                        "read target not below the level"
+                    );
                     let mut new_arcs: Vec<(BTreeSet<u64>, SddId)> = Vec::with_capacity(arcs.len());
                     for (arc_values, successor) in &arcs {
                         let new_successor =
-                            self.apply_read(*successor, Level::Place(current + 1), place, values);
+                            self.apply_read(*successor, Level::Place(current + 1), target);
                         if new_successor != ZERO {
                             new_arcs.push((arc_values.clone(), new_successor));
                         }
@@ -937,19 +1089,22 @@ impl<'table> Saturator<'table> {
         result
     }
 
-    /// `ident` (at `level`) with `place` := `value` on every word: the
-    /// declared write computation (assignment), applied by descending
-    /// the controller. Arcs that collide after the assignment are
-    /// merged by the n-ary union, never by a complement. Memoized
-    /// per (node, place, value).
-    fn apply_write(&mut self, ident: SddId, level: Level, place: u64, value: u64) -> SddId {
+    /// `ident` (at `level`) with the compiled target assigned on every
+    /// word. Arcs that collide after the assignment are merged by the
+    /// n-ary union, never by a complement. The memo key retains the path.
+    fn apply_write(&mut self, ident: SddId, level: Level, target: &WriteTarget) -> SddId {
         if ident == ZERO {
             return ZERO;
         }
         if ident == ONE {
             unreachable!("write reached the |1| terminal mid-order");
         }
-        let memo_key = (ident, place, value);
+        let memo_key = (
+            ident,
+            target.address.walk,
+            target.address.reference.clone(),
+            target.value,
+        );
         if let Some(hit) = self.write_memo.get(&memo_key) {
             return *hit;
         }
@@ -962,14 +1117,14 @@ impl<'table> Saturator<'table> {
                 },
             ) => {
                 debug_assert_eq!(cell, node_cell, "level and node disagree");
-                if place / PLACES_PER_CELL == cell {
+                if target.address.cell == cell {
                     // The target is in this cell's nested chain: the
                     // primes are rewritten per arc, the colliding
                     // pieces merge through the union.
                     let prime_level = Level::Place(PLACES_PER_CELL * cell);
                     let mut pieces: Vec<SddId> = Vec::with_capacity(arcs.len());
                     for (prime, successor) in &arcs {
-                        let new_prime = self.apply_write(*prime, prime_level, place, value);
+                        let new_prime = self.apply_write(*prime, prime_level, target);
                         if new_prime != ZERO {
                             pieces
                                 .push(self.table.intern_hier(cell, vec![(new_prime, *successor)]));
@@ -978,13 +1133,13 @@ impl<'table> Saturator<'table> {
                     self.table.sum(&pieces)
                 } else {
                     debug_assert!(
-                        place / PLACES_PER_CELL > cell,
+                        target.address.cell > cell,
                         "write target not below the level"
                     );
                     let mut new_arcs: Vec<(SddId, SddId)> = Vec::with_capacity(arcs.len());
                     for (prime, successor) in &arcs {
                         let new_successor =
-                            self.apply_write(*successor, Level::Cell(cell + 1), place, value);
+                            self.apply_write(*successor, Level::Cell(cell + 1), target);
                         if new_successor != ZERO {
                             new_arcs.push((*prime, new_successor));
                         }
@@ -1000,27 +1155,28 @@ impl<'table> Saturator<'table> {
                 },
             ) => {
                 debug_assert_eq!(
-                    current % PLACES_PER_CELL,
+                    legacy_slot(current),
                     node_place,
                     "level and node disagree"
                 );
-                if node_place == place % PLACES_PER_CELL {
+                if node_place == target.address.slot {
                     let mut pieces: Vec<SddId> = Vec::with_capacity(arcs.len());
                     for (_, successor) in &arcs {
-                        pieces.push(
-                            self.table.intern_flat(
-                                node_place,
-                                vec![(BTreeSet::from([value]), *successor)],
-                            ),
-                        );
+                        pieces.push(self.table.intern_flat(
+                            node_place,
+                            vec![(BTreeSet::from([target.value]), *successor)],
+                        ));
                     }
                     self.table.sum(&pieces)
                 } else {
-                    debug_assert!(current < place, "write target not below the level");
+                    debug_assert!(
+                        current < target.address.walk,
+                        "write target not below the level"
+                    );
                     let mut new_arcs: Vec<(BTreeSet<u64>, SddId)> = Vec::with_capacity(arcs.len());
                     for (arc_values, successor) in &arcs {
                         let new_successor =
-                            self.apply_write(*successor, Level::Place(current + 1), place, value);
+                            self.apply_write(*successor, Level::Place(current + 1), target);
                         if new_successor != ZERO {
                             new_arcs.push((arc_values.clone(), new_successor));
                         }
@@ -1043,20 +1199,32 @@ impl<'table> Saturator<'table> {
         if let Some(hit) = self.fire_cache.get(&key) {
             return *hit;
         }
-        let (reads, writes) = {
-            let op = &self.ops[op_index];
-            (op.reads.clone(), op.writes.clone())
+        let (reads, writes): (Vec<ReadTarget>, Vec<WriteTarget>) = match &self.ops[op_index] {
+            ExecutionOp::Legacy(op) => (
+                op.reads
+                    .iter()
+                    .map(|(place, values)| ReadTarget::legacy(*place, values))
+                    .collect(),
+                op.writes
+                    .iter()
+                    .map(|(place, value)| WriteTarget::legacy(*place, *value))
+                    .collect(),
+            ),
+            ExecutionOp::Lowered(op) => (
+                op.reads.iter().map(ReadTarget::compiled).collect(),
+                op.writes.iter().map(WriteTarget::compiled).collect(),
+            ),
         };
         let mut fired = ident;
-        for (place, values) in &reads {
-            fired = self.apply_read(fired, level, *place, values);
+        for target in &reads {
+            fired = self.apply_read(fired, level, target);
             if fired == ZERO {
                 break;
             }
         }
         if fired != ZERO {
-            for (place, value) in &writes {
-                fired = self.apply_write(fired, level, *place, *value);
+            for target in &writes {
+                fired = self.apply_write(fired, level, target);
                 if fired == ZERO {
                     break;
                 }
@@ -1133,9 +1301,12 @@ impl<'table> Saturator<'table> {
 /// enumeration: the operations declare their controller nodes, the
 /// engine fires them at the top cell of their support, bottom-up over
 /// the spine. Returns the table, the root, and the stats.
-pub fn saturate(events: &[Event], n: u64) -> (Table, SddId, SaturationStats) {
+fn saturate_with_execution_ops(
+    ops: Vec<ExecutionOp>,
+    n: u64,
+    initial: InitialMarking,
+) -> (Table, SddId, SaturationStats) {
     let mut table = Table::philosophers(n);
-    let ops: Vec<Op> = events.iter().map(Op::from_event).collect();
     let mut ops_by_cell: Vec<Vec<usize>> = vec![Vec::new(); n as usize];
     for (index, op) in ops.iter().enumerate() {
         ops_by_cell[op.top_cell() as usize].push(index);
@@ -1143,6 +1314,7 @@ pub fn saturate(events: &[Event], n: u64) -> (Table, SddId, SaturationStats) {
     let mut saturator = Saturator {
         table: &mut table,
         ops,
+        initial,
         ops_by_cell,
         fire_cache: HashMap::new(),
         sat_memo: HashMap::new(),
@@ -1158,6 +1330,50 @@ pub fn saturate(events: &[Event], n: u64) -> (Table, SddId, SaturationStats) {
     };
     drop(saturator);
     (table, root, stats)
+}
+
+/// Saturate through the unchanged identity path.
+pub fn saturate(events: &[Event], n: u64) -> (Table, SddId, SaturationStats) {
+    let ops = events
+        .iter()
+        .map(|event| ExecutionOp::Legacy(Op::from_event(event)))
+        .collect();
+    saturate_with_execution_ops(ops, n, InitialMarking::Legacy)
+}
+
+/// Select the identity path or the canonical compiled lowering.
+///
+/// Disabled is the default and returns the legacy execution unchanged.
+/// Enabled compiles every operation and the initial marking before the
+/// kernel starts. It does not claim to run a global optimization search.
+pub fn saturate_with_mode(
+    events: &[Event],
+    n: u64,
+    mode: LoweringMode,
+) -> Result<(Table, SddId, SaturationStats), FoldError> {
+    let plan: FoldPlan = match mode {
+        LoweringMode::Disabled => ControllerPlan::Identity(ModelController { cells: n }),
+        LoweringMode::Enabled => ControllerPlan::Lowered(lowering_controller(n)?),
+    };
+    match plan {
+        ControllerPlan::Identity(_) => Ok(saturate(events, n)),
+        ControllerPlan::Lowered(controller) => {
+            let ops = events
+                .iter()
+                .map(|event| {
+                    let op = Op::from_event(event);
+                    compile_operation(&controller, op.reads(), op.writes())
+                        .map(ExecutionOp::Lowered)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let initial = compile_initial_marking(&controller)?;
+            Ok(saturate_with_execution_ops(
+                ops,
+                n,
+                InitialMarking::Lowered(initial),
+            ))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1192,6 +1408,36 @@ mod tests {
             count_combinations(&first_table, first_root),
             count_combinations(&second_table, second_root)
         );
+    }
+
+    #[test]
+    fn lowered_mode_preserves_identity_structure_and_counters() {
+        for n in [3u64, 4, 5, 6, 7, 8] {
+            let events = philosophers_events(n);
+            let (identity_table, identity_root, identity_stats) = saturate(&events, n);
+            let (disabled_table, disabled_root, disabled_stats) =
+                saturate_with_mode(&events, n, LoweringMode::Disabled)
+                    .expect("identity mode is infallible");
+            let (lowered_table, lowered_root, lowered_stats) =
+                saturate_with_mode(&events, n, LoweringMode::Enabled)
+                    .expect("valid lowered controller");
+            assert_eq!(identity_root, disabled_root, "disabled root, n = {n}");
+            assert_eq!(&identity_table, &disabled_table, "disabled table, n = {n}");
+            assert_eq!(identity_stats, disabled_stats, "disabled stats, n = {n}");
+            assert_eq!(identity_root, lowered_root, "lowered root, n = {n}");
+            assert_eq!(&identity_table, &lowered_table, "lowered table, n = {n}");
+            assert_eq!(identity_stats, lowered_stats, "lowered stats, n = {n}");
+            assert_eq!(
+                count_combinations(&lowered_table, lowered_root),
+                machine_count(n as usize),
+                "lowered oracle, n = {n}"
+            );
+            assert_eq!(
+                live_nodes(&lowered_table, lowered_root),
+                (4 * n + 8) as usize,
+                "lowered live profile, n = {n}"
+            );
+        }
     }
 
     #[test]
