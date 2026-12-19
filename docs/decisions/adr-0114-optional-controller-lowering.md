@@ -57,19 +57,21 @@ decode(encode(value)) = value
 lowered_operation(encode(state)) = encode(operation(state))
 ```
 
-The second law is checked by the operation compiler's contract tests on
-the useful finite domain. Non-injective quotients and terminal merging
-without observational congruence are outside this ADR's first
-implementation. They need a separate quotient type and proof, not a
-silent loss of information.
+These laws are semantic obligations for caller-provided transforms. The
+operation compiler's contract tests check them on useful finite samples;
+they do not prove arbitrary user-defined closures. Non-injective quotients
+and terminal merging without observational congruence are outside this
+ADR's first implementation. They need a separate quotient type and proof,
+not a silent loss of information.
 
 `ControllerPlan` has an identity variant and a lowered variant. Identity
-is the default. Optimization is opt-in through `LoweringMode::Enabled`;
-`LoweringMode::Disabled` is the default. Candidates are explicit and
-include the canonical candidate when supplied by the caller. A sharing
-metric is injected by the caller, with live nodes or unique-table hits as
-examples. Ties are resolved by a stable candidate rank. The selector does
-not claim a global optimum.
+is the default. `LoweringMode::Disabled` is also the default. Enabled mode
+permits a client to compile a lowered plan; it does not itself discover
+candidates or run a global search. Where candidate selection is used,
+candidates are explicit and include the canonical candidate when supplied
+by the caller. A sharing metric is injected by the caller, with live nodes
+or unique-table hits as examples. Ties are resolved by a stable candidate
+rank. The selector does not claim a global optimum.
 
 Operations, initial marking, observers, terminal results, support, and
 `top_cell` are compiled before the execution kernel receives them. Cache
@@ -79,27 +81,59 @@ node identifiers, table contents, counters, and benchmark output.
 
 ## Consequences
 
-The first series adds types and contracts before migrating a lane. This
-adds upfront code and requires callers to declare transforms that were
-previously implicit. It also makes invalid or non-injective transformations
-rejectable instead of silently changing the reachable set.
+The first series adds types and contracts, then migrates the HSDD bench
+lane behind an opt-in mode. This adds upfront code and requires callers to
+declare transforms that were previously implicit. It also makes invalid or
+non-injective transformations rejectable instead of silently changing the
+reachable set.
 
 The optimizer can compare only the candidates and metric supplied to it.
 A good local score is not evidence of global optimality. Automatic candidate
 discovery and non-injective terminal merging remain separate decisions.
 
-The HSDD lane migration must preserve the current four-binary-place
-representation and its measured pins. In particular, the existing modulo
-fold is not replaced by a claimed copy of libsdd's general bottom-up
-numbering algorithm; the two numberings are not generally identical.
+The HSDD lane migration preserves the current four-binary-place
+representation and its measured pins. The existing modulo fold is not
+replaced by a claimed copy of libsdd's general bottom-up numbering
+algorithm; the two numberings are not generally identical.
+
+Generic `lisage-core` execution kernels are not migrated by the first
+implementation. Core only re-exports the algebra contracts. The first
+execution adapter is lane-local in `lisage-bench`, which keeps pool storage
+and the generic saturation kernels unchanged.
+
+## Implementation evidence
+
+Code validation on `ae241dffdc5be7306807311452560f2fe8a72a40` includes
+rustfmt, targeted Clippy for algebra and core, the full workspace test
+suite, structural HSDD differential tests, and separate identity and
+lowered release benches. All non-timing bench fields match. The lowered
+path is slower in the recorded single-run timings, so no performance
+improvement is claimed.
+
+Workspace Clippy and three mutation-diff shards remain red on that head.
+The commands, measurements, pins, and unexamined gate failures are recorded
+in `docs/worklog/2026-12-19-pr-193.md`. These results support semantic
+equivalence for the canonical HSDD lowering, not global optimality or a
+generic core-kernel migration.
 
 ## Review anchors
 
 - `crates/algebra/src/domain.rs`: distinct domain, value, and terminal
   types; bijective finite transforms; recursive reference domains.
-- `crates/algebra/src/lowering.rs`: path-aware origins, source-retaining
-  lowered controllers, identity default, operation compilation, and
-  deterministic candidate selection.
-- `crates/core/src/lib.rs`: re-export only, with no change to pool storage.
-- `crates/bench/src/hsdd_vtree.rs`: the later client migration, accepted
-  only with identity-versus-lowered differential evidence.
+- `crates/algebra/src/lowering.rs`: terminal-to-root paths, path-aware
+  origins, and inverse variable lookup.
+- `crates/algebra/src/lowering/plan.rs`: source-retaining lowered
+  controllers, codecs, controller plans, and the identity default.
+- `crates/algebra/src/lowering/operation.rs` and `computation.rs`:
+  compiled operations, markings, terminals, computations, and observers.
+- `crates/algebra/src/lowering/optimize.rs`: explicit candidates, an
+  injected metric, and deterministic candidate selection.
+- `crates/core/src/lib.rs`: re-export only, with no change to pool storage
+  or generic execution kernels.
+- `crates/bench/src/hsdd_lowering.rs`: the HSDD controller adapter and
+  compiled operation boundaries.
+- `crates/bench/src/hsdd_vtree.rs`: opt-in execution, path-aware memo keys,
+  and identity-versus-lowering differential tests.
+- `crates/bench/src/bin/hsdd_vtree_bench.rs`: the `--lowered` bench flag,
+  disabled by default.
+- `docs/worklog/2026-12-19-pr-193.md`: commands, measurements, and limits.
