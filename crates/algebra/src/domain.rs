@@ -28,10 +28,7 @@ pub struct Interval {
 
 impl Interval {
     /// Build an inclusive interval, rejecting an inverted bound.
-    pub fn new(
-        lower: RelativeInteger,
-        upper: RelativeInteger,
-    ) -> Result<Self, DomainError> {
+    pub fn new(lower: RelativeInteger, upper: RelativeInteger) -> Result<Self, DomainError> {
         if lower > upper {
             return Err(DomainError::InvalidInterval {
                 lower: lower.0,
@@ -195,14 +192,14 @@ pub trait InverseTransform {
 
 /// The identity transform, used by the default disabled path.
 pub struct IdentityTransform<T> {
-    marker: PhantomData<fn() -> T>,
+    _marker: PhantomData<fn() -> T>,
 }
 
 impl<T> IdentityTransform<T> {
     /// Construct an identity transform.
     pub fn new() -> Self {
         Self {
-            marker: PhantomData,
+            _marker: PhantomData,
         }
     }
 }
@@ -316,12 +313,8 @@ where
     T::Model: PartialEq,
 {
     for sample in samples {
-        let low = transform
-            .encode(sample)
-            .map_err(RoundtripError::Encode)?;
-        let decoded = transform
-            .decode(&low)
-            .map_err(RoundtripError::Decode)?;
+        let low = transform.encode(sample).map_err(RoundtripError::Encode)?;
+        let decoded = transform.decode(&low).map_err(RoundtripError::Decode)?;
         if &decoded != sample {
             return Err(RoundtripError::Mismatch);
         }
@@ -338,6 +331,14 @@ mod tests {
         Thinking,
         Hungry,
         Eating,
+    }
+
+    fn natural_value(value: u64) -> LowValue<()> {
+        LowValue::Natural(Natural(value))
+    }
+
+    fn integer_value(value: i64) -> LowValue<()> {
+        LowValue::Integer(RelativeInteger(value))
     }
 
     fn state_transform() -> FiniteMapTransform<ModelValue<BusinessState>, LowValue<()>> {
@@ -410,6 +411,48 @@ mod tests {
 
         let hierarchical = LowDomain::HsddSet(Box::new(LowDomain::Boolean));
         assert!(hierarchical.contains(&LowValue::HsddSet(17u64)));
+    }
+
+    #[test]
+    fn every_reference_domain_checks_its_own_membership() {
+        let boolean = LowDomain::Boolean;
+        assert!(boolean.contains(&LowValue::<()>::Boolean(false)));
+        assert!(!boolean.contains(&natural_value(0)));
+
+        let natural_bounds =
+            NaturalBounds::new(Natural(2)).expect("the natural domain is non-empty");
+        let natural = LowDomain::Natural(natural_bounds);
+        assert!(natural.contains(&natural_value(0)));
+        assert!(natural.contains(&natural_value(1)));
+        assert!(!natural.contains(&natural_value(2)));
+        assert!(!natural.contains(&LowValue::<()>::Boolean(true)));
+
+        let bounds = Interval::new(RelativeInteger(-2), RelativeInteger(2))
+            .expect("the interval is ordered");
+        let integer = LowDomain::Integer(bounds);
+        assert!(integer.contains(&integer_value(-2)));
+        assert!(integer.contains(&integer_value(2)));
+        assert!(!integer.contains(&integer_value(-3)));
+        assert!(!integer.contains(&integer_value(3)));
+        assert!(!integer.contains(&natural_value(0)));
+
+        let interval = LowDomain::Interval;
+        assert!(interval.contains(&LowValue::<()>::Interval(bounds)));
+        assert!(!interval.contains(&integer_value(0)));
+
+        let set = LowDomain::Set(Box::new(LowDomain::Boolean));
+        let members = BTreeSet::from([LowValue::<()>::Boolean(true)]);
+        let member = LowValue::Set(members);
+        assert!(set.contains(&member));
+        let outsiders = BTreeSet::from([natural_value(0)]);
+        let outsider = LowValue::Set(outsiders);
+        assert!(!set.contains(&outsider));
+        assert!(!set.contains(&LowValue::<()>::Boolean(true)));
+
+        let hierarchical = LowDomain::HsddSet(Box::new(LowDomain::Boolean));
+        assert!(hierarchical.contains(&LowValue::HsddSet(17u64)));
+        let empty = LowValue::<()>::Set(BTreeSet::new());
+        assert!(!hierarchical.contains(&empty));
     }
 
     #[test]
