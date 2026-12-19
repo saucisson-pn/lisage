@@ -1,0 +1,7 @@
+{"lane":"interleaved","n":3,"count":20,"dd_nodes":16,"shift_forms":13,"dd_ms":0.060,"machine_ms":0.019,"bfs_ms":0.024,"flat_nodes":0,"flat_states":0,"flat_ms":0.000}
+{"lane":"interleaved","n":4,"count":56,"dd_nodes":26,"shift_forms":21,"dd_ms":0.170,"machine_ms":0.003,"bfs_ms":0.065,"flat_nodes":53,"flat_states":56,"flat_ms":1.277}
+{"lane":"interleaved","n":5,"count":152,"dd_nodes":36,"shift_forms":29,"dd_ms":0.397,"machine_ms":0.008,"bfs_ms":0.181,"flat_nodes":0,"flat_states":0,"flat_ms":0.000}
+{"lane":"interleaved","n":6,"count":416,"dd_nodes":46,"shift_forms":37,"dd_ms":1.240,"machine_ms":0.008,"bfs_ms":0.599,"flat_nodes":89,"flat_states":416,"flat_ms":5.627}
+{"lane":"interleaved","n":7,"count":1136,"dd_nodes":56,"shift_forms":45,"dd_ms":4.169,"machine_ms":0.017,"bfs_ms":1.941,"flat_nodes":0,"flat_states":0,"flat_ms":0.000}
+{"lane":"interleaved","n":8,"count":3104,"dd_nodes":66,"shift_forms":53,"dd_ms":13.096,"machine_ms":0.027,"bfs_ms":6.556,"flat_nodes":125,"flat_states":3104,"flat_ms":16.672}
+{"lane":"interleaved","n":12,"count":172928,"dd_nodes":106,"shift_forms":85,"dd_ms":1384.411,"machine_ms":0.013,"bfs_ms":1171.425,"flat_nodes":197,"flat_states":172928,"flat_ms":76.686}
