@@ -128,9 +128,7 @@ mod origin_tests {
         let unknown = VariableRef::new(path.clone(), LowVariable(9));
         assert_eq!(
             origin.decode(&unknown),
-            Err(OriginError::UnknownLowBinding {
-                reference: unknown,
-            })
+            Err(OriginError::UnknownLowBinding { reference: unknown })
         );
         assert_eq!(origin.encode(&path, ModelVariable(10)), Ok(LowVariable(0)));
         assert_eq!(origin.len(), 1);
@@ -138,15 +136,14 @@ mod origin_tests {
 }
 
 mod operation_tests {
-    use super::{codec_mask, TestError, XorCodec};
+    use super::{TestError, XorCodec, codec_mask};
     use lisage_algebra::lowering::{
-        check_path_roundtrip, compile_initial_marking, compile_read, compile_support,
-        compile_terminal_result, compile_top_cell, compile_write, decode_initial_marking,
-        decode_read, decode_terminal_result, decode_top_cell, decode_write, CompileError,
-        CompiledInitialMarking, ControllerOrigin, ControllerPath, LowVariable, LoweredController,
-        ModelInitialMarking, ModelRead, ModelSupport, ModelTerminalResult, ModelTopCell,
-        ModelVariable, ModelWrite, OriginError, PathRoundtripError, PathSamples, PathSegment,
-        VariableRef,
+        CompileError, CompiledInitialMarking, ControllerOrigin, ControllerPath, LowVariable,
+        LoweredController, ModelInitialMarking, ModelRead, ModelSupport, ModelTerminalResult,
+        ModelTopCell, ModelVariable, ModelWrite, OriginError, PathRoundtripError, PathSamples,
+        PathSegment, VariableRef, check_path_roundtrip, compile_initial_marking, compile_read,
+        compile_support, compile_terminal_result, compile_top_cell, compile_write,
+        decode_initial_marking, decode_read, decode_terminal_result, decode_top_cell, decode_write,
     };
 
     fn path(origin: u64) -> ControllerPath {
@@ -160,11 +157,7 @@ mod operation_tests {
         let mut origin = ControllerOrigin::new();
         for variable in [10, 20] {
             origin
-                .bind(
-                    path(variable),
-                    ModelVariable(variable),
-                    LowVariable(0),
-                )
+                .bind(path(variable), ModelVariable(variable), LowVariable(0))
                 .expect("the path binding is valid");
         }
         LoweredController::new("business", "low", origin, XorCodec)
@@ -201,20 +194,22 @@ mod operation_tests {
         support.insert(path(20), ModelVariable(20));
         let compiled_support = compile_support(&controller, &support).expect("support compiles");
         assert_eq!(compiled_support.len(), 2);
-        assert!(compiled_support.variables.contains(&VariableRef::new(
-            path(10),
-            LowVariable(0)
-        )));
-        assert!(compiled_support.variables.contains(&VariableRef::new(
-            path(20),
-            LowVariable(0)
-        )));
+        assert!(
+            compiled_support
+                .variables
+                .contains(&VariableRef::new(path(10), LowVariable(0)))
+        );
+        assert!(
+            compiled_support
+                .variables
+                .contains(&VariableRef::new(path(20), LowVariable(0)))
+        );
 
         let mut marking = ModelInitialMarking::new();
         marking.insert(path(10), ModelVariable(10), 7);
         marking.insert(path(20), ModelVariable(20), 8);
-        let compiled = compile_initial_marking(&controller, &marking)
-            .expect("the initial marking compiles");
+        let compiled =
+            compile_initial_marking(&controller, &marking).expect("the initial marking compiles");
         assert_eq!(compiled.len(), 2);
         assert_eq!(decode_initial_marking(&controller, &compiled), Ok(marking));
         let empty = CompiledInitialMarking::<u64>::new();
@@ -231,13 +226,10 @@ mod operation_tests {
         assert_eq!(decode_top_cell(&controller, &compiled), Ok(top_cell));
 
         let terminal = ModelTerminalResult::new(path.clone(), 12);
-        let compiled = compile_terminal_result(&controller, &terminal)
-            .expect("the terminal result compiles");
+        let compiled =
+            compile_terminal_result(&controller, &terminal).expect("the terminal result compiles");
         assert_eq!(compiled.terminal, 12 ^ codec_mask(&path));
-        assert_eq!(
-            decode_terminal_result(&controller, &compiled),
-            Ok(terminal)
-        );
+        assert_eq!(decode_terminal_result(&controller, &compiled), Ok(terminal));
     }
 
     #[test]
@@ -289,16 +281,13 @@ mod computation_tests {
 
     use super::{TestError, XorCodec};
     use lisage_algebra::lowering::{
-        check_commutation, compile_computation, compile_observer, CommutationError,
-        ControllerOrigin, ControllerPath, LowVariable, LoweredController, ModelComputation,
-        ModelObserver, ModelVariable, OperationError, PathSegment,
+        CommutationError, ControllerOrigin, ControllerPath, LowVariable, LoweredController,
+        ModelComputation, ModelObserver, ModelVariable, OperationError, PathSegment,
+        check_commutation, compile_computation, compile_observer,
     };
 
     fn path() -> ControllerPath {
-        ControllerPath::from_segments(vec![PathSegment::new(
-            ModelVariable(10),
-            LowVariable(0),
-        )])
+        ControllerPath::from_segments(vec![PathSegment::new(ModelVariable(10), LowVariable(0))])
     }
 
     fn controller() -> LoweredController<&'static str, &'static str, XorCodec> {
@@ -431,8 +420,8 @@ mod optimize_tests {
 
     use super::{TestError, XorCodec};
     use lisage_algebra::lowering::{
-        select_candidate, ControllerCandidate, ControllerOrigin, LiveNodes, LoweredController,
-        LoweringMode, OptimizationError, SharingMetric, UniqueTableHits,
+        ControllerCandidate, ControllerOrigin, LiveNodes, LoweredController, LoweringMode,
+        OptimizationError, SharingMetric, UniqueTableHits, select_candidate,
     };
 
     type TestController = LoweredController<&'static str, &'static str, XorCodec>;
@@ -546,10 +535,7 @@ mod plan_tests {
     };
 
     fn path() -> ControllerPath {
-        ControllerPath::from_segments(vec![PathSegment::new(
-            ModelVariable(10),
-            LowVariable(0),
-        )])
+        ControllerPath::from_segments(vec![PathSegment::new(ModelVariable(10), LowVariable(0))])
     }
 
     fn lowered() -> LoweredController<&'static str, &'static str, IdentityCodec<u64, u64, u64>> {

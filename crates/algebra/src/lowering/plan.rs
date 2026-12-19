@@ -3,7 +3,9 @@
 use std::convert::Infallible;
 use std::marker::PhantomData;
 
-use super::{ControllerOrigin, ControllerPath, LowVariable, ModelVariable, OriginError, VariableRef};
+use super::{
+    ControllerOrigin, ControllerPath, LowVariable, ModelVariable, OriginError, VariableRef,
+};
 
 /// Bidirectional domain, value, and terminal transforms on each path.
 ///

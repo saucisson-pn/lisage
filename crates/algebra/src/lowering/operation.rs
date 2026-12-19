@@ -404,9 +404,10 @@ where
             .insert((path.clone(), variable), value)
             .is_some()
         {
-            return Err(CompileError::Origin(
-                OriginError::ConflictingModelBinding { path, variable },
-            ));
+            return Err(CompileError::Origin(OriginError::ConflictingModelBinding {
+                path,
+                variable,
+            }));
         }
     }
     Ok(ModelInitialMarking { assignments })

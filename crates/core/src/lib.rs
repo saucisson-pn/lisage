@@ -82,4 +82,3 @@ mod tests {
         assert_eq!(crate_name(), "lisage-core");
     }
 }
-
