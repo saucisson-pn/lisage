@@ -154,7 +154,9 @@ impl ControllerOrigin {
         low: LowVariable,
     ) -> Result<(), OriginError> {
         let forward_key = (path.clone(), model);
-        if let Some(existing) = self.forward.get(&forward_key) && *existing != low {
+        if let Some(existing) = self.forward.get(&forward_key)
+            && *existing != low
+        {
             return Err(OriginError::ConflictingModelBinding {
                 path: path.clone(),
                 variable: model,
@@ -162,7 +164,9 @@ impl ControllerOrigin {
         }
 
         let reference = VariableRef::new(path.clone(), low);
-        if let Some(existing) = self.reverse.get(&reference) && *existing != model {
+        if let Some(existing) = self.reverse.get(&reference)
+            && *existing != model
+        {
             return Err(OriginError::ConflictingLowBinding {
                 reference: reference.clone(),
             });
