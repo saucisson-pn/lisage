@@ -106,10 +106,8 @@ impl CompositeAnchor {
             let current = result.shift(fragment);
             result.shifts.insert(fragment.clone(), current + *shift);
         }
-        if !result.shifts.contains_key(&Fragment::depart()) {
-            if let Some(depart) = other.shifts.get(&Fragment::depart()) {
-                result.shifts.insert(Fragment::depart(), *depart);
-            }
+        if let Some(depart) = other.shifts.get(&Fragment::depart()) {
+            result.shifts.entry(Fragment::depart()).or_insert(*depart);
         }
         result
     }

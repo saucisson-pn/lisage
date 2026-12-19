@@ -71,9 +71,11 @@ pub trait ControllerCodec {
     ) -> Result<Self::ModelTerminal, Self::Error>;
 }
 
+type IdentityCodecMarker<D, V, T> = PhantomData<fn() -> (D, V, T)>;
+
 /// An identity codec for tests and explicitly identity lowered plans.
 pub struct IdentityCodec<D, V, T> {
-    _marker: PhantomData<fn() -> (D, V, T)>,
+    _marker: IdentityCodecMarker<D, V, T>,
 }
 
 impl<D, V, T> IdentityCodec<D, V, T> {

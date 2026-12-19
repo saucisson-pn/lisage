@@ -9,6 +9,8 @@ use std::collections::BTreeSet;
 
 use super::{LoweredController, LoweringMode};
 
+type BestCandidate<S, L, C, Score> = Option<(Score, usize, LoweredController<S, L, C>)>;
+
 /// The stable rank of the canonical, unoptimized candidate.
 pub const CANONICAL_RANK: usize = 0;
 
@@ -102,7 +104,7 @@ where
     ranked.push((CANONICAL_RANK, canonical));
     ranked.extend(candidates.into_iter().map(ControllerCandidate::into_parts));
 
-    let mut best: Option<(M::Score, usize, LoweredController<S, L, C>)> = None;
+    let mut best: BestCandidate<S, L, C, M::Score> = None;
     for (rank, controller) in ranked {
         let score = metric
             .measure(&controller)
