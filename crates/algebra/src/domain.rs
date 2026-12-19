@@ -343,18 +343,9 @@ mod tests {
 
     fn state_transform() -> FiniteMapTransform<ModelValue<BusinessState>, LowValue<()>> {
         FiniteMapTransform::new([
-            (
-                ModelValue(BusinessState::Thinking),
-                LowValue::Natural(Natural(0)),
-            ),
-            (
-                ModelValue(BusinessState::Hungry),
-                LowValue::Natural(Natural(1)),
-            ),
-            (
-                ModelValue(BusinessState::Eating),
-                LowValue::Natural(Natural(2)),
-            ),
+            (ModelValue(BusinessState::Thinking), LowValue::Natural(Natural(0))),
+            (ModelValue(BusinessState::Hungry), LowValue::Natural(Natural(1))),
+            (ModelValue(BusinessState::Eating), LowValue::Natural(Natural(2))),
         ])
         .expect("the state map is bijective")
     }
@@ -383,14 +374,8 @@ mod tests {
     #[test]
     fn a_non_injective_map_is_rejected() {
         let result = FiniteMapTransform::new([
-            (
-                ModelValue(BusinessState::Thinking),
-                LowValue::<()>::Natural(Natural(0)),
-            ),
-            (
-                ModelValue(BusinessState::Hungry),
-                LowValue::<()>::Natural(Natural(0)),
-            ),
+            (ModelValue(BusinessState::Thinking), LowValue::<()>::Natural(Natural(0))),
+            (ModelValue(BusinessState::Hungry), LowValue::<()>::Natural(Natural(0))),
         ]);
         assert_eq!(result.err(), Some(DomainError::DuplicateLowValue));
     }
@@ -400,12 +385,8 @@ mod tests {
         let bounds = Interval::new(RelativeInteger(-2), RelativeInteger(2))
             .expect("the interval is ordered");
         let domain = LowDomain::Set(Box::new(LowDomain::Integer(bounds)));
-        let member = LowValue::<()>::Set(BTreeSet::from([LowValue::Integer(
-            RelativeInteger(-1),
-        )]));
-        let outsider = LowValue::<()>::Set(BTreeSet::from([LowValue::Integer(
-            RelativeInteger(3),
-        )]));
+        let member = LowValue::<()>::Set(BTreeSet::from([LowValue::Integer(RelativeInteger(-1))]));
+        let outsider = LowValue::<()>::Set(BTreeSet::from([LowValue::Integer(RelativeInteger(3))]));
         assert!(domain.contains(&member));
         assert!(!domain.contains(&outsider));
 
