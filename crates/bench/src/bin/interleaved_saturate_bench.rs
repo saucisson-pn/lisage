@@ -11,12 +11,8 @@ use std::time::Instant;
 
 use lisage_bench::hsdd_lane::philosophers_reach_by_hom_fixpoint;
 use lisage_bench::interleaved_lane::{
-    canonical_key_set, dag_fold, machine_count, philosophers_events, saturate,
+    canonical_key_set, dag_fold, hsdd_bench_cap, machine_count, philosophers_events, saturate,
 };
-
-fn measures_hsdd(n: u64) -> bool {
-    n <= 24
-}
 
 fn main() -> ExitCode {
     let sizes: Vec<u64> = std::env::args()
@@ -56,7 +52,7 @@ fn main() -> ExitCode {
         // hsdd hom-fixpoint lane on the same machine, capped at n <= 24
         // (its cost grows super-linearly; the saturate lane is the one
         // measured up to n = 32).
-        let (hsdd_nodes, hsdd_ms) = if measures_hsdd(n) {
+        let (hsdd_nodes, hsdd_ms) = if hsdd_bench_cap(n) {
             let started = Instant::now();
             let (htable, hroot) = philosophers_reach_by_hom_fixpoint(n);
             let hsdd_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -79,15 +75,4 @@ fn main() -> ExitCode {
         );
     }
     ExitCode::SUCCESS
-}
-
-#[cfg(test)]
-mod tests {
-    use super::measures_hsdd;
-
-    #[test]
-    fn hsdd_cap_includes_24_and_excludes_25() {
-        assert!(measures_hsdd(24));
-        assert!(!measures_hsdd(25));
-    }
 }

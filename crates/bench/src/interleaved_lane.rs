@@ -470,6 +470,13 @@ pub fn philosophers_events(n: u64) -> Vec<Event> {
     events
 }
 
+/// Whether the interleaved-saturate bench also measures the in-repo
+/// hsdd hom-fixpoint lane at size n: capped at n <= 24, its cost grows
+/// super-linearly while the saturate lane is the one measured to n = 32.
+pub fn hsdd_bench_cap(n: u64) -> bool {
+    n <= 24
+}
+
 /// Per-level saturation work counters: firings per position, with the
 /// wrap events (top == 2n-2 and touching position 1) counted separately.
 #[derive(Clone, Debug, Default)]
@@ -755,6 +762,13 @@ mod tests {
     /// Oracle counts pinned: |R_n| = 20, 56, 152, 416, 1136, 3104, 8480,
     /// 23168, 63296 for n=3..11 (BFS enumeration == machine DP fold).
     /// DEV-ONLY regression: the enumeration half is ignored in CI.
+    #[test]
+    fn hsdd_bench_cap_includes_24_and_excludes_25() {
+        // Kills the <= -> > mutant in the bench cap.
+        assert!(hsdd_bench_cap(24));
+        assert!(!hsdd_bench_cap(25));
+    }
+
     #[test]
     #[ignore = "dev-time regression only: no CI gate may depend on enumeration"]
     fn pinned_counts_match_bfs_and_machine() {
