@@ -5,6 +5,10 @@
 //! inverse. Paths are ordered from a terminal toward the root, which makes
 //! the reference variable zero the variable immediately above a terminal.
 
+mod plan;
+
+pub use plan::*;
+
 use std::collections::BTreeMap;
 
 /// A variable in the business controller.
