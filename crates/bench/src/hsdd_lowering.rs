@@ -10,9 +10,9 @@ use std::collections::BTreeSet;
 use std::convert::Infallible;
 
 use lisage_core::lowering::{
-    CompileError, CompiledSupport, CompiledTopCell, ControllerOrigin, ControllerPath, ControllerPlan,
-    IdentityCodec, LowVariable, LoweredController, ModelInitialMarking, ModelRead, ModelSupport,
-    ModelTopCell, ModelVariable, ModelWrite, OriginError, PathSegment, VariableRef,
+    CompileError, CompiledSupport, CompiledTopCell, ControllerOrigin, ControllerPath,
+    ControllerPlan, IdentityCodec, LowVariable, LoweredController, ModelInitialMarking, ModelRead,
+    ModelSupport, ModelTopCell, ModelVariable, ModelWrite, OriginError, PathSegment, VariableRef,
     compile_initial_marking, compile_read, compile_support, compile_top_cell, compile_write,
 };
 

@@ -646,10 +646,7 @@ impl Table {
             } else {
                 build_place(table, marking, index + 1)
             };
-            table.intern_flat(
-                place.address.slot,
-                vec![(place.values.clone(), successor)],
-            )
+            table.intern_flat(place.address.slot, vec![(place.values.clone(), successor)])
         }
         fn build_cell(table: &mut Table, marking: &CompiledMarking, cell: u64) -> SddId {
             if cell == table.cells {
@@ -1050,18 +1047,12 @@ impl<'table> Saturator<'table> {
                     arcs,
                 },
             ) => {
-                debug_assert_eq!(
-                    legacy_slot(current),
-                    node_place,
-                    "level and node disagree"
-                );
+                debug_assert_eq!(legacy_slot(current), node_place, "level and node disagree");
                 if node_place == target.address.slot {
                     let mut new_arcs: Vec<(BTreeSet<u64>, SddId)> = Vec::with_capacity(arcs.len());
                     for (arc_values, successor) in &arcs {
-                        let kept: BTreeSet<u64> = arc_values
-                            .intersection(&target.values)
-                            .copied()
-                            .collect();
+                        let kept: BTreeSet<u64> =
+                            arc_values.intersection(&target.values).copied().collect();
                         if !kept.is_empty() {
                             new_arcs.push((kept, *successor));
                         }
@@ -1154,11 +1145,7 @@ impl<'table> Saturator<'table> {
                     arcs,
                 },
             ) => {
-                debug_assert_eq!(
-                    legacy_slot(current),
-                    node_place,
-                    "level and node disagree"
-                );
+                debug_assert_eq!(legacy_slot(current), node_place, "level and node disagree");
                 if node_place == target.address.slot {
                     let mut pieces: Vec<SddId> = Vec::with_capacity(arcs.len());
                     for (_, successor) in &arcs {
