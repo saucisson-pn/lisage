@@ -189,11 +189,22 @@ mod operation_tests {
     #[test]
     fn support_and_initial_marking_keep_path_context() {
         let controller = controller();
+        let empty_support = ModelSupport::new();
+        assert_eq!(empty_support.len(), 0);
+        assert!(empty_support.is_empty());
+        let compiled_empty_support =
+            compile_support(&controller, &empty_support).expect("empty support compiles");
+        assert_eq!(compiled_empty_support.len(), 0);
+        assert!(compiled_empty_support.is_empty());
+
         let mut support = ModelSupport::new();
         support.insert(path(10), ModelVariable(10));
         support.insert(path(20), ModelVariable(20));
+        assert_eq!(support.len(), 2);
+        assert!(!support.is_empty());
         let compiled_support = compile_support(&controller, &support).expect("support compiles");
         assert_eq!(compiled_support.len(), 2);
+        assert!(!compiled_support.is_empty());
         assert!(
             compiled_support
                 .variables
@@ -205,14 +216,21 @@ mod operation_tests {
                 .contains(&VariableRef::new(path(20), LowVariable(0)))
         );
 
+        let empty_marking = ModelInitialMarking::<u64>::new();
+        assert_eq!(empty_marking.len(), 0);
+        assert!(empty_marking.is_empty());
         let mut marking = ModelInitialMarking::new();
         marking.insert(path(10), ModelVariable(10), 7);
         marking.insert(path(20), ModelVariable(20), 8);
+        assert_eq!(marking.len(), 2);
+        assert!(!marking.is_empty());
         let compiled =
             compile_initial_marking(&controller, &marking).expect("the initial marking compiles");
         assert_eq!(compiled.len(), 2);
+        assert!(!compiled.is_empty());
         assert_eq!(decode_initial_marking(&controller, &compiled), Ok(marking));
         let empty = CompiledInitialMarking::<u64>::new();
+        assert_eq!(empty.len(), 0);
         assert!(empty.is_empty());
     }
 
