@@ -152,8 +152,8 @@ pub struct CycleReport {
 fn strongly_connected() -> bool {
     let k = CELLS.len();
     let mut reach = vec![vec![false; k]; k];
-    for i in 0..k {
-        reach[i][i] = true;
+    for (index, row) in reach.iter_mut().enumerate() {
+        row[index] = true;
     }
     for &(source, target) in &MOVES {
         reach[source][target] = true;

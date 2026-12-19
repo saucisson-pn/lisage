@@ -80,7 +80,7 @@ impl HsddTable {
     pub fn intern(&mut self, mut node: HsddNode) -> HsddId {
         if let HsddNode::Node { arcs, .. } = &mut node {
             arcs.retain(|(_, target)| *target != HsddId(0));
-            arcs.sort_by(|(left, _), (right, _)| valuation_key(left).cmp(&valuation_key(right)));
+            arcs.sort_by_key(|(left, _)| valuation_key(left));
             arcs.dedup();
             if arcs.is_empty() {
                 return HsddId(0);
@@ -116,6 +116,11 @@ impl HsddTable {
     /// Number of interned nodes (the storage profile measure).
     pub fn len(&self) -> usize {
         self.nodes.len()
+    }
+
+    /// Whether no nodes are interned, including the two terminals.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 
     /// A flat node at the leaf of `variable`: one arc per value.
@@ -528,6 +533,13 @@ pub fn philosophers_reach_by_hom_fixpoint(n: u64) -> (HsddTable, HsddId) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_table_contains_two_terminals() {
+        let table = HsddTable::new(vec![0]);
+        assert_eq!(table.len(), 2);
+        assert!(!table.is_empty());
+    }
 
     /// count_combinations matches the flat counting on a tiny example:
     /// the full cube over 2 boolean variables counts 4.

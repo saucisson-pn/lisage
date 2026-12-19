@@ -171,6 +171,11 @@ impl Table {
         self.nodes.len() + 2
     }
 
+    /// Whether no nodes are interned, including the two implicit terminals.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     /// The node behind a non-terminal identifier.
     fn get(&self, ident: SddId) -> &Node {
         debug_assert!(ident.0 >= 2, "the terminals have no node");
@@ -313,7 +318,7 @@ impl Table {
         if canonical.len() == 1 {
             return canonical[0];
         }
-        if canonical.iter().any(|ident| *ident == ONE) {
+        if canonical.contains(&ONE) {
             unreachable!("sum with the |1| terminal mid-order");
         }
         let key = canonical.clone();
@@ -1368,6 +1373,13 @@ mod tests {
     use super::*;
     use crate::interleaved_lane::machine_count;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn a_new_table_contains_two_implicit_terminals() {
+        let table = Table::philosophers(1);
+        assert_eq!(table.len(), 2);
+        assert!(!table.is_empty());
+    }
 
     #[test]
     fn saturate_matches_the_machine_oracle() {

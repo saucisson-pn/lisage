@@ -621,14 +621,16 @@ pub fn reachable_symbolic_saturation_with_stats(
     Ok(((nodes, states), snapshot))
 }
 
+/// Explicit upward writes as `(read level, write level, pure compute function)`.
+pub type DemoUpWrites = Vec<(u32, u32, fn(u64) -> u64)>;
+
 /// A demo operation for the synthetic upward-flow model
-/// (`remontee-demo`): the P/T part plus explicit upward writes
-/// `(read level, write level, pure compute function)`.
+/// (`remontee-demo`): the P/T part plus explicit upward writes.
 pub struct DemoOp {
     pub pre: Vec<u64>,
     pub post: Vec<u64>,
     pub top: u32,
-    pub up_writes: Vec<(u32, u32, fn(u64) -> u64)>,
+    pub up_writes: DemoUpWrites,
 }
 
 /// Run the saturation engine over a hand-built DD with demo operations

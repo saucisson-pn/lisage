@@ -436,7 +436,6 @@ pub fn union(
                 arcs: ab,
             },
         ) => {
-            let false_terminal = false_terminal;
             if la < lb {
                 let pairs = aa
                     .iter()

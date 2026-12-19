@@ -91,7 +91,7 @@ pub fn reach_tower(n: u64) -> Result<TowerReach, ErrorHsdd> {
 /// module of 4: three states + one fork). General pipeline parameter,
 /// not a hard-coded model name.
 pub fn tower_ring_size(place_count: usize, module_size: usize) -> Option<u64> {
-    if module_size == 0 || place_count % module_size != 0 {
+    if module_size == 0 || !place_count.is_multiple_of(module_size) {
         return None;
     }
     let n = (place_count / module_size) as u64;

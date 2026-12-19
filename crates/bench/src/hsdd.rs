@@ -440,8 +440,8 @@ pub fn count_ring(matrix: &[Vec<u64>], n: u64) -> RingCount {
     }
     if !overflow {
         let mut total: Option<u128> = Some(0);
-        for index in 0..size {
-            total = total.and_then(|acc| acc.checked_add(result[index][index]));
+        for (index, row) in result.iter().enumerate().take(size) {
+            total = total.and_then(|acc| acc.checked_add(row[index]));
         }
         if let Some(total) = total {
             return RingCount::Exact(total);
@@ -512,22 +512,6 @@ fn identity_matrix(size: usize) -> Vec<Vec<u128>> {
                 .collect()
         })
         .collect()
-}
-
-/// Product of two square matrices over u128.
-fn multiply_matrix(left: &[Vec<u128>], right: &[Vec<u128>]) -> Vec<Vec<u128>> {
-    let size = left.len();
-    let mut product = vec![vec![0u128; size]; size];
-    for (index, row) in left.iter().enumerate() {
-        for (position, _) in row.iter().enumerate() {
-            let mut sum = 0u128;
-            for slot in 0..size {
-                sum += row[slot] * right[slot][position];
-            }
-            product[index][position] = sum;
-        }
-    }
-    product
 }
 
 /// Cardinality of the state alphabet {think, hungry, eat} of the

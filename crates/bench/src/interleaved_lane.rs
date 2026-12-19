@@ -339,7 +339,10 @@ impl InterleavedDd {
         }
         arcs.sort();
         // Collapse rule at pc positions: all three arcs to ⊤ ⇒ ⊤.
-        if pos % 2 == 0 && arcs.len() == 3 && arcs.iter().all(|(_, t)| *t == TOP) {
+        if pos.is_multiple_of(2)
+            && arcs.len() == 3
+            && arcs.iter().all(|(_, t)| *t == TOP)
+        {
             return TOP;
         }
         let form = (pos, arcs);
@@ -361,7 +364,7 @@ impl InterleavedDd {
     /// relabeled by −δ, δ an attribute NOT in the hash key. Returns
     /// the form count.
     pub fn shift_form_count(&self, n: usize) -> usize {
-        let base = |pos: usize| if pos % 2 == 0 { E } else { F };
+        let base = |pos: usize| if pos.is_multiple_of(2) { E } else { F };
         let mut forms: HashMap<(usize, Vec<(u8, NodeId)>), u8> = HashMap::new();
         for (pos, arcs) in &self.forms {
             let delta = arcs.iter().map(|(label, _)| *label).min().unwrap() - base(*pos);
@@ -407,8 +410,7 @@ impl InterleavedDd {
 // ---------------------------------------------------------------------------
 
 use crate::hsdd_lane::{
-    HsddId, HsddNode, HsddTable, Valuation, conjoin_literal, count_combinations, image, relabel,
-    union,
+    HsddId, HsddNode, HsddTable, Valuation, conjoin_literal, count_combinations, image, union,
 };
 
 /// A P/T event over the interleaved word positions, as data:
@@ -725,7 +727,6 @@ pub fn machine_dd(n: u64) -> (HsddTable, HsddId) {
         n: u64,
     ) -> HsddId {
         let pos = 1u64;
-        let code = 0u8 * 4 + 0 * 2 + 0; // placeholder, both lines merged below
         if let Some(id) = cache.get(&(pos, 99)) {
             return *id;
         }
@@ -739,7 +740,6 @@ pub fn machine_dd(n: u64) -> (HsddTable, HsddId) {
             ],
         });
         cache.insert((pos, 99), id);
-        let _ = code;
         id
     }
     let root = pc_node(&mut table, &mut cache, n, 0, 0, false);
@@ -796,7 +796,7 @@ mod tests {
             (13, 472448),
         ];
         for (n, expected) in pinned {
-            assert_eq!(machine_count(n as usize), expected, "machine DP |R_{n}|");
+            assert_eq!(machine_count(n), expected, "machine DP |R_{n}|");
         }
     }
 
