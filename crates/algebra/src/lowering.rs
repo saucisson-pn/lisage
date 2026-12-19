@@ -7,10 +7,12 @@
 
 mod computation;
 mod operation;
+mod optimize;
 mod plan;
 
 pub use computation::*;
 pub use operation::*;
+pub use optimize::*;
 pub use plan::*;
 
 use std::collections::BTreeMap;

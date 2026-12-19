@@ -426,6 +426,119 @@ mod computation_tests {
     }
 }
 
+mod optimize_tests {
+    use std::cell::Cell;
+
+    use super::{TestError, XorCodec};
+    use lisage_algebra::lowering::{
+        select_candidate, ControllerCandidate, ControllerOrigin, LiveNodes, LoweredController,
+        LoweringMode, OptimizationError, SharingMetric, UniqueTableHits,
+    };
+
+    type TestController = LoweredController<&'static str, &'static str, XorCodec>;
+
+    fn controller(target: &'static str) -> TestController {
+        LoweredController::new("business", target, ControllerOrigin::new(), XorCodec)
+    }
+
+    fn candidate(
+        rank: usize,
+        target: &'static str,
+    ) -> ControllerCandidate<&'static str, &'static str, XorCodec> {
+        ControllerCandidate::new(rank, controller(target))
+    }
+
+    struct TargetMetric {
+        calls: Cell<usize>,
+    }
+
+    impl SharingMetric<&'static str, &'static str, XorCodec> for TargetMetric {
+        type Score = LiveNodes;
+        type Error = TestError;
+
+        fn measure(&self, candidate: &TestController) -> Result<LiveNodes, TestError> {
+            self.calls.set(self.calls.get() + 1);
+            match *candidate.target() {
+                "error" => Err(TestError::Rejected),
+                "canonical" => Ok(LiveNodes(5)),
+                _ => Ok(LiveNodes(1)),
+            }
+        }
+    }
+
+    #[test]
+    fn disabled_returns_canonical_without_reading_candidates_or_metric() {
+        let metric = TargetMetric {
+            calls: Cell::new(0),
+        };
+        let selected = select_candidate(
+            LoweringMode::Disabled,
+            controller("canonical"),
+            vec![candidate(0, "duplicate"), candidate(0, "duplicate")],
+            &metric,
+        )
+        .expect("disabled mode cannot fail");
+        assert_eq!(selected.target(), &"canonical");
+        assert_eq!(metric.calls.get(), 0);
+    }
+
+    #[test]
+    fn enabled_breaks_score_ties_by_rank() {
+        let metric = TargetMetric {
+            calls: Cell::new(0),
+        };
+        let first = candidate(1, "first");
+        assert_eq!(first.rank(), 1);
+        assert_eq!(first.controller().target(), &"first");
+        let selected = select_candidate(
+            LoweringMode::Enabled,
+            controller("canonical"),
+            vec![candidate(2, "second"), first],
+            &metric,
+        )
+        .expect("the candidates have distinct ranks");
+        assert_eq!(selected.target(), &"first");
+        assert_eq!(metric.calls.get(), 3);
+        assert!(UniqueTableHits(1) < UniqueTableHits(2));
+    }
+
+    #[test]
+    fn duplicate_ranks_are_rejected_before_measurement() {
+        let metric = TargetMetric {
+            calls: Cell::new(0),
+        };
+        let result = select_candidate(
+            LoweringMode::Enabled,
+            controller("canonical"),
+            vec![candidate(0, "duplicate")],
+            &metric,
+        );
+        assert_eq!(
+            result.err(),
+            Some(OptimizationError::DuplicateRank { rank: 0 })
+        );
+        assert_eq!(metric.calls.get(), 0);
+    }
+
+    #[test]
+    fn metric_failures_are_preserved() {
+        let metric = TargetMetric {
+            calls: Cell::new(0),
+        };
+        let result = select_candidate(
+            LoweringMode::Enabled,
+            controller("canonical"),
+            vec![candidate(1, "error")],
+            &metric,
+        );
+        assert_eq!(
+            result.err(),
+            Some(OptimizationError::Metric(TestError::Rejected))
+        );
+        assert_eq!(metric.calls.get(), 2);
+    }
+}
+
 mod plan_tests {
     use lisage_algebra::lowering::{
         ControllerCodec, ControllerOrigin, ControllerPath, ControllerPlan, IdentityCodec,
