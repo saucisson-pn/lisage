@@ -246,3 +246,14 @@ toolchain and validated on the port; make check, cargo test and the
 bench re-run are the confirmation, and the live pin (24/40/72) is the
 libsdd equality - if the bench disagrees, the live count is the
 criterion and the libsdd trace is the evidence.
+
+## Runner verification of a66f673 (harness encoding + module fold), 2026-12-19
+
+- One stale test fixed locally (operations_declare_their_controller_nodes
+  still pinned the old ternary encoding's support; now [3,5,6,7] and
+  [1,2,3,15] with 4 binary places per module). Full suite: 191 green.
+- Bench traces3.jsonl: count_ok=true at every n 3..32; live nodes = 4n+8
+  EXACTLY equal to libsdd-hsdd at every shared n (24/32/40/48/56/72 at
+  n=4..16); sat 0.36 ms (n=3) to 3.79 ms (n=32) - same order as libsdd-hsdd
+  (0.4..1.1 ms at n<=16). Storage parity with libsdd-hsdd is now measured,
+  not claimed.

@@ -1229,13 +1229,13 @@ mod tests {
         assert_eq!(get_hungry.writes().to_vec(), vec![(0, 0), (1, 1)]);
         // take_forks_1 consumes fork_1 and fork_0: cells 0 and 1.
         let take = Op::from_event(&events[4]);
-        assert_eq!(take.support(), vec![3, 5, 7]);
+        assert_eq!(take.support(), vec![3, 5, 6, 7]);
         assert_eq!(take.top_cell(), 0);
         assert!(!take.is_wrap(4));
         // take_forks_0 wraps around to fork_3: its support spans the
         // seam (cells 0 and 3), it must fire at the root.
         let seam_take = Op::from_event(&events[1]);
-        assert_eq!(seam_take.support(), vec![1, 3, 15]);
+        assert_eq!(seam_take.support(), vec![1, 2, 3, 15]);
         assert_eq!(seam_take.top_cell(), 0);
         assert!(seam_take.is_wrap(4));
     }
