@@ -1,44 +1,44 @@
-# Note de conception (itération 3, issue #167) : tour cyclique vs tower instance pattern
+# Design note (iteration 3, issue #167): cyclic tour vs tower instance pattern
 
-Comparaison des deux constructions atteignant le régime O(1) en n pour
-l'anneau de philosophes, avant le choix de portage. Validée avec le
-code livré sur `feat/saturation-engine`.
+Comparison of the two constructions reaching O(1) in n for the
+philosophers ring, before the porting decision. Validated with the code
+delivered on `feat/saturation-engine`.
 
-| critère | A : tour cyclique auto-référente | B : tower instance pattern (porté) |
+| criterion | A: self-referential cyclic tour | B: tower instance pattern (ported) |
 | --- | --- | --- |
-| objet stocké | l'ensemble atteignable comme structure de taille constante, les marquages sont des chemins bouclant n fois | le module (4 nœuds) + l'arc d'instanciation (masque) + nœud de saturation : 6 nœuds constants ; l'ensemble est compté par plis |
-| opérations ensemblistes | natives (union, intersection, appartenance structurelles) | absentes (design #386) : le comptage est par trace circulaire de matrices u128 |
-| coût fermeture d'anneau | point dur : pas de niveau le plus bas, il faut un point de rupture | trace circulaire de la matrice de couplage, exponentiation en O(log n) sur 5 cellules |
-| risque de soundness | ordonnancement de la saturation bottom-up sur cycle | plis à écrire par forme de réseau, attrapés par les oracles position par position (tests : bijection vs oracle plat à n4..n12) |
-| données de travail O(n) | longueur des chemins | masque u64 des positions (limite 63) |
-| généralité | topologies régulières avec fermeture | mêmes topologies via le masque d'instanciation |
-| intégration aux moteurs itérations 1-2 | native en théorie, non démontrée | le driver bottom-up suppose un ordre acyclique : la saturation sur cycle n'a pas de niveau le plus bas - point ouvert, escaladé |
+| stored object | the reachable set as a constant-size structure, markings are paths looping n times | the module (4 nodes) + the instantiation arc (mask) + saturation node: 6 constant nodes; the set is counted by folds |
+| set operations | native (structural union, intersection, membership) | absent (design #386): counting by circular trace of u128 matrices |
+| ring closure cost | blocking point: no lowest level, a breaking point is required | circular trace of the coupling matrix, exponentiation in O(log n) over 5 cells |
+| soundness risk | bottom-up saturation scheduling on a cycle | folds to write per network shape, caught by position-by-position oracles (tests: bijection versus flat oracle at n4..n12) |
+| O(n) working data | path length | u64 mask of positions (63 limit) |
+| generality | regular topologies with closure | same topologies via the instantiation mask |
+| integration with iteration 1-2 engines | native in theory, not demonstrated | the bottom-up driver assumes an acyclic order: saturation on a cycle has no lowest level - open point, escalated |
 
-## Choix retenu
+## Chosen option
 
-B (tower) est porté d'abord : démontré sur `daily` (spike HSDD,
-`crates/bench/src/hsdd.rs`), oracles verts, fixpoint en 2 sweeps. Mesures
-livrées (`bench/traces/tower-scalability.jsonl`) : 6 nœuds constants de
-n=4 à n=16 (flat : 53 → 269, linéaire), `residual_diversity` = 5 constant,
-comptes de marquages strictement égaux à l'oracle plat (56 … 9 634 304),
-temps du calcul indépendant de n (~0.05 ms).
+B (tower) is ported first: demonstrated on `daily` (HSDD spike,
+`crates/bench/src/hsdd.rs`), green oracles, fixpoint in 2 sweeps. Delivered
+measurements (`bench/traces/tower-scalability.jsonl`): 6 constant nodes
+from n=4 to n=16 (flat: 53 → 269, linear), `residual_diversity` = 5
+constant, marking counts strictly equal to the flat oracle
+(56 … 9 634 304), computation time independent of n (~0.05 ms).
 
-A reste la concrétisation du design #386 (hiérarchie d'images closes
-stockées) quand une opération ensembliste ou un moteur la demandera. Son
-point ouvert est entier : le driver bottom-up de l'itération 1 suppose un
-ordre de niveaux acyclique ; un contrôleur cyclique n'a pas de niveau le
-plus bas, la saturation y demande un point de rupture ou une stratégie
-équivalente. Non résolu ici, escaladé au mainteneur.
+A remains the implementation of design #386 (stored closed-image
+hierarchy) when a set operation or an engine requires it. Its open point
+remains entirely open: the iteration 1 bottom-up driver assumes an acyclic
+level order; a cyclic controller has no lowest level, so saturation
+requires a breaking point or an equivalent strategy. Unresolved here and
+escalated to the maintainer.
 
-## Écarts documentés
+## Documented gaps
 
-- oxidd « grouped » et libsdd hiérarchique (SDD en arbre, attendu
-  O(log n)) : non livrés dans cette itération - les witnesses externes
-  prennent l'ordre du PNML ; un mode regroupé demande de modifier les
-  witnesses C/Rust. La matrice de bench se lit côté lisage
-  (flat vs hierarchical) ; le champ `representation` est posé dans la
-  trace v2 pour tous les outils (`flat` renseigné, `grouped`/
-  `hierarchical` quand le witness les produira).
-- Le comptage des marquages tower croît avec n (c'est attendu : la
-  représentation est constante, pas le compte) ; `time_ms` du calcul et
-  compte sont séparés dans la trace.
+- oxidd "grouped" and hierarchical libsdd (tree SDD, expected
+  O(log n)): not delivered in this iteration - the external witnesses
+  take the PNML order; a grouped mode requires modifying the C/Rust
+  witnesses. The bench matrix is read on the lisage side
+  (flat vs hierarchical); the `representation` field is set in the
+  trace v2 for all tools (`flat` populated, `grouped`/
+  `hierarchical` when the witness produces them).
+- The tower marking count grows with n (this is expected: the
+  representation is constant, not the count); computation `time_ms` and
+  count are separate in the trace.
