@@ -572,6 +572,13 @@ where
         };
         // Narration in chain order: the rules that fired, then the
         // outcome of the table. The pool never relies on the observer.
+        if !collapsed && base.is_some() {
+            let handle = self.handle_of(landed, anchor);
+            self.observer.on_event(&CoreEvent::Reduce {
+                rule: ReductionRule::Section,
+                handle,
+            });
+        }
         if removed {
             let handle = self.handle_of(landed, anchor);
             self.observer.on_event(&CoreEvent::Reduce {
@@ -1125,6 +1132,10 @@ mod tests {
                     rule: ReductionRule::Absorb,
                     ..
                 } => "reduce-absorb",
+                CoreEvent::Reduce {
+                    rule: ReductionRule::Section,
+                    ..
+                } => "reduce-section",
             };
             self.seen.lock().expect("observer lock poisoned").push(name);
         }
@@ -1516,15 +1527,15 @@ mod tests {
         assert_eq!(seen(), vec!["intern"]);
         mirror.lock().expect("observer lock poisoned").clear();
         arena.intern(Anchor(1), node_form(&[(1, 1)]));
-        assert_eq!(seen(), vec!["intern"]);
+        assert_eq!(seen(), vec!["reduce-section", "intern"]);
         arena.intern(Anchor(1), node_form(&[(1, 1)]));
-        assert_eq!(seen(), vec!["intern", "share"]);
+        assert_eq!(seen(), vec!["reduce-section", "intern", "reduce-section", "share"]);
         mirror.lock().expect("observer lock poisoned").clear();
         arena.intern(Anchor(2), node_form(&[(2, 0)]));
         assert_eq!(seen(), vec!["reduce-absorb", "reduce-transparent"]);
         mirror.lock().expect("observer lock poisoned").clear();
         arena.intern(Anchor(3), node_form(&[(0, 0), (1, 1)]));
-        assert_eq!(seen(), vec!["reduce-absorb", "intern"]);
+        assert_eq!(seen(), vec!["reduce-section", "reduce-absorb", "intern"]);
     }
 
     // ------------------------------------------------------------------

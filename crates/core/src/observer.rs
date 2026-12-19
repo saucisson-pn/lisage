@@ -7,7 +7,8 @@ use crate::interface::Handle;
 
 /// Rules of the minimal core observable from the pool (nomenclature of
 /// the reduction rules, section 5): the share side lives in the pool;
-/// the transparent and absorb sides live in the controllers.
+/// the transparent and absorb sides live in the controllers; the
+/// section side fires when a designated group rebased a stored form.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ReductionRule {
     /// R-share: a read hit an already interned form.
@@ -16,6 +17,10 @@ pub enum ReductionRule {
     Transparent,
     /// R-absorb: a value absorbed by the default.
     Absorb,
+    /// R-section: the pool rebased the form through the designated
+    /// group, the base argument rising onto the incoming edge. Not
+    /// emitted for a collapsed form: its section never stored.
+    Section,
 }
 
 /// Event sent to the observers: handles only, never forms - the pool
@@ -120,6 +125,10 @@ mod tests {
                     rule: ReductionRule::Absorb,
                     ..
                 } => "reduce-absorb",
+                CoreEvent::Reduce {
+                    rule: ReductionRule::Section,
+                    ..
+                } => "reduce-section",
             };
             self.seen.lock().expect("observer lock poisoned").push(name);
         }
