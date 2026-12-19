@@ -16,8 +16,10 @@
 //!   i) nests its module, the four binary places [thinking_i,
 //!   hungry_i, eating_i, fork_i] of scripts/gen_philosophers_pnml.py
 //!   (the net docker/libsdd/libsdd_reach.cpp reads), cells chained,
-//!   cell 0 at the root. The encoding corresponds too now, not just
-//!   the architecture.
+//!   cell 0 at the root. Flat node identity is the legacy top-down
+//!   position within its module. `hsdd_lowering` maps that slot to a
+//!   terminal-relative variable; this compatibility fold is not a
+//!   general copy of libsdd's chain numbering.
 //! - Kernel: direct, no complement anywhere (the library has none).
 //!   The n-ary union of `sdd/dd/sum.hh` refines valuations by
 //!   intersection and difference; intersection and difference follow
@@ -50,6 +52,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use crate::hsdd_lowering::PLACES_PER_CELL;
 use crate::interleaved_lane::Event;
 
 /// A live SDD identifier: 0 is the |0| terminal, 1 is the |1|
@@ -61,16 +64,6 @@ pub struct SddId(u64);
 const ZERO: SddId = SddId(0);
 /// The |1| terminal (the empty order only).
 const ONE: SddId = SddId(1);
-
-/// The places per cell: the module size of the harness order, one
-/// module per philosopher with the four binary places [thinking,
-/// hungry, eating, fork]. The cells place chains share their
-/// variables, like the harness order construction (sdd/order/order.hh
-/// numbers every nested chain from its leaf, so all modules chains
-/// get the same variables and identical module contents unify - the
-/// fold its comment documents): a flat node identity is its position
-/// within its module, never its absolute place.
-const PLACES_PER_CELL: u64 = 4;
 
 /// One interned node of the hierarchical table: a flat node over a
 /// place (the leaves of the controller), or a hierarchical node over a
