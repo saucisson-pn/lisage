@@ -24,6 +24,7 @@ pub mod confrontation;
 pub mod forms;
 pub mod hsdd;
 pub mod hsdd_lane;
+pub mod hsdd_vtree;
 pub mod interleaved_lane;
 pub mod philosophers;
 pub mod pnml;
