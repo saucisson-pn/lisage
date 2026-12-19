@@ -144,3 +144,55 @@ reference.
   (5.9x/0.5x at n=4). libsdd-hsdd's remaining edge is its compressed-SDD
   normalization and hom cache; the lane's kernel is now correct and
   linear, which was the architectural blocker.
+
+## The seam walk was exponential: cofactor memos (2026-12-19, follow-up)
+
+The verification above left one anomaly open: saturate time grew by
+~1.6x per philosopher (30.2 s at n = 32) while firings (exactly 2n)
+and storage stayed linear. A rebuilt line-matched Python port of the
+module - first re-validated against the traces (every count, table
+size, firing count and the determinism reproduced exactly, n = 3..16)
+- then instrumented with a per-operation counter of apply_read and
+apply_write node visits, localized the anomaly without ambiguity:
+
+- The two seam operations (take and release of philosopher n-1, whose
+  declared support spans fork_0..fork_{n-1}) make 97-99% of all visits
+  for n >= 16 (56 449 of 58 211 at n = 16, 386 913 of 389 163 at
+  n = 20; 87% already at n = 12), growing x1.62 per philosopher: their
+  reads and writes descend the whole spine prefix, and the descent
+  had no per-node memo, so it visited the shared DAG as a tree, once
+  per path. Every local operation makes exactly 72 visits, whatever n.
+- The kernel caches (sum, intersection, difference, all id-keyed) and
+  the per-(operation, node) fire cache are not the cause. The missing
+  piece was the cofactor cache: libsdd s hom evaluation cache works at
+  node granularity during the descent, not at whole-hom granularity.
+
+The fix (this commit): persistent engine-internal cofactor memos, per
+(node, place, values) for reads and per (node, place, value) for
+writes. The Op declaration, the kernel, and the bin signatures are
+untouched. On the port the fix is output-identical (same root id,
+same table, same stats; every bench oracle point n = 3..32 still
+exact, n = 32 included: 92 819 813 433 344; the 346/754 storage pins
+unchanged), and the timing collapses: n = 20: 431 -> 6.7 ms; n = 32:
+10.1 ms in Python against 30.2 s in Rust before. The Rust lane ran
+the unfixed n = 16 about 4x faster than the port (15.0 vs 63.4 ms),
+so the Rust expectation at n = 32 is low milliseconds - an estimate,
+not a measurement (no toolchain in the authoring environment; the
+bench re-run is the confirmation, the traces unchanged except
+sat_ms).
+
+Two measurement corrections, recorded for honesty:
+
+- The storage formula fitted by the bench is 51n - 62 (marginal 51
+  per cell, the two terminals included), not 51n + 2: 51 x 16 + 2 =
+  818 against 754 measured; 51 x 32 - 62 = 1570 exact. n = 3 (94) is
+  the short-spine boundary, below the line.
+- The lane figure is table.len(), the whole unique table including
+  dead intermediates. The live count, measured on the port by DFS
+  from the root, is 10n - 5 (155 at n = 16, 315 at n = 32). The
+  libsdd bench figure is live (sdd::tools::nodes), so the honest
+  node comparison at n = 16 is 155 vs 72: a 2.2x gap explained by
+  the encoding (two ternary places vs four binary places per module),
+  not the 10.5x of table-vs-live. After the cofactor memo, the
+  remaining libsdd edge is the compressed-SDD normalization (a
+  live-node factor of ~2), no longer the evaluation cache.

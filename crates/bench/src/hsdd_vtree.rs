@@ -33,8 +33,11 @@
 //!   successors (deeper cells) are re-saturated after every pass (the
 //!   F part of `sdd/hom/saturation_fixpoint.hh`), and the operations
 //!   whose declared top cell is this one fire there (the G part). The
-//!   per-(operation, node) fire cache plays the role of the hom
-//!   evaluation cache of `sdd/hom/definition.hh`.
+//!   read and write cofactor memos (per node, place, values or value)
+//!   play the role of the hom evaluation cache of
+//!   `sdd/hom/definition.hh`: applying a declared read or write is a
+//!   pure function of the node, computed once per node, never once
+//!   per path through the shared structure.
 //!
 //! Deliberate divergence, per the lane's direction: there is no
 //! inductive-homomorphism algebra here. The operation is the
@@ -741,10 +744,20 @@ struct Saturator<'table> {
     ops: Vec<Op>,
     /// The operations to fire per cell (their declared top cell).
     ops_by_cell: Vec<Vec<usize>>,
-    /// The per-(operation, node) fire cache (libsdd's hom cache).
+    /// The per-(operation, node) fire cache.
     fire_cache: HashMap<(usize, SddId), SddId>,
     /// The per-(cell, node) fixpoint memo.
     sat_memo: HashMap<(u64, SddId), SddId>,
+    /// The per-(node, place, values) read-cofactor memo. Applying a
+    /// declared read is a pure function of the node, so a repeated
+    /// application is a lookup, never a second descent. This is the
+    /// hom evaluation cache of libsdd at node granularity; without it,
+    /// an operation whose support spans the whole spine (the seam
+    /// operations) walks the shared prefix as a tree, one visit per
+    /// path, exponential in the spine depth.
+    read_memo: HashMap<(SddId, u64, BTreeSet<u64>), SddId>,
+    /// The per-(node, place, value) write-cofactor memo, same role.
+    write_memo: HashMap<(SddId, u64, u64), SddId>,
     /// The effective firings per cell.
     firings_per_level: Vec<u64>,
     /// The effective firings of the wrap operations.
@@ -761,7 +774,7 @@ impl<'table> Saturator<'table> {
     /// The sub-SDD of `ident` (at `level`) whose words have `place`'s
     /// value in `values`: the declared read, applied by descending the
     /// controller. Refinement keeps the arcs disjoint, no union
-    /// needed.
+    /// needed. Memoized per (node, place, values).
     fn apply_read(
         &mut self,
         ident: SddId,
@@ -775,7 +788,11 @@ impl<'table> Saturator<'table> {
         if ident == ONE {
             unreachable!("read reached the |1| terminal mid-order");
         }
-        match (level, self.table.get(ident).clone()) {
+        let memo_key = (ident, place, values.clone());
+        if let Some(hit) = self.read_memo.get(&memo_key) {
+            return *hit;
+        }
+        let result = match (level, self.table.get(ident).clone()) {
             (Level::Cell(cell), Node::Hier { cell: node_cell, arcs }) => {
                 debug_assert_eq!(cell, node_cell, "level and node disagree");
                 if place / 2 == cell {
@@ -833,13 +850,16 @@ impl<'table> Saturator<'table> {
                 }
             }
             _ => unreachable!("level kind and node kind disagree"),
-        }
+        };
+        self.read_memo.insert(memo_key, result);
+        result
     }
 
     /// `ident` (at `level`) with `place` := `value` on every word: the
     /// declared write computation (assignment), applied by descending
     /// the controller. Arcs that collide after the assignment are
-    /// merged by the n-ary union, never by a complement.
+    /// merged by the n-ary union, never by a complement. Memoized
+    /// per (node, place, value).
     fn apply_write(&mut self, ident: SddId, level: Level, place: u64, value: u64) -> SddId {
         if ident == ZERO {
             return ZERO;
@@ -847,7 +867,11 @@ impl<'table> Saturator<'table> {
         if ident == ONE {
             unreachable!("write reached the |1| terminal mid-order");
         }
-        match (level, self.table.get(ident).clone()) {
+        let memo_key = (ident, place, value);
+        if let Some(hit) = self.write_memo.get(&memo_key) {
+            return *hit;
+        }
+        let result = match (level, self.table.get(ident).clone()) {
             (Level::Cell(cell), Node::Hier { cell: node_cell, arcs }) => {
                 debug_assert_eq!(cell, node_cell, "level and node disagree");
                 if place / 2 == cell {
@@ -909,7 +933,9 @@ impl<'table> Saturator<'table> {
                 }
             }
             _ => unreachable!("level kind and node kind disagree"),
-        }
+        };
+        self.write_memo.insert(memo_key, result);
+        result
     }
 
     /// Fire one operation on the node at its level: the reads refine
@@ -1024,6 +1050,8 @@ pub fn saturate(events: &[Event], n: u64) -> (Table, SddId, SaturationStats) {
         ops_by_cell,
         fire_cache: HashMap::new(),
         sat_memo: HashMap::new(),
+        read_memo: HashMap::new(),
+        write_memo: HashMap::new(),
         firings_per_level: vec![0; n as usize],
         wrap_firings: 0,
     };
