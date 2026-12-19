@@ -293,11 +293,10 @@ mod tests {
             let mut ring_intern = AbstractIntern::new();
             let ring = initial_abstract_cycle(&mut ring_intern, n).word;
             let word_same = ring.len() == chain.len()
-                && ring
-                    .iter()
-                    .zip(&chain)
-                    .all(|(a, b)| ring_intern.get(*a).unwrap().pc_context
-                        == chain_intern.get(*b).unwrap().pc_context);
+                && ring.iter().zip(&chain).all(|(a, b)| {
+                    ring_intern.get(*a).unwrap().pc_context
+                        == chain_intern.get(*b).unwrap().pc_context
+                });
             assert!(word_same, "abstract word == chain word (n={n})");
             // Constant-size: the skeleton interns at most one node
             // per pc value plus the seam variant, independent of n.
@@ -347,6 +346,9 @@ mod tests {
             word.reverse();
             cycle_node
         };
-        assert_eq!(forward, reverse, "same abstract whatever the construction order");
+        assert_eq!(
+            forward, reverse,
+            "same abstract whatever the construction order"
+        );
     }
 }

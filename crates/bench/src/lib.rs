@@ -19,8 +19,8 @@
 //! the storage and fold core of the hierarchical spike.
 
 pub mod charges;
-pub mod cycle;
 pub mod confrontation;
+pub mod cycle;
 pub mod forms;
 pub mod hsdd;
 pub mod hsdd_lane;

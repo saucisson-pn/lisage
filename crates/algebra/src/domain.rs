@@ -143,9 +143,9 @@ impl LowDomain {
             (LowDomain::Natural(bounds), LowValue::Natural(value)) => bounds.contains(*value),
             (LowDomain::Integer(bounds), LowValue::Integer(value)) => bounds.contains(*value),
             (LowDomain::Interval, LowValue::Interval(_)) => true,
-            (LowDomain::Set(element), LowValue::Set(values)) => values
-                .iter()
-                .all(|value| element.contains(value)),
+            (LowDomain::Set(element), LowValue::Set(values)) => {
+                values.iter().all(|value| element.contains(value))
+            }
             (LowDomain::HsddSet(_), LowValue::HsddSet(_)) => true,
             _ => false,
         }
@@ -343,9 +343,18 @@ mod tests {
 
     fn state_transform() -> FiniteMapTransform<ModelValue<BusinessState>, LowValue<()>> {
         FiniteMapTransform::new([
-            (ModelValue(BusinessState::Thinking), LowValue::Natural(Natural(0))),
-            (ModelValue(BusinessState::Hungry), LowValue::Natural(Natural(1))),
-            (ModelValue(BusinessState::Eating), LowValue::Natural(Natural(2))),
+            (
+                ModelValue(BusinessState::Thinking),
+                LowValue::Natural(Natural(0)),
+            ),
+            (
+                ModelValue(BusinessState::Hungry),
+                LowValue::Natural(Natural(1)),
+            ),
+            (
+                ModelValue(BusinessState::Eating),
+                LowValue::Natural(Natural(2)),
+            ),
         ])
         .expect("the state map is bijective")
     }
@@ -366,7 +375,10 @@ mod tests {
         )])
         .expect("the terminal map is bijective");
         assert_eq!(
-            check_roundtrip(&terminal_transform, &[ModelTerminal(BusinessState::Thinking)]),
+            check_roundtrip(
+                &terminal_transform,
+                &[ModelTerminal(BusinessState::Thinking)]
+            ),
             Ok(())
         );
     }
@@ -374,8 +386,14 @@ mod tests {
     #[test]
     fn a_non_injective_map_is_rejected() {
         let result = FiniteMapTransform::new([
-            (ModelValue(BusinessState::Thinking), LowValue::<()>::Natural(Natural(0))),
-            (ModelValue(BusinessState::Hungry), LowValue::<()>::Natural(Natural(0))),
+            (
+                ModelValue(BusinessState::Thinking),
+                LowValue::<()>::Natural(Natural(0)),
+            ),
+            (
+                ModelValue(BusinessState::Hungry),
+                LowValue::<()>::Natural(Natural(0)),
+            ),
         ]);
         assert_eq!(result.err(), Some(DomainError::DuplicateLowValue));
     }

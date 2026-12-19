@@ -9,9 +9,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use lisage_bench::charges::{load_pnml_network, reachable_count};
-use lisage_bench::interleaved_lane::{
-    InterleavedDd, machine_count, reachable_set, word_of,
-};
+use lisage_bench::interleaved_lane::{InterleavedDd, machine_count, reachable_set, word_of};
 use lisage_bench::reach_symbolic::reachable_symbolic;
 
 fn main() -> ExitCode {
@@ -35,7 +33,9 @@ fn main() -> ExitCode {
         let bfs = language.len() as u128;
         let bfs_ms = started.elapsed().as_secs_f64() * 1000.0;
         if machine != bfs {
-            eprintln!("interleaved_lane_bench: ORACLE VIOLATION at n={n}: machine {machine} != bfs {bfs}");
+            eprintln!(
+                "interleaved_lane_bench: ORACLE VIOLATION at n={n}: machine {machine} != bfs {bfs}"
+            );
             return ExitCode::FAILURE;
         }
         // Flat interleaved DD + shift.
@@ -50,7 +50,9 @@ fn main() -> ExitCode {
             let net = load_pnml_network(&path).expect("parsed");
             let oracle = reachable_count(&net).expect("oracle") as u128;
             if oracle != machine {
-                eprintln!("interleaved_lane_bench: ORACLE VIOLATION at n={n}: pnml {oracle} != {machine}");
+                eprintln!(
+                    "interleaved_lane_bench: ORACLE VIOLATION at n={n}: pnml {oracle} != {machine}"
+                );
                 return ExitCode::FAILURE;
             }
             let started = Instant::now();
