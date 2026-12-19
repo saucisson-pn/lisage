@@ -163,8 +163,7 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                 }
             };
             let tower_time_ms = symbolic_started.elapsed().as_secs_f64() * 1000.0;
-            if let Err(failure) =
-                cross_check_oracle(argument, tower.states, network.place_count())
+            if let Err(failure) = cross_check_oracle(argument, tower.states, network.place_count())
             {
                 eprintln!("confrontation: {failure}");
                 return ExitCode::FAILURE;
