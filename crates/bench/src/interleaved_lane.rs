@@ -211,7 +211,13 @@ pub fn machine_count(n: usize) -> u128 {
                 }
                 // fork at d=0: expected = cur ? m : (prev ? p : f), then accept.
                 for f_v in FORK_VALUES {
-                    let expected = if cur { M } else if prev { P } else { F };
+                    let expected = if cur {
+                        M
+                    } else if prev {
+                        P
+                    } else {
+                        F
+                    };
                     if f_v == expected {
                         total += 1;
                     }
@@ -233,7 +239,13 @@ pub fn machine_count(n: usize) -> u128 {
                     if prev && cur {
                         continue; // reads {h,t} -> cb=0
                     }
-                    let expected = if cur { M } else if prev { P } else { F };
+                    let expected = if cur {
+                        M
+                    } else if prev {
+                        P
+                    } else {
+                        F
+                    };
                     for f_v in FORK_VALUES {
                         if f_v != expected {
                             continue;
@@ -320,10 +332,8 @@ impl InterleavedDd {
         }
         let mut arcs: Vec<(u8, NodeId)> = Vec::new();
         for (label, subset) in &groups {
-            let suffixes: BTreeSet<Vec<u8>> = subset
-                .iter()
-                .map(|word| word[1..].to_vec())
-                .collect();
+            let suffixes: BTreeSet<Vec<u8>> =
+                subset.iter().map(|word| word[1..].to_vec()).collect();
             let target = self.build_rec(&suffixes, pos + 1, n);
             arcs.push((*label, target));
         }
@@ -385,7 +395,6 @@ impl InterleavedDd {
     }
 }
 
-
 // ---------------------------------------------------------------------------
 // Enumeration-free construction (goal 1): the saturator. The event list is
 // data - the next model card reuses it unchanged. Events over the
@@ -439,7 +448,11 @@ pub fn philosophers_events(n: u64) -> Vec<Event> {
             post: vec![(pc, u64::from(H))],
         });
         events.push(Event {
-            pre: vec![(pc, u64::from(H)), (fork, u64::from(F)), (next_fork, u64::from(F))],
+            pre: vec![
+                (pc, u64::from(H)),
+                (fork, u64::from(F)),
+                (next_fork, u64::from(F)),
+            ],
             post: vec![
                 (pc, u64::from(E)),
                 (fork, u64::from(M)),
@@ -448,7 +461,11 @@ pub fn philosophers_events(n: u64) -> Vec<Event> {
         });
         events.push(Event {
             pre: vec![(pc, u64::from(E))],
-            post: vec![(pc, u64::from(T)), (fork, u64::from(F)), (next_fork, u64::from(F))],
+            post: vec![
+                (pc, u64::from(T)),
+                (fork, u64::from(F)),
+                (next_fork, u64::from(F)),
+            ],
         });
     }
     events
@@ -631,7 +648,10 @@ pub fn machine_dd(n: u64) -> (HsddTable, HsddId) {
         };
         let id = table.intern(HsddNode::Node {
             vars: vec![pos],
-            arcs: vec![(Valuation::Flat([u64::from(expected)].into_iter().collect()), successor)],
+            arcs: vec![(
+                Valuation::Flat([u64::from(expected)].into_iter().collect()),
+                successor,
+            )],
         });
         cache.insert((pos, code), id);
         id
@@ -759,7 +779,6 @@ mod tests {
         }
     }
 
-
     /// CI certificate, enumeration-free: pinned |R_n| via the
     /// machine DP fold alone, including the new pin |R_13| = 472448.
     #[test]
@@ -800,7 +819,10 @@ mod tests {
                 }
             }
             let initial = word_of(&initial_marking(n as usize));
-            assert!(machine_accept(&initial, n as usize), "initial accepted, n={n}");
+            assert!(
+                machine_accept(&initial, n as usize),
+                "initial accepted, n={n}"
+            );
         }
     }
 
@@ -817,7 +839,8 @@ mod tests {
             let sat_keys = canonical_key_set(&sat_table, sat_root);
             let mach_keys = canonical_key_set(&mach_table, mach_root);
             assert_eq!(
-                sat_keys, mach_keys,
+                sat_keys,
+                mach_keys,
                 "canonical identity fails at n={n} (a finding, not tuned): sat {} vs machine {}",
                 sat_keys.len(),
                 mach_keys.len()
@@ -881,8 +904,7 @@ mod tests {
     fn machine_equivalent_to_bfs_for_n3_to_6() {
         for n in 3..=6usize {
             let reachable = reachable_set(n);
-            let reachable_words: BTreeSet<Vec<u8>> =
-                reachable.iter().map(word_of).collect();
+            let reachable_words: BTreeSet<Vec<u8>> = reachable.iter().map(word_of).collect();
             let total = 3usize.pow(2 * n as u32);
             let mut word = vec![0u8; 2 * n];
             for _ in 0..total {
@@ -913,8 +935,7 @@ mod tests {
     #[test]
     fn node_and_form_laws() {
         for n in 3..=8usize {
-            let language: BTreeSet<Vec<u8>> =
-                reachable_set(n).iter().map(word_of).collect();
+            let language: BTreeSet<Vec<u8>> = reachable_set(n).iter().map(word_of).collect();
             let (dd, root) = InterleavedDd::build(&language, n);
             assert!(root != BOTTOM);
             let expected_nodes = 10 * n - 14;
@@ -938,8 +959,7 @@ mod tests {
     #[test]
     fn signature_convergence_measured() {
         for n in 4..=8usize {
-            let language: BTreeSet<Vec<u8>> =
-                reachable_set(n).iter().map(word_of).collect();
+            let language: BTreeSet<Vec<u8>> = reachable_set(n).iter().map(word_of).collect();
             let (dd, _) = InterleavedDd::build(&language, n);
             let profile = dd.signature_profile(n);
             assert_eq!(profile[0] + profile[1], 3, "couture at cell 0, n={n}");

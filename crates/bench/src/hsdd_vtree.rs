@@ -253,7 +253,10 @@ impl Table {
             return *ident;
         }
         let ident = SddId(self.nodes.len() as u64 + 2);
-        self.nodes.push(Node::Hier { cell, arcs: key_arcs });
+        self.nodes.push(Node::Hier {
+            cell,
+            arcs: key_arcs,
+        });
         self.intern_map.insert(key, ident);
         ident
     }
@@ -398,9 +401,7 @@ impl Table {
                                 .find(|entry| entry.0 == piece_valuation)
                             {
                                 Some(found) => found.1.extend(piece_successors),
-                                None => {
-                                    merged_pieces.push((piece_valuation, piece_successors))
-                                }
+                                None => merged_pieces.push((piece_valuation, piece_successors)),
                             }
                         }
                         partition = merged_pieces;
@@ -472,8 +473,7 @@ impl Table {
                         let values: BTreeSet<u64> =
                             left_values.intersection(right_values).copied().collect();
                         if !values.is_empty() {
-                            let successor =
-                                self.intersection(*left_successor, *right_successor);
+                            let successor = self.intersection(*left_successor, *right_successor);
                             if successor != ZERO {
                                 new_arcs.push((values, successor));
                             }
@@ -496,8 +496,7 @@ impl Table {
                     for (right_prime, right_successor) in &right_arcs {
                         let prime = self.intersection(*left_prime, *right_prime);
                         if prime != ZERO {
-                            let successor =
-                                self.intersection(*left_successor, *right_successor);
+                            let successor = self.intersection(*left_successor, *right_successor);
                             if successor != ZERO {
                                 new_arcs.push((prime, successor));
                             }
@@ -548,8 +547,7 @@ impl Table {
                 }
                 let mut new_arcs: Vec<(BTreeSet<u64>, SddId)> = Vec::new();
                 for (values, successor) in &left_arcs {
-                    let rest: BTreeSet<u64> =
-                        values.difference(&right_union).copied().collect();
+                    let rest: BTreeSet<u64> = values.difference(&right_union).copied().collect();
                     if !rest.is_empty() {
                         new_arcs.push((rest, *successor));
                     }
@@ -559,8 +557,7 @@ impl Table {
                         let values: BTreeSet<u64> =
                             left_values.intersection(right_values).copied().collect();
                         if !values.is_empty() {
-                            let successor =
-                                self.difference(*left_successor, *right_successor);
+                            let successor = self.difference(*left_successor, *right_successor);
                             if successor != ZERO {
                                 new_arcs.push((values, successor));
                             }
@@ -578,8 +575,7 @@ impl Table {
                     arcs: right_arcs, ..
                 },
             ) => {
-                let right_primes: Vec<SddId> =
-                    right_arcs.iter().map(|(prime, _)| *prime).collect();
+                let right_primes: Vec<SddId> = right_arcs.iter().map(|(prime, _)| *prime).collect();
                 let right_union = self.sum(&right_primes);
                 let mut new_arcs: Vec<(SddId, SddId)> = Vec::new();
                 for (prime, successor) in &left_arcs {
@@ -592,8 +588,7 @@ impl Table {
                     for (right_prime, right_successor) in &right_arcs {
                         let prime = self.intersection(*left_prime, *right_prime);
                         if prime != ZERO {
-                            let successor =
-                                self.difference(*left_successor, *right_successor);
+                            let successor = self.difference(*left_successor, *right_successor);
                             if successor != ZERO {
                                 new_arcs.push((prime, successor));
                             }
@@ -659,15 +654,11 @@ pub fn count_combinations(table: &Table, ident: SddId) -> u128 {
         let count = match table.get(ident) {
             Node::Flat { arcs, .. } => arcs
                 .iter()
-                .map(|(values, successor)| {
-                    values.len() as u128 * rec(table, *successor, memo)
-                })
+                .map(|(values, successor)| values.len() as u128 * rec(table, *successor, memo))
                 .sum(),
             Node::Hier { arcs, .. } => arcs
                 .iter()
-                .map(|(prime, successor)| {
-                    rec(table, *prime, memo) * rec(table, *successor, memo)
-                })
+                .map(|(prime, successor)| rec(table, *prime, memo) * rec(table, *successor, memo))
                 .sum(),
         };
         memo.insert(ident, count);
@@ -878,7 +869,13 @@ impl<'table> Saturator<'table> {
             return *hit;
         }
         let result = match (level, self.table.get(ident).clone()) {
-            (Level::Cell(cell), Node::Hier { cell: node_cell, arcs }) => {
+            (
+                Level::Cell(cell),
+                Node::Hier {
+                    cell: node_cell,
+                    arcs,
+                },
+            ) => {
                 debug_assert_eq!(cell, node_cell, "level and node disagree");
                 if place / PLACES_PER_CELL == cell {
                     let prime_level = Level::Place(PLACES_PER_CELL * cell);
@@ -906,11 +903,20 @@ impl<'table> Saturator<'table> {
                     self.table.intern_hier(cell, new_arcs)
                 }
             }
-            (Level::Place(current), Node::Flat { place: node_place, arcs }) => {
-                debug_assert_eq!(current % PLACES_PER_CELL, node_place, "level and node disagree");
+            (
+                Level::Place(current),
+                Node::Flat {
+                    place: node_place,
+                    arcs,
+                },
+            ) => {
+                debug_assert_eq!(
+                    current % PLACES_PER_CELL,
+                    node_place,
+                    "level and node disagree"
+                );
                 if node_place == place % PLACES_PER_CELL {
-                    let mut new_arcs: Vec<(BTreeSet<u64>, SddId)> =
-                        Vec::with_capacity(arcs.len());
+                    let mut new_arcs: Vec<(BTreeSet<u64>, SddId)> = Vec::with_capacity(arcs.len());
                     for (arc_values, successor) in &arcs {
                         let kept: BTreeSet<u64> =
                             arc_values.intersection(values).copied().collect();
@@ -921,15 +927,10 @@ impl<'table> Saturator<'table> {
                     self.table.intern_flat(node_place, new_arcs)
                 } else {
                     debug_assert!(current < place, "read target not below the level");
-                    let mut new_arcs: Vec<(BTreeSet<u64>, SddId)> =
-                        Vec::with_capacity(arcs.len());
+                    let mut new_arcs: Vec<(BTreeSet<u64>, SddId)> = Vec::with_capacity(arcs.len());
                     for (arc_values, successor) in &arcs {
-                        let new_successor = self.apply_read(
-                            *successor,
-                            Level::Place(current + 1),
-                            place,
-                            values,
-                        );
+                        let new_successor =
+                            self.apply_read(*successor, Level::Place(current + 1), place, values);
                         if new_successor != ZERO {
                             new_arcs.push((arc_values.clone(), new_successor));
                         }
@@ -960,7 +961,13 @@ impl<'table> Saturator<'table> {
             return *hit;
         }
         let result = match (level, self.table.get(ident).clone()) {
-            (Level::Cell(cell), Node::Hier { cell: node_cell, arcs }) => {
+            (
+                Level::Cell(cell),
+                Node::Hier {
+                    cell: node_cell,
+                    arcs,
+                },
+            ) => {
                 debug_assert_eq!(cell, node_cell, "level and node disagree");
                 if place / PLACES_PER_CELL == cell {
                     // The target is in this cell's nested chain: the
@@ -971,10 +978,8 @@ impl<'table> Saturator<'table> {
                     for (prime, successor) in &arcs {
                         let new_prime = self.apply_write(*prime, prime_level, place, value);
                         if new_prime != ZERO {
-                            pieces.push(self.table.intern_hier(
-                                cell,
-                                vec![(new_prime, *successor)],
-                            ));
+                            pieces
+                                .push(self.table.intern_hier(cell, vec![(new_prime, *successor)]));
                         }
                     }
                     self.table.sum(&pieces)
@@ -994,28 +999,35 @@ impl<'table> Saturator<'table> {
                     self.table.intern_hier(cell, new_arcs)
                 }
             }
-            (Level::Place(current), Node::Flat { place: node_place, arcs }) => {
-                debug_assert_eq!(current % PLACES_PER_CELL, node_place, "level and node disagree");
+            (
+                Level::Place(current),
+                Node::Flat {
+                    place: node_place,
+                    arcs,
+                },
+            ) => {
+                debug_assert_eq!(
+                    current % PLACES_PER_CELL,
+                    node_place,
+                    "level and node disagree"
+                );
                 if node_place == place % PLACES_PER_CELL {
                     let mut pieces: Vec<SddId> = Vec::with_capacity(arcs.len());
                     for (_, successor) in &arcs {
-                        pieces.push(self.table.intern_flat(
-                            node_place,
-                            vec![(BTreeSet::from([value]), *successor)],
-                        ));
+                        pieces.push(
+                            self.table.intern_flat(
+                                node_place,
+                                vec![(BTreeSet::from([value]), *successor)],
+                            ),
+                        );
                     }
                     self.table.sum(&pieces)
                 } else {
                     debug_assert!(current < place, "write target not below the level");
-                    let mut new_arcs: Vec<(BTreeSet<u64>, SddId)> =
-                        Vec::with_capacity(arcs.len());
+                    let mut new_arcs: Vec<(BTreeSet<u64>, SddId)> = Vec::with_capacity(arcs.len());
                     for (arc_values, successor) in &arcs {
-                        let new_successor = self.apply_write(
-                            *successor,
-                            Level::Place(current + 1),
-                            place,
-                            value,
-                        );
+                        let new_successor =
+                            self.apply_write(*successor, Level::Place(current + 1), place, value);
                         if new_successor != ZERO {
                             new_arcs.push((arc_values.clone(), new_successor));
                         }
@@ -1249,10 +1261,7 @@ mod tests {
         let Node::Flat { arcs, .. } = table.get(union) else {
             unreachable!("flat node expected");
         };
-        assert_eq!(
-            arcs.to_vec(),
-            vec![(BTreeSet::from([0, 1, 2]), ONE)]
-        );
+        assert_eq!(arcs.to_vec(), vec![(BTreeSet::from([0, 1, 2]), ONE)]);
     }
 
     #[test]
@@ -1282,10 +1291,7 @@ mod tests {
             unreachable!("flat node expected");
         };
         assert_eq!(*fork_place, 1);
-        assert_eq!(
-            fork_arcs.to_vec(),
-            vec![(BTreeSet::from([0, 1, 2]), ONE)]
-        );
+        assert_eq!(fork_arcs.to_vec(), vec![(BTreeSet::from([0, 1, 2]), ONE)]);
     }
 
     #[test]
