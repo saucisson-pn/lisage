@@ -339,10 +339,7 @@ impl InterleavedDd {
         }
         arcs.sort();
         // Collapse rule at pc positions: all three arcs to ⊤ ⇒ ⊤.
-        if pos.is_multiple_of(2)
-            && arcs.len() == 3
-            && arcs.iter().all(|(_, t)| *t == TOP)
-        {
+        if pos.is_multiple_of(2) && arcs.len() == 3 && arcs.iter().all(|(_, t)| *t == TOP) {
             return TOP;
         }
         let form = (pos, arcs);
