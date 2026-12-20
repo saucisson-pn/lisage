@@ -20,6 +20,7 @@
 
 pub mod charges;
 pub mod confrontation;
+pub mod family;
 pub mod forms;
 pub mod hsdd;
 pub mod philosophers;

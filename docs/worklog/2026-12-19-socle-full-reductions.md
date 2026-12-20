@@ -52,11 +52,26 @@ the authoring environment; make check is owed before any merge.
   constants; `cargo nextest run -p lisage-core -p lisage-algebra`:
   238/238 PASS (observed).
 
+## Step 2 implemented (full-reduction family profile)
+
+- crates/bench/src/family.rs: ProfileFullReduction, in the style of the
+  zdd.rs profiles - collapse_active, default_active and
+  generalized_absorption on, a designated group per model
+  (with_group / with_shift_group), a fixing policy and constant per
+  model (with_fixing), the default payload per model (with_default_payload).
+  The fingerprint covers every compose axis including the fixing term
+  (hashed with its constant when a policy is designated); a test pins
+  that default_payload is NOT hashed by Fingerprint::compose, so the
+  coverage claim stays honest. R-fix stays Off: the family exercises
+  four rules of five.
+- Tests: 3/3 family tests PASS (nextest -p lisage-bench family, observed);
+  fmt clean, clippy -p lisage-bench --all-targets -D warnings clean
+  (observed).
+
 ## Not done, deliberately
 
-- The full-reduction family profile, the cyclic charges, the bench lane and
-  the saturation-kernel event translation: specified in ADR-0114, not
-  implemented yet (steps 2-5).
+- The cyclic charges, the bench lane and the saturation-kernel event
+  translation: specified in ADR-0114, not implemented yet (steps 3-5).
 - docs/decisions/numbering-map.md not updated for ADR-0114.
 
 ## Needs-human
