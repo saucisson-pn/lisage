@@ -1529,7 +1529,10 @@ mod tests {
         arena.intern(Anchor(1), node_form(&[(1, 1)]));
         assert_eq!(seen(), vec!["reduce-section", "intern"]);
         arena.intern(Anchor(1), node_form(&[(1, 1)]));
-        assert_eq!(seen(), vec!["reduce-section", "intern", "reduce-section", "share"]);
+        assert_eq!(
+            seen(),
+            vec!["reduce-section", "intern", "reduce-section", "share"]
+        );
         mirror.lock().expect("observer lock poisoned").clear();
         arena.intern(Anchor(2), node_form(&[(2, 0)]));
         assert_eq!(seen(), vec!["reduce-absorb", "reduce-transparent"]);
