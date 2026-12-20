@@ -8,6 +8,7 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let mut hardware_hash = "unknown".to_string();
     let mut out_path = "bench-results/prefix-adr0114/report.json".to_string();
+    let mut charge = "cnf".to_string();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -17,21 +18,35 @@ fn main() -> ExitCode {
             "--out" => {
                 out_path = args.next().unwrap_or_else(|| out_path.clone());
             }
+            "--charge" => {
+                charge = args.next().unwrap_or_else(|| charge.clone());
+            }
             other => {
                 eprintln!("unknown argument: {other}");
                 return ExitCode::from(2);
             }
         }
     }
-    let (variables, table) =
-        match lisage_bench::charges::load_cnf("crates/bench/models/uf20-01.cnf") {
-            Ok(loaded) => loaded,
+    let (label, variables, table) = match charge.as_str() {
+        "cnf" => match lisage_bench::charges::load_cnf("crates/bench/models/uf20-01.cnf") {
+            Ok(loaded) => ("uf20-01.cnf".to_string(), loaded.0, loaded.1),
             Err(error) => {
                 eprintln!("cannot load the CNF charge: {error}");
                 return ExitCode::FAILURE;
             }
-        };
-    let report = lisage_bench::prefix::report(variables, &table, &hardware_hash);
+        },
+        lcg => {
+            let Some(variables) = lcg.strip_prefix("lcg:").and_then(|n| n.parse::<u32>().ok())
+            else {
+                eprintln!("unknown charge: {charge} (cnf | lcg:<n>)");
+                return ExitCode::from(2);
+            };
+            let table = lisage_bench::charges::table_lcg(variables);
+            (format!("lcg-{variables}"), variables, table)
+        }
+    };
+    let report =
+        lisage_bench::prefix::report_with_charge(&label, variables, &table, &hardware_hash);
     if let Some(parent) = std::path::Path::new(&out_path).parent()
         && std::fs::create_dir_all(parent).is_err()
     {

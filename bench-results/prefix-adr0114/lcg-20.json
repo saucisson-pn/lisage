@@ -1,0 +1,14 @@
+{
+  "run": "prefix-adr0114",
+  "hardware_hash": "134b506d",
+  "charge": "lcg-20",
+  "variables": 20,
+  "chain_order": "R-fix(Off-served) < R-section < R-absorb < R-transparent < R-share(always on)",
+  "rows": [
+    {"axis": "P0_share_only", "nodes": 107267, "satisfactions": 523228, "time_ms": 351, "rules": { "intern": 107266, "share_event": 1989885 }} ,
+    {"axis": "P1_plus_section", "nodes": 42991, "satisfactions": 523228, "time_ms": 639, "rules": { "intern": 42990, "section": 1048575, "share_event": 2054161 }} ,
+    {"axis": "P2_plus_absorb", "nodes": 42991, "satisfactions": 523228, "time_ms": 693, "rules": { "absorb": 131365, "intern": 42990, "section": 1048575, "share_event": 2054161 }} ,
+    {"axis": "P3_plus_absorption", "nodes": 42991, "satisfactions": 523228, "time_ms": 741, "rules": { "absorb": 393983, "intern": 42990, "section": 1048575, "share_event": 2054161 }} ,
+    {"axis": "P4_plus_transparent", "nodes": 42988, "satisfactions": 523228, "time_ms": 765, "rules": { "absorb": 525348, "intern": 42987, "section": 900278, "share_event": 1905867, "transparent": 148297 }} 
+  ]
+}

@@ -153,6 +153,21 @@ the authoring environment; make check is owed before any merge.
   non-increasing along the ladder and strictly smaller at full,
   absorb/transparent/section actually fire); bench suite 160/160,
   clippy -D warnings and fmt clean.
+- Bigger charges (prefix bin --charge lcg:<n>, release, deposits
+  bench-results/prefix-adr0114/lcg-{20,21,22,23}.json, hw 134b506d,
+  observed). LCG pseudo-random functions, DD sizes beyond cache:
+  - lcg-20: P0 107267 nodes/351ms -> P1+ 42991/639-765ms
+  - lcg-21: P0 188096/759ms -> P1+ 78846/1272-1471ms
+  - lcg-22: P0 326826/1461ms -> P1+ 147202/2640-3026ms
+  - lcg-23: P0 590069/2884ms -> P1+ 280422/5224-5869ms (RSS 66 Mo)
+  Satisfactions constant per charge (cross-checked). R-section halves
+  the node count on a random function (Z_2 flip canonicalization),
+  absorb/transparent shave a few more nodes, but the wall-clock still
+  GROWS with each rule even at ~590k nodes (pool beyond L2): the
+  per-intern rule bookkeeping (rebase map rebuilds, ~2^24 firings at
+  n=23) dominates the cache-locality gain of the halved pool. Measured
+  negative result for the cache hypothesis at this scale, reported as
+  such.
 - Repetition check (5 release runs of the prefix bin, medians, uf20-01):
   P0 318 ms, P1 555 ms, P2 625 ms, P3 605 ms, P4 450 ms - the ordering
   is stable, not noise. On a 41-76 node diagram the whole pool fits in

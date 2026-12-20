@@ -252,10 +252,20 @@ where
 
 /// The prefix report as JSON (hand-rolled, like the ablation one).
 pub fn report(variables: u32, table: &[bool], hardware_hash: &str) -> String {
+    report_with_charge("uf20-01.cnf", variables, table, hardware_hash)
+}
+
+/// The prefix report over an explicit charge label.
+pub fn report_with_charge(
+    charge: &str,
+    variables: u32,
+    table: &[bool],
+    hardware_hash: &str,
+) -> String {
     let mut out = String::new();
     out.push_str("{\n  \"run\": \"prefix-adr0114\",\n");
     out.push_str(&format!(
-        "  \"hardware_hash\": \"{hardware_hash}\",\n  \"charge\": \"uf20-01.cnf\",\n  \"variables\": {variables},\n  \"chain_order\": \"R-fix(Off-served) < R-section < R-absorb < R-transparent < R-share(always on)\",\n  \"rows\": [\n"
+        "  \"hardware_hash\": \"{hardware_hash}\",\n  \"charge\": \"{charge}\",\n  \"variables\": {variables},\n  \"chain_order\": \"R-fix(Off-served) < R-section < R-absorb < R-transparent < R-share(always on)\",\n  \"rows\": [\n"
     ));
     let mut first = true;
     for axis in PREFIX_AXES {
