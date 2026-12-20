@@ -109,11 +109,30 @@ the authoring environment; make check is owed before any merge.
 - Gates observed: bench suite 157/157 PASS, clippy -D warnings clean,
   fmt clean.
 
+## Step 5 implemented (saturation kernels, group-translated event keys)
+
+- crates/core/src/saturate.rs: GroupTranslated<T, G>, a step wrapper in
+  the RestrictedToLevels style (no branch in the kernels - saturate and
+  saturate_in_place compose it like any step): the event keys of
+  phi_disp and phi_out are translated through the designated group
+  before the inner step fires, and the wrapper carries the counters of
+  the degraded rematerialization in the image operations (fires,
+  degraded = firings whose image is the input node). Fingerprint salted
+  so it never shares a memo table with the bare step.
+- Tests observed: neutral translation keeps the fixpoint node identical
+  to the unwrapped kernel; counters fire and degraded <= fires.
+  Workspace gates observed post-change: fmt clean, clippy --workspace
+  --all-targets -D warnings clean, nextest --workspace 532/532 PASS.
+
 ## Not done, deliberately
 
-- The saturation-kernel event translation (step 5).
 - CircularTrains/Kanban cyclic encodings: blocked on the missing PNML
   instances (needs-human to supply or to reopen the MCC front).
+
+## Status of the five issues
+
+Steps 1-5 of ADR-0114 are implemented and pushed on this branch; the
+ADR itself stays draft (acceptance is the owner's, ADR-0011).
 - docs/decisions/numbering-map.md not updated for ADR-0114.
 
 ## Needs-human

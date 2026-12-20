@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::error::CoreError;
-use crate::interface::{Controller, Form, Level, NodeId, Pool};
+use crate::interface::{Controller, CycleGroup, Form, Level, NodeId, Pool};
 use crate::observer::Observer;
 use crate::step::{EffectMemory, MemoryPolicy, PhiOutContext, StepTransduction, Transducer};
 use crate::transduction::{ANCHOR, MapAxis, merge};
@@ -192,6 +192,130 @@ impl<T: StepTransduction> StepTransduction for RestrictedToLevels<T> {
             );
             (node, EffectMemory::new())
         }
+    }
+}
+
+/// The group-translation wrapper (ADR-0114, step 5): translates the
+/// event keys through the designated group before the inner step
+/// fires - the arc keys of the phi-out context and the dispersed keys
+/// of phi-disp read through `group.apply(argument, key)`. The wrapper
+/// also carries the counters of the degraded rematerialization in the
+/// image operations: `fires` counts the phi-out firings, `degraded`
+/// counts the firings whose image is the input node itself (the image
+/// was rematerialized instead of moving). The wrapper is a step like
+/// [`RestrictedToLevels`], not a branch in the kernels: `saturate` and
+/// `saturate_in_place` compose it like any step.
+#[derive(Clone)]
+pub struct GroupTranslated<T: StepTransduction, G: CycleGroup<Key = T::Key>>
+where
+    G::Argument: Clone + Send + Sync,
+{
+    inner: T,
+    group: G,
+    argument: G::Argument,
+    fires: u64,
+    degraded: u64,
+}
+
+/// The fingerprint salt of the group-translation wrapper.
+const SEL_GROUP_TRANSLATION: u64 = 0x6A72_0000_0000_0000;
+
+impl<T: StepTransduction, G: CycleGroup<Key = T::Key>> GroupTranslated<T, G>
+where
+    G::Argument: Clone + Send + Sync,
+{
+    /// Wraps the step with the designated group and the translation
+    /// argument applied to every event key.
+    pub fn new(inner: T, group: G, argument: G::Argument) -> Self {
+        GroupTranslated {
+            inner,
+            group,
+            argument,
+            fires: 0,
+            degraded: 0,
+        }
+    }
+
+    /// The phi-out firings so far.
+    pub fn fires(&self) -> u64 {
+        self.fires
+    }
+
+    /// The degraded rematerializations so far: firings whose image is
+    /// the input node.
+    pub fn degraded(&self) -> u64 {
+        self.degraded
+    }
+
+    /// The translated key of an event key.
+    fn translate(&self, key: &T::Key) -> T::Key {
+        self.group.apply(&self.argument, key)
+    }
+}
+
+impl<T: StepTransduction, G: CycleGroup<Key = T::Key>> StepTransduction for GroupTranslated<T, G>
+where
+    G::Argument: Clone + Send + Sync,
+{
+    type Key = T::Key;
+    type Payload = T::Payload;
+    type H = T::H;
+    type S = T::S;
+    type M = T::M;
+
+    fn fingerprint(&self) -> u64 {
+        self.inner.fingerprint() ^ SEL_GROUP_TRANSLATION
+    }
+
+    fn h0(&self) -> T::H {
+        self.inner.h0()
+    }
+
+    fn phi_disp(&self, level: Level, h: &T::H, key: &T::Key) -> T::H {
+        self.inner.phi_disp(level, h, &self.translate(key))
+    }
+
+    fn phi_aggr(
+        &self,
+        level: Level,
+        h: &T::H,
+        arcs: &BTreeMap<T::Key, (Option<Level>, T::S)>,
+    ) -> T::S {
+        self.inner.phi_aggr(level, h, arcs)
+    }
+
+    fn psi<P: Pool<Key = T::Key, Payload = T::Payload>>(
+        &self,
+        pool: &mut P,
+        payload: &T::Payload,
+        h: &T::H,
+    ) -> (NodeId, T::S) {
+        self.inner.psi(pool, payload, h)
+    }
+
+    fn phi_out<P: Pool<Key = T::Key, Payload = T::Payload>>(
+        &mut self,
+        pool: &mut P,
+        ctx: PhiOutContext<'_, Self>,
+    ) -> (NodeId, EffectMemory<T::M>) {
+        self.fires += 1;
+        let translated: BTreeMap<T::Key, (NodeId, T::S)> = ctx
+            .arcs
+            .into_iter()
+            .map(|(key, value)| (self.translate(&key), value))
+            .collect();
+        let inner_ctx = PhiOutContext {
+            level: ctx.level,
+            h: ctx.h,
+            arcs: translated,
+            memory: ctx.memory.reborrow(),
+            input: ctx.input,
+        };
+        let (node, effect) = self.inner.phi_out(pool, inner_ctx);
+        if node == ctx.input {
+            self.degraded += 1;
+        }
+        (node, effect)
     }
 }
 
@@ -668,6 +792,121 @@ mod tests {
         assert_eq!(
             memory_states, result.iterations,
             "one memory state per round"
+        );
+    }
+    /// The two-element group of the increment universe (Z_2, the key
+    /// complement) for the translation wrapper.
+    #[derive(Clone)]
+    struct FlipGroup;
+
+    impl crate::interface::CycleGroup for FlipGroup {
+        type Key = u8;
+        type Argument = bool;
+
+        fn identity(&self) -> u64 {
+            0xF119_0000_0000_0001
+        }
+
+        fn apply(&self, argument: &bool, key: &u8) -> u8 {
+            if *argument { 1 - *key } else { *key }
+        }
+
+        fn compose(&self, left: &bool, right: &bool) -> bool {
+            *left ^ *right
+        }
+
+        fn neutral(&self) -> bool {
+            false
+        }
+
+        fn is_neutral(&self, argument: &bool) -> bool {
+            !*argument
+        }
+
+        fn invert(&self, argument: &bool) -> Option<bool> {
+            Some(*argument)
+        }
+
+        fn section_arcs(
+            &self,
+            argument: &bool,
+            arcs: &BTreeMap<u8, NodeId>,
+        ) -> BTreeMap<u8, NodeId> {
+            arcs.iter()
+                .map(|(key, target)| (self.apply(argument, key), *target))
+                .collect()
+        }
+
+        fn rebase(&self, arcs: &BTreeMap<u8, NodeId>) -> (bool, BTreeMap<u8, NodeId>) {
+            let flipped = self.section_arcs(&true, arcs);
+            if crate::reduction::lexicographically_before(&flipped, arcs) {
+                (true, flipped)
+            } else {
+                (false, arcs.clone())
+            }
+        }
+    }
+
+    #[test]
+    fn the_group_translation_with_the_neutral_argument_keeps_the_fixpoint() {
+        let mut pool = inc_pool();
+        let initial = inc_initial(&mut pool);
+        let plain = IncStep::new();
+        let controller = crate::step::test_universe::IncReading {
+            keys: crate::step::test_universe::IncKeys,
+        };
+        let policy = PolicySaturation::Static(vec![Level(1)]);
+        let axis = inc_axis();
+        let mut plain_params = SaturationParameters {
+            step: &plain,
+            policy: &policy,
+            pool: &mut pool,
+            controller: &controller,
+            axis: &axis,
+            initial,
+            number_levels: 2,
+            observer: None,
+        };
+        let expected = saturate(&mut plain_params).expect("the plain step terminates");
+
+        let mut pool2 = inc_pool();
+        let initial2 = inc_initial(&mut pool2);
+        let wrapped = GroupTranslated::new(IncStep::new(), FlipGroup, false);
+        assert_eq!(
+            wrapped.fingerprint(),
+            plain.fingerprint() ^ SEL_GROUP_TRANSLATION,
+            "the wrapper mixes its salt into the inner fingerprint"
+        );
+        let policy2 = PolicySaturation::Static(vec![Level(1)]);
+        let mut wrapped_params = SaturationParameters {
+            step: &wrapped,
+            policy: &policy2,
+            pool: &mut pool2,
+            controller: &controller,
+            axis: &axis,
+            initial: initial2,
+            number_levels: 2,
+            observer: None,
+        };
+        let got = saturate(&mut wrapped_params).expect("the wrapped step terminates");
+        assert_eq!(
+            got.node, expected.node,
+            "the neutral translation leaves the fixpoint unchanged"
+        );
+    }
+
+    #[test]
+    fn the_group_translation_counts_the_firings_and_the_degraded_ones() {
+        let mut pool = inc_pool();
+        let initial = inc_initial(&mut pool);
+        let wrapper = GroupTranslated::new(IncStep::new(), FlipGroup, true);
+        let mut runner = Transducer::with_policy(wrapper, MemoryPolicy::PerLevel);
+        let _ = runner.run_same_pool(&mut pool, initial);
+        let step = runner.step();
+        assert!(step.fires() > 0, "the wrapper fired");
+        assert!(
+            step.degraded() <= step.fires(),
+            "the degraded rematerializations are a subset of the firings"
         );
     }
 }
