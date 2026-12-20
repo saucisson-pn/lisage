@@ -19,8 +19,8 @@ use lisage_core::relative::ShiftGroup;
 pub const CONTROLLER_ID_FAMILY: ControllerId = ControllerId(0x4641_4D49_4C59_0001);
 
 /// Cardinality of a family level: the keys are the cell values of the
-/// charge, four by default.
-pub const CARDINALITY_FAMILY: u64 = 4;
+/// charge (the five legal cells of the philosophers module).
+pub const CARDINALITY_FAMILY: u64 = 5;
 
 /// Key algebra of the family levels: identity normal form, the
 /// designated default key 0.
@@ -61,6 +61,9 @@ pub struct ProfileFullReduction {
     fixing: FixingPolicy,
     fixing_constant: i64,
     default_payload: bool,
+    collapse: bool,
+    default: bool,
+    absorb: bool,
 }
 
 impl ProfileFullReduction {
@@ -73,7 +76,35 @@ impl ProfileFullReduction {
             fixing: FixingPolicy::Off,
             fixing_constant: 0,
             default_payload: false,
+            collapse: true,
+            default: true,
+            absorb: true,
         }
+    }
+
+    /// Ablation: the full family with R-transparent (collapse) off.
+    pub fn without_collapse(mut self) -> Self {
+        self.collapse = false;
+        self
+    }
+
+    /// Ablation: the full family with R-absorb (default) off.
+    pub fn without_default(mut self) -> Self {
+        self.default = false;
+        self
+    }
+
+    /// Ablation: the full family with generalized absorption off.
+    pub fn without_absorption(mut self) -> Self {
+        self.absorb = false;
+        self
+    }
+
+    /// Ablation: the full family without the designated group (the
+    /// R-section footprint empty).
+    pub fn without_group(mut self) -> Self {
+        self.group = None;
+        self
     }
 
     /// Designates the group of the model (the R-section footprint).
@@ -154,15 +185,15 @@ impl Controller for ProfileFullReduction {
     }
 
     fn collapse_active(&self) -> bool {
-        true
+        self.collapse
     }
 
     fn default_active(&self) -> bool {
-        true
+        self.default
     }
 
     fn generalized_absorption(&self) -> bool {
-        true
+        self.absorb
     }
 
     fn cycle_group(&self) -> Option<&dyn CycleGroup<Key = u64, Argument = i64>> {

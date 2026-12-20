@@ -1,0 +1,23 @@
+{
+  "run": "ablation-adr0114",
+  "hardware_hash": "134b506d",
+  "group_axis": "measured on the cyclic lane (crate::cyclic), off on every row of this matrix (flat encoding carries no group action on any level keys)",
+  "rows": [
+    {"axis": "full", "n": 3, "nodes": 39, "satisfactions": 20, "rules": { "intern": 38, "share": 23 }} ,
+    {"axis": "no_collapse", "n": 3, "nodes": 39, "satisfactions": 20, "rules": { "intern": 38, "share": 23 }} ,
+    {"axis": "no_default", "n": 3, "nodes": 39, "satisfactions": 20, "rules": { "intern": 38, "share": 23 }} ,
+    {"axis": "no_absorption", "n": 3, "nodes": 39, "satisfactions": 20, "rules": { "intern": 38, "share": 23 }} ,
+    {"axis": "full", "n": 4, "nodes": 111, "satisfactions": 56, "rules": { "intern": 110, "share": 115 }} ,
+    {"axis": "no_collapse", "n": 4, "nodes": 111, "satisfactions": 56, "rules": { "intern": 110, "share": 115 }} ,
+    {"axis": "no_default", "n": 4, "nodes": 111, "satisfactions": 56, "rules": { "intern": 110, "share": 115 }} ,
+    {"axis": "no_absorption", "n": 4, "nodes": 111, "satisfactions": 56, "rules": { "intern": 110, "share": 115 }} ,
+    {"axis": "full", "n": 5, "nodes": 303, "satisfactions": 152, "rules": { "intern": 302, "share": 459 }} ,
+    {"axis": "no_collapse", "n": 5, "nodes": 303, "satisfactions": 152, "rules": { "intern": 302, "share": 459 }} ,
+    {"axis": "no_default", "n": 5, "nodes": 303, "satisfactions": 152, "rules": { "intern": 302, "share": 459 }} ,
+    {"axis": "no_absorption", "n": 5, "nodes": 303, "satisfactions": 152, "rules": { "intern": 302, "share": 459 }} ,
+    {"axis": "full", "n": 6, "nodes": 831, "satisfactions": 416, "rules": { "intern": 830, "share": 1667 }} ,
+    {"axis": "no_collapse", "n": 6, "nodes": 831, "satisfactions": 416, "rules": { "intern": 830, "share": 1667 }} ,
+    {"axis": "no_default", "n": 6, "nodes": 831, "satisfactions": 416, "rules": { "intern": 830, "share": 1667 }} ,
+    {"axis": "no_absorption", "n": 6, "nodes": 831, "satisfactions": 416, "rules": { "intern": 830, "share": 1667 }} 
+  ]
+}

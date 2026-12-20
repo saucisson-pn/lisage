@@ -18,6 +18,7 @@
 //! table and the A8 restorations; the HSDD tower ([`hsdd`]) benches
 //! the storage and fold core of the hierarchical spike.
 
+pub mod ablation;
 pub mod charges;
 pub mod confrontation;
 pub mod cyclic;
