@@ -129,78 +129,77 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
         // into replicated modules of 4 places (the ring), the reachable
         // set is represented by the constant-size tower and counted by
         // structural folds; the flat oracle still cross-checks the count.
-        if representation == "tower" || representation == "tower-sweep" {
-            if let Some(n) = lisage_bench::tower_reach::tower_ring_size(network.place_count(), 4) {
-                // tower-sweep: the bottom-up saturation on the cyclic
-                // controller (module derived by the generalist engine,
-                // position sweeps with the wrap-around closure) instead of
-                // the closed-form fold - same count, measured honestly.
-                let tower = if representation == "tower-sweep" {
-                    let sweep = match lisage_bench::tower_reach::saturate_ring_bottom_up(
-                        n,
-                        lisage_bench::saturation::SaturationVariant::Chained,
-                    ) {
-                        Ok(sweep) => sweep,
-                        Err(error) => {
-                            eprintln!("confrontation: {error}");
-                            return ExitCode::FAILURE;
-                        }
-                    };
-                    lisage_bench::tower_reach::TowerReach {
-                        dd_nodes: sweep.dd_nodes,
-                        controller_nodes: 6,
-                        residual_diversity: sweep.module_cells as u64,
-                        states: sweep.states,
-                    }
-                } else {
-                    match lisage_bench::tower_reach::reach_tower(n) {
-                        Ok(tower) => tower,
-                        Err(error) => {
-                            eprintln!("confrontation: {error}");
-                            return ExitCode::FAILURE;
-                        }
+        if (representation == "tower" || representation == "tower-sweep")
+            && let Some(n) = lisage_bench::tower_reach::tower_ring_size(network.place_count(), 4)
+        {
+            // tower-sweep: the bottom-up saturation on the cyclic
+            // controller (module derived by the generalist engine,
+            // position sweeps with the wrap-around closure) instead of
+            // the closed-form fold - same count, measured honestly.
+            let tower = if representation == "tower-sweep" {
+                let sweep = match lisage_bench::tower_reach::saturate_ring_bottom_up(
+                    n,
+                    lisage_bench::saturation::SaturationVariant::Chained,
+                ) {
+                    Ok(sweep) => sweep,
+                    Err(error) => {
+                        eprintln!("confrontation: {error}");
+                        return ExitCode::FAILURE;
                     }
                 };
-                let tower_time_ms = symbolic_started.elapsed().as_secs_f64() * 1000.0;
-                if let Err(failure) =
-                    cross_check_oracle(argument, tower.states, network.place_count())
-                {
-                    eprintln!("confrontation: {failure}");
-                    return ExitCode::FAILURE;
+                lisage_bench::tower_reach::TowerReach {
+                    dd_nodes: sweep.dd_nodes,
+                    controller_nodes: 6,
+                    residual_diversity: sweep.module_cells as u64,
+                    states: sweep.states,
                 }
-                if lisage_bench::reach_symbolic::trace_enabled() {
-                    eprintln!(
-                        "{{\"schema\":\"v2\",\"tool\":\"lisage\",\"engine\":\"tower\",\"representation\":\"hierarchical\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"model\":\"{argument}\",\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"stats_enabled\":true,\"repeats\":1,\"time_ms\":{tower_time_ms:.3},\"time_min_ms\":{tower_time_ms:.3},\"time_max_ms\":{tower_time_ms:.3},\"time_stats_off_ms\":{tower_time_ms:.3},\"representation_detail\":{{\"controller_nodes\":{},\"dd_nodes\":{},\"residual_diversity\":{}}},\"ops\":[],\"firings_by_level\":[],\"op_annotations\":[]}}",
-                        charge.label(),
-                        tower.controller_nodes,
-                        tower.dd_nodes,
-                        tower.residual_diversity,
-                    );
-                }
-                // The count prints as an exact integer while it fits
-                // u128, as a float beyond, and as null beyond f64
-                // (n > ~1020): always a valid JSON number or null.
-                let satisfactions_json = match tower.states {
-                    lisage_bench::hsdd::RingCount::Exact(value) => value.to_string(),
-                    lisage_bench::hsdd::RingCount::Approx(value) if value.is_finite() => {
-                        format!("{value:e}")
+            } else {
+                match lisage_bench::tower_reach::reach_tower(n) {
+                    Ok(tower) => tower,
+                    Err(error) => {
+                        eprintln!("confrontation: {error}");
+                        return ExitCode::FAILURE;
                     }
-                    lisage_bench::hsdd::RingCount::Approx(_) => "null".to_string(),
-                };
-                let variant_label = if representation == "tower-sweep" {
-                    "reach-tower-sweep"
-                } else {
-                    "reach-tower"
-                };
-                println!(
-                    "{{\"tool\":\"lisage\",\"variant\":\"{variant_label}\",\"representation\":\"hierarchical\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"time_ms\":{tower_time_ms:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
-                    charge.label(),
-                    peak_rss_kib(),
-                    tower.dd_nodes,
-                    satisfactions_json
-                );
-                return ExitCode::SUCCESS;
+                }
+            };
+            let tower_time_ms = symbolic_started.elapsed().as_secs_f64() * 1000.0;
+            if let Err(failure) = cross_check_oracle(argument, tower.states, network.place_count())
+            {
+                eprintln!("confrontation: {failure}");
+                return ExitCode::FAILURE;
             }
+            if lisage_bench::reach_symbolic::trace_enabled() {
+                eprintln!(
+                    "{{\"schema\":\"v2\",\"tool\":\"lisage\",\"engine\":\"tower\",\"representation\":\"hierarchical\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"model\":\"{argument}\",\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"stats_enabled\":true,\"repeats\":1,\"time_ms\":{tower_time_ms:.3},\"time_min_ms\":{tower_time_ms:.3},\"time_max_ms\":{tower_time_ms:.3},\"time_stats_off_ms\":{tower_time_ms:.3},\"representation_detail\":{{\"controller_nodes\":{},\"dd_nodes\":{},\"residual_diversity\":{}}},\"ops\":[],\"firings_by_level\":[],\"op_annotations\":[]}}",
+                    charge.label(),
+                    tower.controller_nodes,
+                    tower.dd_nodes,
+                    tower.residual_diversity,
+                );
+            }
+            // The count prints as an exact integer while it fits
+            // u128, as a float beyond, and as null beyond f64
+            // (n > ~1020): always a valid JSON number or null.
+            let satisfactions_json = match tower.states {
+                lisage_bench::hsdd::RingCount::Exact(value) => value.to_string(),
+                lisage_bench::hsdd::RingCount::Approx(value) if value.is_finite() => {
+                    format!("{value:e}")
+                }
+                lisage_bench::hsdd::RingCount::Approx(_) => "null".to_string(),
+            };
+            let variant_label = if representation == "tower-sweep" {
+                "reach-tower-sweep"
+            } else {
+                "reach-tower"
+            };
+            println!(
+                "{{\"tool\":\"lisage\",\"variant\":\"{variant_label}\",\"representation\":\"hierarchical\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"charge\":\"{}\",\"parameters\":{{\"n\":{n}}},\"time_ms\":{tower_time_ms:.3},\"rss_max_kib\":{},\"nodes\":{},\"satisfactions\":{}}}",
+                charge.label(),
+                peak_rss_kib(),
+                tower.dd_nodes,
+                satisfactions_json
+            );
+            return ExitCode::SUCCESS;
         }
         let engine = std::env::var("REACH_ENGINE").unwrap_or_default();
         let result = if engine == "relprod" {
@@ -294,15 +293,16 @@ fn run_measure_charge(arguments: &[String]) -> ExitCode {
                     }
                     None => ("[]".to_string(), 0),
                 };
+            let fixpoint_round = format!(
+                "{{\"op\":\"fixpoint_round\",\"calls\":{rounds},\"hits\":null,\"misses\":null,\"nodes\":0,\"time_ms\":0.0}}"
+            );
             eprintln!(
                 "{{\"schema\":\"v2\",\"tool\":\"lisage\",\"engine\":\"{engine_name}\",\"representation\":\"{representation}\",\"config_id\":\"{config_id}\",\"configuration\":{configuration},\"model\":\"{argument}\",\"charge\":\"{}\",\"parameters\":{{}},\"stats_enabled\":true,\"repeats\":1,\"time_ms\":{symbolic_time_ms:.3},\"time_min_ms\":{symbolic_time_ms:.3},\"time_max_ms\":{symbolic_time_ms:.3},\"time_stats_off_ms\":{symbolic_time_ms:.3},\"ops\":[{},{},{},{},{{\"op\":\"memo_invalidate\",\"calls\":{memo_invalidate},\"hits\":null,\"misses\":null,\"nodes\":0,\"time_ms\":0.0}}],\"firings_by_level\":{firings},\"op_annotations\":{op_annotations}}}",
                 charge.label(),
                 dump("image", &trace.image),
                 dump("union", &trace.union),
                 dump("difference", &trace.difference),
-                format!(
-                    "{{\"op\":\"fixpoint_round\",\"calls\":{rounds},\"hits\":null,\"misses\":null,\"nodes\":0,\"time_ms\":0.0}}"
-                ),
+                fixpoint_round,
             );
         }
         if let Err(failure) = cross_check_oracle(

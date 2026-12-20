@@ -33,19 +33,19 @@ fn main() -> ExitCode {
         // Oracle gate when the model file exists.
         let path = format!("crates/bench/models/philosophers-n{n}.pnml");
         if std::path::Path::new(&path).exists() {
-            match load_pnml_network(&path).and_then(|net| {
-                reachable_count(&net).map(|oracle| (net, oracle))
-            }) {
+            match load_pnml_network(&path)
+                .and_then(|net| reachable_count(&net).map(|oracle| (net, oracle)))
+            {
                 Ok((_, oracle)) => {
                     let oracle = oracle as u128;
                     line = line.replace(
                         "}",
-                        &format!(",\"oracle\":{oracle},\"oracle_ok\":{}}}",
-                            counted == oracle
-                        ),
+                        &format!(",\"oracle\":{oracle},\"oracle_ok\":{}}}", counted == oracle),
                     );
                     if counted != oracle {
-                        eprintln!("hsdd_lane_bench: ORACLE VIOLATION at n={n}: {counted} != {oracle}");
+                        eprintln!(
+                            "hsdd_lane_bench: ORACLE VIOLATION at n={n}: {counted} != {oracle}"
+                        );
                         return ExitCode::FAILURE;
                     }
                 }

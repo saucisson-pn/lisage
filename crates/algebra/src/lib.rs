@@ -31,7 +31,9 @@
 
 pub mod class_bits;
 pub mod dbm;
+pub mod domain;
 pub mod interface;
+pub mod lowering;
 pub mod reduction;
 pub mod region;
 pub mod relative;

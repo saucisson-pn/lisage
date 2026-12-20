@@ -106,10 +106,8 @@ impl CompositeAnchor {
             let current = result.shift(fragment);
             result.shifts.insert(fragment.clone(), current + *shift);
         }
-        if !result.shifts.contains_key(&Fragment::depart()) {
-            if let Some(depart) = other.shifts.get(&Fragment::depart()) {
-                result.shifts.insert(Fragment::depart(), *depart);
-            }
+        if let Some(depart) = other.shifts.get(&Fragment::depart()) {
+            result.shifts.entry(Fragment::depart()).or_insert(*depart);
         }
         result
     }
@@ -375,22 +373,34 @@ mod tests {
         let other = CompositeAnchor::new().with(base.clone(), 2).with_depart(9);
         let composed = anchor.compose(&other);
         assert_eq!(composed.shift(&base), 7);
-        assert_eq!(composed.depart(), 42, "the depart is carried, not accumulated");
-        let composed_empty = CompositeAnchor::new()
-            .with(base.clone(), 1)
-            .compose(&other);
-        assert_eq!(composed_empty.depart(), 9, "right depart taken when left unset");
+        assert_eq!(
+            composed.depart(),
+            42,
+            "the depart is carried, not accumulated"
+        );
+        let composed_empty = CompositeAnchor::new().with(base.clone(), 1).compose(&other);
+        assert_eq!(
+            composed_empty.depart(),
+            9,
+            "right depart taken when left unset"
+        );
         // Position fixing erases the positional accumulation, keeps
         // the depart (independent channels).
         let fixed = anchor.position_fixing(20);
         assert_eq!(fixed.shift(&base), 20);
-        assert_eq!(fixed.depart(), 42, "the fixing of position does not erase the depart");
+        assert_eq!(
+            fixed.depart(),
+            42,
+            "the fixing of position does not erase the depart"
+        );
         // An anchor without depart fixes to an anchor without depart.
         let no_depart = CompositeAnchor::new().with(base.clone(), 3);
         assert_eq!(no_depart.position_fixing(1).depart(), 0);
         // The sliding-window instance is unchanged: {base, horizon}
         // never carries a depart unless asked.
-        let window = CompositeAnchor::new().with(base.clone(), 1).with(fragment("horizon"), 4);
+        let window = CompositeAnchor::new()
+            .with(base.clone(), 1)
+            .with(fragment("horizon"), 4);
         assert_eq!(window.depart(), 0);
         assert_eq!(window.shifted(&base, 1).depart(), 0);
     }

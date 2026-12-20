@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use lisage_bench::hsdd_lane::philosophers_reach_by_hom_fixpoint;
 use lisage_bench::interleaved_lane::{
-    canonical_key_set, dag_fold, machine_count, philosophers_events, saturate,
+    canonical_key_set, dag_fold, hsdd_bench_cap, machine_count, philosophers_events, saturate,
 };
 
 fn main() -> ExitCode {
@@ -52,7 +52,7 @@ fn main() -> ExitCode {
         // hsdd hom-fixpoint lane on the same machine, capped at n <= 24
         // (its cost grows super-linearly; the saturate lane is the one
         // measured up to n = 32).
-        let (hsdd_nodes, hsdd_ms) = if n <= 24 {
+        let (hsdd_nodes, hsdd_ms) = if hsdd_bench_cap(n) {
             let started = Instant::now();
             let (htable, hroot) = philosophers_reach_by_hom_fixpoint(n);
             let hsdd_ms = started.elapsed().as_secs_f64() * 1000.0;

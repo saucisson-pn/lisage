@@ -59,7 +59,9 @@ pub(crate) mod unique;
 pub mod workshop;
 
 pub use lisage_algebra::dbm;
+pub use lisage_algebra::domain;
 pub use lisage_algebra::interface;
+pub use lisage_algebra::lowering;
 pub use lisage_algebra::reduction;
 pub use lisage_algebra::region;
 pub use lisage_algebra::relative;

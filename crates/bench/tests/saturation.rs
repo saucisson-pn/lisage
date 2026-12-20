@@ -137,13 +137,7 @@ fn oracle_upward(markings: &[[u64; 2]], compute: fn(u64) -> u64) -> Vec<[u64; 2]
 
 /// Enumerate the paths of a DD as marking vectors.
 fn enumerate(pool: &MarkingPool, node: NodeId, places: usize) -> Vec<Vec<u64>> {
-    fn walk(
-        pool: &MarkingPool,
-        node: NodeId,
-        places: usize,
-        path: &mut Vec<u64>,
-        out: &mut Vec<Vec<u64>>,
-    ) {
+    fn walk(pool: &MarkingPool, node: NodeId, path: &mut Vec<u64>, out: &mut Vec<Vec<u64>>) {
         match pool.resolve(node).expect("live") {
             Form::Terminal(true) => out.push(path.clone()),
             Form::Terminal(false) => {}
@@ -153,13 +147,13 @@ fn enumerate(pool: &MarkingPool, node: NodeId, places: usize) -> Vec<Vec<u64>> {
                         path.push(0);
                     }
                     path[level.0 as usize] = u64::from(*key);
-                    walk(pool, *child, places, path, out);
+                    walk(pool, *child, path, out);
                 }
             }
         }
     }
     let mut out = Vec::new();
-    walk(pool, node, places, &mut vec![0; places], &mut out);
+    walk(pool, node, &mut vec![0; places], &mut out);
     out
 }
 

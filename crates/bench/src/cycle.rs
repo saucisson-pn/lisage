@@ -147,15 +147,15 @@ pub struct CycleReport {
     pub initial_count: u64,
 }
 
-/// Strong connectivity of the skeleton (cells as vertices, moves as
-/// edges): every cell reaches every cell.
-fn strongly_connected() -> bool {
-    let k = CELLS.len();
+/// Strong connectivity of a cell graph (cells as vertices, moves as
+/// edges): every cell reaches every cell. Warshall closure; the `&&`
+/// (not `||`) is what makes it a transitive closure.
+fn strongly_connected_in(k: usize, moves: &[(usize, usize)]) -> bool {
     let mut reach = vec![vec![false; k]; k];
-    for i in 0..k {
-        reach[i][i] = true;
+    for (index, row) in reach.iter_mut().enumerate() {
+        row[index] = true;
     }
-    for &(source, target) in &MOVES {
+    for &(source, target) in moves {
         reach[source][target] = true;
     }
     for mid in 0..k {
@@ -168,6 +168,12 @@ fn strongly_connected() -> bool {
         }
     }
     reach.iter().all(|row| row.iter().all(|&cell| cell))
+}
+
+/// Strong connectivity of the skeleton (cells as vertices, moves as
+/// edges): every cell reaches every cell.
+fn strongly_connected() -> bool {
+    strongly_connected_in(CELLS.len(), &MOVES)
 }
 
 /// Build the initial state of the philosophers ring of `n` positions as
@@ -272,6 +278,17 @@ pub fn chain_word(intern: &mut AbstractIntern, n: u64) -> Vec<AbstractId> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn strong_connectivity_requires_reachability_both_ways() {
+        // The real skeleton is strongly connected.
+        assert!(strongly_connected_in(CELLS.len(), &MOVES));
+        // A one-edge two-cell graph is not: cell 1 never reaches cell 0.
+        // With `||` instead of `&&` the closure would wrongly set
+        // reach[1][0] via mid=0 and report connected.
+        assert!(!strongly_connected_in(2, &[(0, 1)]));
+        assert!(strongly_connected_in(2, &[(0, 1), (1, 0)]));
+    }
     use super::*;
 
     /// Gates: for n in 3..=8 the initial state of the philosophers ring
@@ -293,11 +310,10 @@ mod tests {
             let mut ring_intern = AbstractIntern::new();
             let ring = initial_abstract_cycle(&mut ring_intern, n).word;
             let word_same = ring.len() == chain.len()
-                && ring
-                    .iter()
-                    .zip(&chain)
-                    .all(|(a, b)| ring_intern.get(*a).unwrap().pc_context
-                        == chain_intern.get(*b).unwrap().pc_context);
+                && ring.iter().zip(&chain).all(|(a, b)| {
+                    ring_intern.get(*a).unwrap().pc_context
+                        == chain_intern.get(*b).unwrap().pc_context
+                });
             assert!(word_same, "abstract word == chain word (n={n})");
             // Constant-size: the skeleton interns at most one node
             // per pc value plus the seam variant, independent of n.
@@ -347,6 +363,9 @@ mod tests {
             word.reverse();
             cycle_node
         };
-        assert_eq!(forward, reverse, "same abstract whatever the construction order");
+        assert_eq!(
+            forward, reverse,
+            "same abstract whatever the construction order"
+        );
     }
 }

@@ -6,17 +6,30 @@
 //! (gen_philosophers_pnml.py): with it, "live" must equal the libsdd-hsdd
 //! node count, 4n + 8.
 //! The lane is WIP: a count mismatch is REPORTED in the trace, not hidden.
+//! The default is the identity path; pass `--lowered` to opt into the
+//! canonical compiled controller plan.
 
 use std::process::ExitCode;
 use std::time::Instant;
 
-use lisage_bench::hsdd_vtree::{count_combinations, live_nodes, philosophers_events, saturate};
+use lisage_bench::hsdd_vtree::{
+    count_combinations, live_nodes, philosophers_events, saturate_with_mode,
+};
 use lisage_bench::interleaved_lane::machine_count;
+use lisage_core::lowering::LoweringMode;
 
 fn main() -> ExitCode {
+    let mut mode = LoweringMode::Disabled;
     let sizes: Vec<u64> = std::env::args()
         .skip(1)
-        .filter_map(|arg| arg.parse().ok())
+        .filter_map(|arg| {
+            if arg == "--lowered" {
+                mode = LoweringMode::Enabled;
+                None
+            } else {
+                arg.parse().ok()
+            }
+        })
         .collect();
     let sizes = if sizes.is_empty() {
         vec![3, 4, 5, 6, 7, 8, 10, 12]
@@ -27,7 +40,13 @@ fn main() -> ExitCode {
         let machine = machine_count(n as usize);
         let events = philosophers_events(n);
         let started = Instant::now();
-        let (table, root, stats) = saturate(&events, n);
+        let (table, root, stats) = match saturate_with_mode(&events, n, mode) {
+            Ok(result) => result,
+            Err(error) => {
+                eprintln!("hsdd-vtree lowering failed for n={n}: {error:?}");
+                return ExitCode::FAILURE;
+            }
+        };
         let sat_ms = started.elapsed().as_secs_f64() * 1000.0;
         let count = count_combinations(&table, root);
         let total_firings: u64 = stats.firings_per_level.iter().sum();

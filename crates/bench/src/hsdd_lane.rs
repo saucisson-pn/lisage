@@ -23,7 +23,6 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-
 /// Identity of an interned SDD node.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct HsddId(pub u64);
@@ -81,9 +80,7 @@ impl HsddTable {
     pub fn intern(&mut self, mut node: HsddNode) -> HsddId {
         if let HsddNode::Node { arcs, .. } = &mut node {
             arcs.retain(|(_, target)| *target != HsddId(0));
-            arcs.sort_by(|(left, _), (right, _)| {
-                valuation_key(left).cmp(&valuation_key(right))
-            });
+            arcs.sort_by_key(|(left, _)| valuation_key(left));
             arcs.dedup();
             if arcs.is_empty() {
                 return HsddId(0);
@@ -119,6 +116,11 @@ impl HsddTable {
     /// Number of interned nodes (the storage profile measure).
     pub fn len(&self) -> usize {
         self.nodes.len()
+    }
+
+    /// Whether no nodes are interned, including the two terminals.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 
     /// A flat node at the leaf of `variable`: one arc per value.
@@ -159,7 +161,9 @@ pub fn count_combinations(table: &HsddTable, id: HsddId) -> u128 {
                             (values.len() as u128) * rec(table, *successor, memo)
                         }
                         // Hierarchical arc: count(valuation) * count(successor).
-                        Valuation::Hier(sub) => rec(table, *sub, memo) * rec(table, *successor, memo),
+                        Valuation::Hier(sub) => {
+                            rec(table, *sub, memo) * rec(table, *successor, memo)
+                        }
                     };
                     total += contribution;
                 }
@@ -200,7 +204,12 @@ pub enum Hom {
 /// Union of two SDDs over the same flat (linear) vtree - the BDD-style
 /// Shannon fold on interned flat nodes.
 pub fn union(table: &mut HsddTable, left: HsddId, right: HsddId) -> HsddId {
-    fn rec(table: &mut HsddTable, left: HsddId, right: HsddId, memo: &mut HashMap<(HsddId, HsddId), HsddId>) -> HsddId {
+    fn rec(
+        table: &mut HsddTable,
+        left: HsddId,
+        right: HsddId,
+        memo: &mut HashMap<(HsddId, HsddId), HsddId>,
+    ) -> HsddId {
         if left == right {
             return left;
         }
@@ -216,13 +225,19 @@ pub fn union(table: &mut HsddTable, left: HsddId, right: HsddId) -> HsddId {
         if let Some(id) = memo.get(&(left, right)) {
             return *id;
         }
-        let (HsddNode::Node {
-            vars: vars_left,
-            arcs: arcs_left,
-        }, HsddNode::Node {
-            vars: vars_right,
-            arcs: arcs_right,
-        }) = (table.get(left).unwrap().clone(), table.get(right).unwrap().clone())
+        let (
+            HsddNode::Node {
+                vars: vars_left,
+                arcs: arcs_left,
+            },
+            HsddNode::Node {
+                vars: vars_right,
+                arcs: arcs_right,
+            },
+        ) = (
+            table.get(left).unwrap().clone(),
+            table.get(right).unwrap().clone(),
+        )
         else {
             return HsddId(1);
         };
@@ -236,7 +251,9 @@ pub fn union(table: &mut HsddTable, left: HsddId, right: HsddId) -> HsddId {
                 continue;
             };
             for value in values {
-                let entry = by_value.entry(*value).or_insert_with(|| (BTreeSet::new(), HsddId(0)));
+                let entry = by_value
+                    .entry(*value)
+                    .or_insert_with(|| (BTreeSet::new(), HsddId(0)));
                 entry.1 = rec(table, entry.1, *successor, memo);
             }
         }
@@ -263,7 +280,13 @@ pub fn union(table: &mut HsddTable, left: HsddId, right: HsddId) -> HsddId {
 /// assignments: at the variable's node only the arc of that value
 /// survives; deeper nodes are rebuilt.
 pub fn conjoin_literal(table: &mut HsddTable, x: HsddId, variable: u64, value: u64) -> HsddId {
-    fn rec(table: &mut HsddTable, x: HsddId, variable: u64, value: u64, memo: &mut HashMap<(HsddId, u64, u64), HsddId>) -> HsddId {
+    fn rec(
+        table: &mut HsddTable,
+        x: HsddId,
+        variable: u64,
+        value: u64,
+        memo: &mut HashMap<(HsddId, u64, u64), HsddId>,
+    ) -> HsddId {
         if x == HsddId(0) {
             return x;
         }
@@ -303,7 +326,10 @@ pub fn conjoin_literal(table: &mut HsddTable, x: HsddId, variable: u64, value: u
             .into_iter()
             .map(|(valuation, target)| (valuation, rec(table, target, variable, value, memo)))
             .collect();
-        let id = table.intern(HsddNode::Node { vars, arcs: rebuilt });
+        let id = table.intern(HsddNode::Node {
+            vars,
+            arcs: rebuilt,
+        });
         memo.insert((x, variable, value), id);
         id
     }
@@ -314,7 +340,13 @@ pub fn conjoin_literal(table: &mut HsddTable, x: HsddId, variable: u64, value: u
 /// image): at the variable's node, all successors merge and the single
 /// arc carries the new value. Total assignments are kept.
 pub fn relabel(table: &mut HsddTable, x: HsddId, variable: u64, value: u64) -> HsddId {
-    fn rec(table: &mut HsddTable, x: HsddId, variable: u64, value: u64, memo: &mut HashMap<(HsddId, u64, u64), HsddId>) -> HsddId {
+    fn rec(
+        table: &mut HsddTable,
+        x: HsddId,
+        variable: u64,
+        value: u64,
+        memo: &mut HashMap<(HsddId, u64, u64), HsddId>,
+    ) -> HsddId {
         if x == HsddId(0) {
             return x;
         }
@@ -346,7 +378,10 @@ pub fn relabel(table: &mut HsddTable, x: HsddId, variable: u64, value: u64) -> H
             .into_iter()
             .map(|(valuation, target)| (valuation, rec(table, target, variable, value, memo)))
             .collect();
-        let id = table.intern(HsddNode::Node { vars, arcs: rebuilt });
+        let id = table.intern(HsddNode::Node {
+            vars,
+            arcs: rebuilt,
+        });
         memo.insert((x, variable, value), id);
         id
     }
@@ -406,7 +441,6 @@ pub fn eval_hom(table: &mut HsddTable, hom: &Hom, x: HsddId) -> HsddId {
         }
     }
 }
-
 
 // ---------------------------------------------------------------------------
 // The philosophers encoding with the shared forks at the enclosing
@@ -499,6 +533,13 @@ pub fn philosophers_reach_by_hom_fixpoint(n: u64) -> (HsddTable, HsddId) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_table_contains_two_terminals() {
+        let table = HsddTable::new(vec![0]);
+        assert_eq!(table.len(), 2);
+        assert!(!table.is_empty());
+    }
 
     /// count_combinations matches the flat counting on a tiny example:
     /// the full cube over 2 boolean variables counts 4.
