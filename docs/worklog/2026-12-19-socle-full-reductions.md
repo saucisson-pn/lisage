@@ -168,6 +168,19 @@ the authoring environment; make check is owed before any merge.
   n=23) dominates the cache-locality gain of the halved pool. Measured
   negative result for the cache hypothesis at this scale, reported as
   such.
+- PERF pass (semantics unchanged, asserted: node counts and
+  satisfactions identical before/after on every charge): absorb scans
+  before collecting (no rebuild when nothing is absorbed), Arena::
+  section skips the invert+section_arcs rebuild when the base is
+  neutral, chain_node interns directly when collapse is off (skips the
+  transparent clone). Gates observed post-change: workspace nextest
+  535/535 PASS, clippy --workspace --all-targets -D warnings clean,
+  fmt clean. Re-measured ladder (release, deposits regenerated):
+  lcg-23 P0 2884->2717ms, P1 5224->4611, P2 5628->4923, P3 5838->5082,
+  P4 5869->5606; uf20-01 P0 336->288, P4 474->368. Gain 5-25% per row;
+  the rules still cost more wall-clock than the bare pool even with
+  half the nodes - the remaining cost is the rebase candidate walk and
+  the per-intern hashing, not avoidable map rebuilds.
 - Repetition check (5 release runs of the prefix bin, medians, uf20-01):
   P0 318 ms, P1 555 ms, P2 625 ms, P3 605 ms, P4 450 ms - the ordering
   is stable, not noise. On a 41-76 node diagram the whole pool fits in

@@ -174,13 +174,26 @@ where
     if !default_active {
         return arcs;
     }
+    // PERF: scan first, collect only when something is actually
+    // absorbed - the common case removes nothing and keeps the store
+    // as-is, without a rebuild.
     if generalized_absorption {
+        let removable = arcs.iter().any(|(_, target)| *target == default_terminal);
+        if !removable {
+            return arcs;
+        }
         return arcs
             .into_iter()
             .filter(|(_, target)| *target != default_terminal)
             .collect();
     }
     let designated = keys.default(level);
+    let removable = arcs
+        .iter()
+        .any(|(key, target)| *key == designated && *target == default_terminal);
+    if !removable {
+        return arcs;
+    }
     arcs.into_iter()
         .filter(|(key, target)| !(*key == designated && *target == default_terminal))
         .collect()

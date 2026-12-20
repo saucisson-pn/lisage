@@ -590,18 +590,25 @@ where
         let removed = absorbed.len() < before;
         // R-transparent: the empty or unanimous form becomes its
         // target; the reduced form reaches the unique table otherwise.
-        let (landed, collapsed, shared) = match reduction::transparent(
-            &absorbed,
-            level,
-            self.controller.keys(),
-            self.default_terminal(),
-            self.controller.collapse_active(),
-        ) {
-            Reduced::Collapse(target) => (target, true, false),
-            Reduced::Form(reduced) => {
-                let (node, shared) = self.intern_reduced(anchor, level, base.clone(), reduced);
-                (node, false, shared)
+        // PERF: with collapse off, transparent would only clone the
+        // store - intern the absorbed form directly, same semantics.
+        let (landed, collapsed, shared) = if self.controller.collapse_active() {
+            match reduction::transparent(
+                &absorbed,
+                level,
+                self.controller.keys(),
+                self.default_terminal(),
+                true,
+            ) {
+                Reduced::Collapse(target) => (target, true, false),
+                Reduced::Form(reduced) => {
+                    let (node, shared) = self.intern_reduced(anchor, level, base.clone(), reduced);
+                    (node, false, shared)
+                }
             }
+        } else {
+            let (node, shared) = self.intern_reduced(anchor, level, base.clone(), absorbed);
+            (node, false, shared)
         };
         // Narration in chain order: the rules that fired, then the
         // outcome of the table. The pool never relies on the observer.
@@ -670,6 +677,12 @@ where
         } else {
             group.rebase(&skeleton).0
         };
+        // PERF: when the base is neutral the stored form is already
+        // the canonical representative - skip the invert+section_arcs
+        // rebuild of the whole map.
+        if group.is_neutral(&base) {
+            return (Some(base), canonical.clone());
+        }
         let argument = group
             .invert(&base)
             .expect("the designated groups are invertible (statement C9)");
