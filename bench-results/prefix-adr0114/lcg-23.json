@@ -3,12 +3,13 @@
   "hardware_hash": "134b506d",
   "charge": "lcg-23",
   "variables": 23,
+  "rss_hwm_kib": 10600,
   "chain_order": "R-fix(Off-served) < R-section < R-absorb < R-transparent < R-share(always on)",
   "rows": [
-    {"axis": "P0_share_only", "nodes": 590069, "satisfactions": 4192942, "time_ms": 2556, "rules": { "intern": 590068, "share_event": 16187147 }} ,
-    {"axis": "P1_plus_section", "nodes": 280422, "satisfactions": 4192942, "time_ms": 3660, "rules": { "intern": 280421, "section": 8388607, "share_event": 16496794 }} ,
-    {"axis": "P2_plus_absorb", "nodes": 280422, "satisfactions": 4192942, "time_ms": 3869, "rules": { "absorb": 1049686, "intern": 280421, "section": 8388607, "share_event": 16496794 }} ,
-    {"axis": "P3_plus_absorption", "nodes": 280422, "satisfactions": 4192942, "time_ms": 4014, "rules": { "absorb": 3145980, "intern": 280421, "section": 8388607, "share_event": 16496794 }} ,
-    {"axis": "P4_plus_transparent", "nodes": 280418, "satisfactions": 4192942, "time_ms": 4542, "rules": { "absorb": 4195666, "intern": 280417, "section": 7203596, "share_event": 15311787, "transparent": 1185011 }} 
+    {"axis": "P0_share_only", "nodes": 590069, "peak_nodes": 590069, "live_nodes": 590069, "satisfactions": 4192942, "time_ms": 2913, "work": 8388609, "alloc_count": 34144964, "alloc_bytes": 3043510848, "rules": { "intern": 590068, "share_event": 16187147 }} ,
+    {"axis": "P1_plus_section", "nodes": 280422, "peak_nodes": 280422, "live_nodes": 280422, "satisfactions": 4192942, "time_ms": 4138, "work": 8388609, "alloc_count": 51114373, "alloc_bytes": 4617411368, "rules": { "intern": 280421, "section": 8388607, "share_event": 16496794 }} ,
+    {"axis": "P2_plus_absorb", "nodes": 280422, "peak_nodes": 280422, "live_nodes": 280422, "satisfactions": 4192942, "time_ms": 4466, "work": 8388609, "alloc_count": 53213838, "alloc_bytes": 4667864848, "rules": { "absorb": 1049686, "intern": 280421, "section": 8388607, "share_event": 16496794 }} ,
+    {"axis": "P3_plus_absorption", "nodes": 280422, "peak_nodes": 280422, "live_nodes": 280422, "satisfactions": 4192942, "time_ms": 4479, "work": 8388609, "alloc_count": 56356652, "alloc_bytes": 4751754760, "rules": { "absorb": 3145980, "intern": 280421, "section": 8388607, "share_event": 16496794 }} ,
+    {"axis": "P4_plus_transparent", "nodes": 280418, "peak_nodes": 280418, "live_nodes": 280418, "satisfactions": 4192942, "time_ms": 5045, "work": 7203598, "alloc_count": 70227107, "alloc_bytes": 5113255648, "rules": { "absorb": 4195666, "intern": 280417, "section": 7203596, "share_event": 15311787, "transparent": 1185011 }} 
   ]
 }

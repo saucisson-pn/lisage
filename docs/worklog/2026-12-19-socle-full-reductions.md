@@ -194,6 +194,21 @@ the authoring environment; make check is owed before any merge.
   Re-measured (release): lcg-23 P1 4758->3864ms, P4 5682->4647ms
   (vs 5224/5869 before both passes); lcg-22 P4 3030->2323ms. Deposits
   regenerated with the optimized binary.
+- Richer per-row metrics (deposits regenerated): each prefix row now
+  reports final nodes, PEAK allocated nodes (high-water sampled during
+  the build), live nodes, total work (creations+shares), allocation
+  count and bytes through the CountingAllocator (installed by the
+  prefix bin), plus process-wide RSS high-water (VmHWM). The final
+  size stays reported but is NOT used as a proxy for the peak.
+  Observed (release, lcg-23): peak == final == live here because the
+  build never collects (nothing dies mid-build) - stated as such;
+  the memory-pressure signal is the ALLOCATION TRAFFIC, not the node
+  count: P0 34.1M allocs / 3.04 Go for 590069 final nodes, P4 70.2M
+  allocs / 5.11 Go - the rules roughly double the allocation traffic,
+  which matches the wall-clock gap. RSS high-water stays tiny
+  (10.6 Mo) because the allocator reuses freed blocks: peak RSS and
+  peak nodes are both poor proxies for the churn. prefix tests 3/3,
+  clippy and fmt clean.
 - Repetition check (5 release runs of the prefix bin, medians, uf20-01):
   P0 318 ms, P1 555 ms, P2 625 ms, P3 605 ms, P4 450 ms - the ordering
   is stable, not noise. On a 41-76 node diagram the whole pool fits in

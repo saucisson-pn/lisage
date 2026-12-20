@@ -184,21 +184,52 @@ impl Observer for CountingObserver {
     }
 }
 
-/// One row of the prefix bench.
+/// One row of the prefix bench. The final size (`nodes`) is the
+/// persistent result, NOT a proxy for the peak: the peak allocated
+/// nodes are tracked as a high-water during the build, and the live
+/// (reachable) nodes are counted at the end.
 #[derive(Clone, Debug)]
 pub struct PrefixRow {
     /// Axis name.
     pub axis: &'static str,
     /// Number of variables of the charge.
     pub variables: u32,
-    /// Interned nodes at the end of the build.
+    /// Interned nodes at the end of the build (final size).
     pub nodes: usize,
+    /// Peak allocated nodes during the build (high-water of the slot
+    /// count, sampled per intern batch).
+    pub peak_nodes: usize,
+    /// Live (non-tombstone) nodes at the end of the build.
+    pub live_nodes: usize,
     /// Satisfactions: the accepted assignments of the table.
     pub satisfactions: u64,
     /// Wall-clock of the build, milliseconds.
     pub time_ms: u128,
+    /// Total work: interning operations (creations + shares).
+    pub work: u64,
+    /// Allocations that crossed the counting allocator during the
+    /// build (0 when the binary did not install it).
+    pub alloc_count: u64,
+    /// Bytes requested through the counting allocator during the
+    /// build (0 when not installed).
+    pub alloc_bytes: u64,
     /// Per-rule firing histogram.
     pub histogram: BTreeMap<&'static str, u64>,
+}
+
+/// Peak RSS of this process, KiB (VmHWM of /proc/self/status) - a
+/// process-wide high-water, monotonic across rows.
+pub fn rss_hwm_kib() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|status| {
+            status
+                .lines()
+                .find(|line| line.starts_with("VmHWM:"))
+                .and_then(|line| line.split_whitespace().nth(1))
+                .and_then(|value| value.parse().ok())
+        })
+        .unwrap_or(0)
 }
 
 /// Builds the DD of the truth table by Shannon expansion over
@@ -215,11 +246,26 @@ pub fn measure_prefix(axis: PrefixAxis, variables: u32, table: &[bool]) -> Prefi
         }),
     );
     let anchor = Anchor(0);
+    lisage_core::counting::CountingAllocator::reset();
     let started = std::time::Instant::now();
-    let root = build_level(&mut pool, anchor, variables - 1, table);
+    let mut peak_nodes = 0usize;
+    let mut since_sample = 0u32;
+    let root = build_level_sampled(
+        &mut pool,
+        anchor,
+        variables - 1,
+        table,
+        &mut peak_nodes,
+        &mut since_sample,
+    );
     let time_ms = started.elapsed().as_millis();
     let _ = root;
     let nodes = pool.node_count();
+    let live_nodes = pool.live();
+    let metrics = pool.metrics();
+    let work = metrics.creations + metrics.shared;
+    let alloc_count = lisage_core::counting::CountingAllocator::allocations();
+    let alloc_bytes = lisage_core::counting::CountingAllocator::bytes_allocated();
     let satisfactions = table.iter().filter(|value| **value).count() as u64;
     let histogram = shared
         .lock()
@@ -230,19 +276,46 @@ pub fn measure_prefix(axis: PrefixAxis, variables: u32, table: &[bool]) -> Prefi
         axis: axis.name(),
         variables,
         nodes,
+        peak_nodes: peak_nodes.max(nodes),
+        live_nodes,
         satisfactions,
         time_ms,
+        work,
+        alloc_count,
+        alloc_bytes,
         histogram,
     }
 }
 
-/// Shannon expansion: the node of `level` over `slice` (length
-/// 2^(level+1)), arcs 0/1 to the two halves.
-fn build_level<C: Controller<Key = u64, Payload = bool>>(
+/// Shannon expansion with peak sampling: the slot count is sampled
+/// every 1024 interns into `peak_nodes`.
+fn build_level_sampled<C: Controller<Key = u64, Payload = bool>>(
     pool: &mut Arena<C>,
     anchor: Anchor,
     level: u32,
     slice: &[bool],
+    peak_nodes: &mut usize,
+    since_sample: &mut u32,
+) -> NodeId
+where
+    C::Keys: 'static,
+    C::Argument: Clone,
+{
+    *since_sample += 1;
+    if *since_sample >= 1024 {
+        *since_sample = 0;
+        *peak_nodes = (*peak_nodes).max(pool.node_count());
+    }
+    build_level_inner(pool, anchor, level, slice, peak_nodes, since_sample)
+}
+
+fn build_level_inner<C: Controller<Key = u64, Payload = bool>>(
+    pool: &mut Arena<C>,
+    anchor: Anchor,
+    level: u32,
+    slice: &[bool],
+    peak_nodes: &mut usize,
+    since_sample: &mut u32,
 ) -> NodeId
 where
     C::Keys: 'static,
@@ -259,8 +332,22 @@ where
         )
     } else {
         (
-            build_level(pool, anchor, level - 1, &slice[..half]),
-            build_level(pool, anchor, level - 1, &slice[half..]),
+            build_level_sampled(
+                pool,
+                anchor,
+                level - 1,
+                &slice[..half],
+                peak_nodes,
+                since_sample,
+            ),
+            build_level_sampled(
+                pool,
+                anchor,
+                level - 1,
+                &slice[half..],
+                peak_nodes,
+                since_sample,
+            ),
         )
     };
     pool.intern(
@@ -287,7 +374,8 @@ pub fn report_with_charge(
     let mut out = String::new();
     out.push_str("{\n  \"run\": \"prefix-adr0114\",\n");
     out.push_str(&format!(
-        "  \"hardware_hash\": \"{hardware_hash}\",\n  \"charge\": \"{charge}\",\n  \"variables\": {variables},\n  \"chain_order\": \"R-fix(Off-served) < R-section < R-absorb < R-transparent < R-share(always on)\",\n  \"rows\": [\n"
+        "  \"hardware_hash\": \"{hardware_hash}\",\n  \"charge\": \"{charge}\",\n  \"variables\": {variables},\n  \"rss_hwm_kib\": {},\n  \"chain_order\": \"R-fix(Off-served) < R-section < R-absorb < R-transparent < R-share(always on)\",\n  \"rows\": [\n",
+        rss_hwm_kib()
     ));
     let mut first = true;
     for axis in PREFIX_AXES {
@@ -302,11 +390,16 @@ pub fn report_with_charge(
             .map(|(rule, count)| format!("\"{rule}\": {count}"))
             .collect();
         out.push_str(&format!(
-            "    {{\"axis\": \"{}\", \"nodes\": {}, \"satisfactions\": {}, \"time_ms\": {}, \"rules\": {{ {} }}}} ",
+            "    {{\"axis\": \"{}\", \"nodes\": {}, \"peak_nodes\": {}, \"live_nodes\": {}, \"satisfactions\": {}, \"time_ms\": {}, \"work\": {}, \"alloc_count\": {}, \"alloc_bytes\": {}, \"rules\": {{ {} }}}} ",
             row.axis,
             row.nodes,
+            row.peak_nodes,
+            row.live_nodes,
             row.satisfactions,
             row.time_ms,
+            row.work,
+            row.alloc_count,
+            row.alloc_bytes,
             histogram.join(", ")
         ));
     }
@@ -343,6 +436,15 @@ mod tests {
                 oracle,
                 "axis {} keeps the satisfactions",
                 axis.name()
+            );
+            assert!(
+                row.peak_nodes >= row.nodes,
+                "the peak is never below the final size"
+            );
+            assert!(row.live_nodes <= row.nodes);
+            assert!(
+                row.work >= row.nodes as u64,
+                "work counts at least the creations"
             );
         }
     }

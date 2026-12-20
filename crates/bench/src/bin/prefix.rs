@@ -5,6 +5,12 @@
 
 use std::process::ExitCode;
 
+// The counting allocator (ADR-0113): the binary installs it so the
+// per-row alloc_count/alloc_bytes are measured, not zero.
+#[global_allocator]
+static ALLOCATOR: lisage_core::counting::CountingAllocator =
+    lisage_core::counting::CountingAllocator;
+
 fn main() -> ExitCode {
     let mut hardware_hash = "unknown".to_string();
     let mut out_path = "bench-results/prefix-adr0114/report.json".to_string();

@@ -3,12 +3,13 @@
   "hardware_hash": "134b506d",
   "charge": "uf20-01.cnf",
   "variables": 20,
+  "rss_hwm_kib": 3440,
   "chain_order": "R-fix(Off-served) < R-section < R-absorb < R-transparent < R-share(always on)",
   "rows": [
-    {"axis": "P0_share_only", "nodes": 76, "satisfactions": 8, "time_ms": 283, "rules": { "intern": 75, "share_event": 2097076 }} ,
-    {"axis": "P1_plus_section", "nodes": 60, "satisfactions": 8, "time_ms": 389, "rules": { "intern": 59, "section": 1048575, "share_event": 2097092 }} ,
-    {"axis": "P2_plus_absorb", "nodes": 60, "satisfactions": 8, "time_ms": 440, "rules": { "absorb": 524280, "intern": 59, "section": 1048575, "share_event": 2097092 }} ,
-    {"axis": "P3_plus_absorption", "nodes": 60, "satisfactions": 8, "time_ms": 427, "rules": { "absorb": 524288, "intern": 59, "section": 1048575, "share_event": 2097092 }} ,
-    {"axis": "P4_plus_transparent", "nodes": 41, "satisfactions": 8, "time_ms": 354, "rules": { "absorb": 1048568, "intern": 40, "section": 82, "share_event": 1048618, "transparent": 1048493 }} 
+    {"axis": "P0_share_only", "nodes": 76, "peak_nodes": 76, "live_nodes": 76, "satisfactions": 8, "time_ms": 335, "work": 1048577, "alloc_count": 4194414, "alloc_bytes": 369174656, "rules": { "intern": 75, "share_event": 2097076 }} ,
+    {"axis": "P1_plus_section", "nodes": 60, "peak_nodes": 60, "live_nodes": 60, "satisfactions": 8, "time_ms": 441, "work": 1048577, "alloc_count": 5243044, "alloc_bytes": 478228152, "rules": { "intern": 59, "section": 1048575, "share_event": 2097092 }} ,
+    {"axis": "P2_plus_absorb", "nodes": 60, "peak_nodes": 60, "live_nodes": 60, "satisfactions": 8, "time_ms": 502, "work": 1048577, "alloc_count": 6291607, "alloc_bytes": 503459264, "rules": { "absorb": 524280, "intern": 59, "section": 1048575, "share_event": 2097092 }} ,
+    {"axis": "P3_plus_absorption", "nodes": 60, "peak_nodes": 60, "live_nodes": 60, "satisfactions": 8, "time_ms": 489, "work": 1048577, "alloc_count": 5767339, "alloc_bytes": 495136632, "rules": { "absorb": 524288, "intern": 59, "section": 1048575, "share_event": 2097092 }} ,
+    {"axis": "P4_plus_transparent", "nodes": 41, "peak_nodes": 41, "live_nodes": 41, "satisfactions": 8, "time_ms": 417, "work": 84, "alloc_count": 5243379, "alloc_bytes": 402814280, "rules": { "absorb": 1048568, "intern": 40, "section": 82, "share_event": 1048618, "transparent": 1048493 }} 
   ]
 }
