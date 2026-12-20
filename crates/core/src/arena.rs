@@ -672,10 +672,12 @@ where
             .filter(|(_, target)| **target != default_terminal)
             .map(|(key, target)| (key.clone(), *target))
             .collect();
+        // PERF: the base alone comes from section_base, which groups
+        // may compute streaming without building the candidate maps.
         let base = if skeleton.is_empty() {
             group.neutral()
         } else {
-            group.rebase(&skeleton).0
+            group.section_base(&skeleton)
         };
         // PERF: when the base is neutral the stored form is already
         // the canonical representative - skip the invert+section_arcs

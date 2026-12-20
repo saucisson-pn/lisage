@@ -65,11 +65,33 @@ impl CycleGroup for FlipGroup {
     }
 
     fn rebase(&self, arcs: &BTreeMap<u64, NodeId>) -> (i64, BTreeMap<u64, NodeId>) {
-        let flipped = self.section_arcs(&1, arcs);
-        if lisage_core::reduction::lexicographically_before(&flipped, arcs) {
-            (1, flipped)
-        } else {
-            (0, arcs.clone())
+        let base = self.section_base(arcs);
+        (base, self.section_arcs(&base, arcs))
+    }
+
+    fn section_base(&self, arcs: &BTreeMap<u64, NodeId>) -> i64 {
+        // PERF: the flipped orbit of a Boolean level is the same two
+        // arcs with keys swapped; the lexicographic winner is decided
+        // by comparing targets at key 0, without building the flipped
+        // map. Falls back to the generic rebase beyond two arcs.
+        match arcs.len() {
+            0 => 0,
+            1 => {
+                let (key, _) = arcs.iter().next().expect("one arc");
+                if *key == 1 { 1 } else { 0 }
+            }
+            2 => {
+                let a = arcs.get(&0).copied();
+                let b = arcs.get(&1).copied();
+                match (a, b) {
+                    (Some(a), Some(b)) => {
+                        // flipped = [(0,b),(1,a)] < [(0,a),(1,b)] iff b < a
+                        if b < a { 1 } else { 0 }
+                    }
+                    _ => self.rebase(arcs).0,
+                }
+            }
+            _ => self.rebase(arcs).0,
         }
     }
 }

@@ -5,10 +5,10 @@
   "variables": 23,
   "chain_order": "R-fix(Off-served) < R-section < R-absorb < R-transparent < R-share(always on)",
   "rows": [
-    {"axis": "P0_share_only", "nodes": 590069, "satisfactions": 4192942, "time_ms": 2697, "rules": { "intern": 590068, "share_event": 16187147 }} ,
-    {"axis": "P1_plus_section", "nodes": 280422, "satisfactions": 4192942, "time_ms": 4758, "rules": { "intern": 280421, "section": 8388607, "share_event": 16496794 }} ,
-    {"axis": "P2_plus_absorb", "nodes": 280422, "satisfactions": 4192942, "time_ms": 5137, "rules": { "absorb": 1049686, "intern": 280421, "section": 8388607, "share_event": 16496794 }} ,
-    {"axis": "P3_plus_absorption", "nodes": 280422, "satisfactions": 4192942, "time_ms": 5141, "rules": { "absorb": 3145980, "intern": 280421, "section": 8388607, "share_event": 16496794 }} ,
-    {"axis": "P4_plus_transparent", "nodes": 280418, "satisfactions": 4192942, "time_ms": 5682, "rules": { "absorb": 4195666, "intern": 280417, "section": 7203596, "share_event": 15311787, "transparent": 1185011 }} 
+    {"axis": "P0_share_only", "nodes": 590069, "satisfactions": 4192942, "time_ms": 2556, "rules": { "intern": 590068, "share_event": 16187147 }} ,
+    {"axis": "P1_plus_section", "nodes": 280422, "satisfactions": 4192942, "time_ms": 3660, "rules": { "intern": 280421, "section": 8388607, "share_event": 16496794 }} ,
+    {"axis": "P2_plus_absorb", "nodes": 280422, "satisfactions": 4192942, "time_ms": 3869, "rules": { "absorb": 1049686, "intern": 280421, "section": 8388607, "share_event": 16496794 }} ,
+    {"axis": "P3_plus_absorption", "nodes": 280422, "satisfactions": 4192942, "time_ms": 4014, "rules": { "absorb": 3145980, "intern": 280421, "section": 8388607, "share_event": 16496794 }} ,
+    {"axis": "P4_plus_transparent", "nodes": 280418, "satisfactions": 4192942, "time_ms": 4542, "rules": { "absorb": 4195666, "intern": 280417, "section": 7203596, "share_event": 15311787, "transparent": 1185011 }} 
   ]
 }

@@ -181,6 +181,19 @@ the authoring environment; make check is owed before any merge.
   the rules still cost more wall-clock than the bare pool even with
   half the nodes - the remaining cost is the rebase candidate walk and
   the per-intern hashing, not avoidable map rebuilds.
+- PERF pass 2 (streaming section_base): CycleGroup gains
+  section_base (default rebase().0); FlipGroup decides the Boolean
+  orbit winner by comparing targets at key 0 without building the
+  flipped map; CyclicRotation scans the orbit as sorted Vecs, never
+  collecting BTreeMaps per candidate (returns invert(winner), the
+  rebase_over convention - a first version missed the invert and was
+  caught by rotated_masks_share_one_canonical_node, fixed). Arena::
+  section uses section_base. Gates: bench+core+algebra 400/400 PASS,
+  clippy workspace -D warnings clean, fmt clean; node counts and
+  satisfactions asserted identical to the previous deposits.
+  Re-measured (release): lcg-23 P1 4758->3864ms, P4 5682->4647ms
+  (vs 5224/5869 before both passes); lcg-22 P4 3030->2323ms. Deposits
+  regenerated with the optimized binary.
 - Repetition check (5 release runs of the prefix bin, medians, uf20-01):
   P0 318 ms, P1 555 ms, P2 625 ms, P3 605 ms, P4 450 ms - the ordering
   is stable, not noise. On a 41-76 node diagram the whole pool fits in

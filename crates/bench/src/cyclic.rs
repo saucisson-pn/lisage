@@ -23,7 +23,6 @@ use lisage_core::interface::{
     Anchor, ArcRun, Controller, ControllerId, CycleGroup, Fingerprint, Form, Level, NodeId,
 };
 use lisage_core::observer::NoOperationObserver;
-use lisage_core::reduction::rebase_over;
 
 use crate::hsdd::{DEFAULT_KEY, TowerKeys, build_module, count_ring, coupling, read_cells};
 
@@ -117,11 +116,40 @@ impl CycleGroup for CyclicRotation {
     }
 
     fn rebase(&self, arcs: &BTreeMap<u64, NodeId>) -> (i64, BTreeMap<u64, NodeId>) {
-        // The canonical representative of the orbit: the
-        // lexicographically smallest rotation (min = 0 convention of
-        // the section base).
-        let candidates: Vec<i64> = (0..self.ring_size as i64).collect();
-        rebase_over(self, &candidates, arcs)
+        // Convention of rebase_over: the returned base is the INVERSE of
+        // the winning rotation, so the arena reads the stored image
+        // through invert(base) = the winning rotation.
+        let base = self.section_base(arcs);
+        let winner = self.invert(&base).expect("Z_n is invertible");
+        (base, self.section_arcs(&winner, arcs))
+    }
+
+    fn section_base(&self, arcs: &BTreeMap<u64, NodeId>) -> i64 {
+        // PERF: streaming orbit scan - each candidate is compared as a
+        // sorted Vec of (key, target), never collected into a BTreeMap.
+        // Returns invert(winning rotation), per the rebase convention.
+        if arcs.is_empty() {
+            return 0;
+        }
+        let mut best: Option<(i64, Vec<(u64, NodeId)>)> = None;
+        let mut candidate: Vec<(u64, NodeId)> = Vec::with_capacity(arcs.len());
+        for rotation in 0..self.ring_size as i64 {
+            candidate.clear();
+            candidate.extend(
+                arcs.iter()
+                    .map(|(key, target)| (self.apply(&rotation, key), *target)),
+            );
+            candidate.sort();
+            let better = match &best {
+                None => true,
+                Some((_, current)) => candidate < *current,
+            };
+            if better {
+                best = Some((rotation, candidate.clone()));
+            }
+        }
+        let winner = best.expect("the orbit is non-empty").0;
+        self.invert(&winner).expect("Z_n is invertible")
     }
 }
 

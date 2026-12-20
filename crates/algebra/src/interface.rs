@@ -605,6 +605,14 @@ pub trait CycleGroup: Send + Sync {
         &self,
         arcs: &BTreeMap<Self::Key, NodeId>,
     ) -> (Self::Argument, BTreeMap<Self::Key, NodeId>);
+
+    /// The section base alone, without rebuilding the candidate
+    /// maps (PERF): the default runs the full `rebase` and keeps the
+    /// base; groups with a cheap orbit comparison override this to
+    /// scan the candidates streaming, never collecting them.
+    fn section_base(&self, arcs: &BTreeMap<Self::Key, NodeId>) -> Self::Argument {
+        self.rebase(arcs).0
+    }
 }
 
 /// Algebra of keys: canonical form, weight of a level, default
