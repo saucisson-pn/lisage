@@ -82,6 +82,48 @@ impl ProfileFullReduction {
         }
     }
 
+    /// The bare profile: every reduction rule off, no designated
+    /// group, R-fix Off - only R-share (the unique table) is active.
+    pub fn bare() -> Self {
+        ProfileFullReduction {
+            keys: FamilyKeys,
+            group: None,
+            fixing: FixingPolicy::Off,
+            fixing_constant: 0,
+            default_payload: false,
+            collapse: false,
+            default: false,
+            absorb: false,
+        }
+    }
+
+    /// Enables R-section: designates the group of the model.
+    pub fn enable_section(
+        mut self,
+        group: &'static dyn CycleGroup<Key = u64, Argument = i64>,
+    ) -> Self {
+        self.group = Some(group);
+        self
+    }
+
+    /// Enables R-absorb by value (default_active).
+    pub fn enable_absorb(mut self) -> Self {
+        self.default = true;
+        self
+    }
+
+    /// Enables the generalized absorption (R-absorb by target).
+    pub fn enable_absorption(mut self) -> Self {
+        self.absorb = true;
+        self
+    }
+
+    /// Enables R-transparent (collapse_active).
+    pub fn enable_collapse(mut self) -> Self {
+        self.collapse = true;
+        self
+    }
+
     /// Ablation: the full family with R-transparent (collapse) off.
     pub fn without_collapse(mut self) -> Self {
         self.collapse = false;

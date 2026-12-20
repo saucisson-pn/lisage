@@ -27,6 +27,7 @@ pub mod forms;
 pub mod hsdd;
 pub mod philosophers;
 pub mod pnml;
+pub mod prefix;
 pub mod sdd;
 pub mod triptych;
 pub mod window;

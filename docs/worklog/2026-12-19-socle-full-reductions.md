@@ -132,6 +132,28 @@ the authoring environment; make check is owed before any merge.
 - CircularTrains/Kanban cyclic encodings: blocked on the missing PNML
   instances (needs-human to supply or to reopen the MCC front).
 
+## Cumulative prefix bench on a branching charge (uf20-01.cnf)
+
+- crates/bench/src/prefix.rs: the five R-* rules activated one by one
+  in chain order (R-fix is Off-served at this grain; R-share is the
+  pool table and never switches off), on the CNF model uf20-01
+  (20 variables, 8 satisfactions) built by Shannon expansion under
+  each prefix profile. ProfileFullReduction gains bare()/enable_*.
+  Deposit: bench-results/prefix-adr0114/report.json (hw 134b506d,
+  release build, observed).
+- Measured ladder (nodes / time_ms / rules fired):
+  P0 share-only 76/336; P1 +section 60/623 (section x1048575);
+  P2 +absorb 60/624 (absorb x524280); P3 +gen-absorption 60/617
+  (absorb x524288); P4 +transparent 41/474 (absorb x1048568,
+  transparent x1048493, section x82). Satisfactions constant at 8 on
+  every prefix (cross-checked against the CNF table). So on a real
+  branching charge the rules DO bite: 76 -> 41 nodes, and each rule's
+  firings are counted, not claimed.
+- Tests observed: prefix 3/3 PASS (satisfactions constant, node count
+  non-increasing along the ladder and strictly smaller at full,
+  absorb/transparent/section actually fire); bench suite 160/160,
+  clippy -D warnings and fmt clean.
+
 ## Status of the five issues
 
 Steps 1-5 of ADR-0114 are implemented and pushed on this branch; the

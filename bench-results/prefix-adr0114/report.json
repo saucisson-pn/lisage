@@ -1,0 +1,14 @@
+{
+  "run": "prefix-adr0114",
+  "hardware_hash": "134b506d",
+  "charge": "uf20-01.cnf",
+  "variables": 20,
+  "chain_order": "R-fix(Off-served) < R-section < R-absorb < R-transparent < R-share(always on)",
+  "rows": [
+    {"axis": "P0_share_only", "nodes": 76, "satisfactions": 8, "time_ms": 336, "rules": { "intern": 75, "share_event": 2097076 }} ,
+    {"axis": "P1_plus_section", "nodes": 60, "satisfactions": 8, "time_ms": 623, "rules": { "intern": 59, "section": 1048575, "share_event": 2097092 }} ,
+    {"axis": "P2_plus_absorb", "nodes": 60, "satisfactions": 8, "time_ms": 624, "rules": { "absorb": 524280, "intern": 59, "section": 1048575, "share_event": 2097092 }} ,
+    {"axis": "P3_plus_absorption", "nodes": 60, "satisfactions": 8, "time_ms": 617, "rules": { "absorb": 524288, "intern": 59, "section": 1048575, "share_event": 2097092 }} ,
+    {"axis": "P4_plus_transparent", "nodes": 41, "satisfactions": 8, "time_ms": 474, "rules": { "absorb": 1048568, "intern": 40, "section": 82, "share_event": 1048618, "transparent": 1048493 }} 
+  ]
+}
