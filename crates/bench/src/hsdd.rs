@@ -244,7 +244,12 @@ pub fn pool_tower() -> Arena<TowerController> {
 /// its legal cells (0, free), (0, previous), (1, free),
 /// (1, previous), (2, held) - five cells, shared by every position
 /// and every n. Returns the module root.
-pub fn build_module(pool: &mut Arena<TowerController>, anchor: Anchor) -> NodeId {
+pub fn build_module<C>(pool: &mut Arena<C>, anchor: Anchor) -> NodeId
+where
+    C: Controller<Key = u64, Payload = bool>,
+    C::Keys: 'static,
+    C::Argument: Clone,
+{
     let held = pool.intern(anchor, Form::Terminal(true));
     let lefts_free_or_previous = pool.intern(
         anchor,
@@ -277,12 +282,17 @@ pub fn build_module(pool: &mut Arena<TowerController>, anchor: Anchor) -> NodeId
 /// single arc key is the set of the n positions (the HSDD in-arc),
 /// target the module root. One node per distinct n; the module is
 /// never duplicated.
-pub fn build_ring(
-    pool: &mut Arena<TowerController>,
+pub fn build_ring<C>(
+    pool: &mut Arena<C>,
     anchor: Anchor,
     module: NodeId,
     n: u64,
-) -> Result<NodeId, ErrorHsdd> {
+) -> Result<NodeId, ErrorHsdd>
+where
+    C: Controller<Key = u64, Payload = bool>,
+    C::Keys: 'static,
+    C::Argument: Clone,
+{
     if n == 0 || n > LIMIT_POSITIONS {
         return Err(ErrorHsdd::RingSizeOutOfRange(n));
     }
@@ -298,7 +308,12 @@ pub fn build_ring(
 
 /// Reads the instance level of a ring root: the set of positions
 /// (mask) and the module root it points at.
-pub fn read_ring(pool: &Arena<TowerController>, ring: NodeId) -> Result<(u64, NodeId), ErrorHsdd> {
+pub fn read_ring<C>(pool: &Arena<C>, ring: NodeId) -> Result<(u64, NodeId), ErrorHsdd>
+where
+    C: Controller<Key = u64, Payload = bool>,
+    C::Keys: 'static,
+    C::Argument: Clone,
+{
     let Form::Node { level, arcs } = pool.resolve(ring)? else {
         return Err(ErrorHsdd::RootNotInstance(ring));
     };
@@ -314,7 +329,12 @@ pub fn read_ring(pool: &Arena<TowerController>, ring: NodeId) -> Result<(u64, No
 /// Reads the cells of the module by path traversal (structural
 /// read, no expansion of the product): the module is a set diagram
 /// over (pc, left), each path is one cell.
-pub fn read_cells(pool: &Arena<TowerController>, module: NodeId) -> Result<Vec<Cell>, ErrorHsdd> {
+pub fn read_cells<C>(pool: &Arena<C>, module: NodeId) -> Result<Vec<Cell>, ErrorHsdd>
+where
+    C: Controller<Key = u64, Payload = bool>,
+    C::Keys: 'static,
+    C::Argument: Clone,
+{
     let Form::Node { level, arcs } = pool.resolve(module)? else {
         return Err(ErrorHsdd::RootNotModule(module));
     };

@@ -68,10 +68,31 @@ the authoring environment; make check is owed before any merge.
   fmt clean, clippy -p lisage-bench --all-targets -D warnings clean
   (observed).
 
+## Step 3 implemented (cyclic charges, philosophers)
+
+- crates/bench/src/cyclic.rs: CyclicRotation, the group (Z_n, +) acting
+  by rotation on the instantiation-level keys (flag bit INSTANCE_FLAG
+  selects them - the group action lives on the keys of ONE level, the
+  module levels stay their own section), and CyclicTowerController
+  designating it. The hsdd builders (build_module/build_ring/read_ring/
+  read_cells) are generalized over any Controller<Key=u64, Payload=bool>.
+- Ring symmetry verified on the instance where the instance exists in
+  the repository: philosophers, rotation-equivariance pinned over the
+  enumerated reachable space (n=3..5). CircularTrains and Kanban have
+  NO PNML instance in this repository, so their ring symmetry remains an
+  unverified reading and is NOT encoded - recorded here as a known
+  limit, not silently skipped.
+- Gates observed: cyclic tests 4/4 PASS (group laws incl. rebase
+  read-back, ring symmetry, golden counts 20/56/152/416/1136/3104 by
+  the structural fold, one canonical node per rotation orbit), full
+  lisage-bench suite 154/154 PASS, clippy -D warnings clean, fmt clean.
+
 ## Not done, deliberately
 
-- The cyclic charges, the bench lane and the saturation-kernel event
-  translation: specified in ADR-0114, not implemented yet (steps 3-5).
+- The bench lane / ablation matrix and the saturation-kernel event
+  translation: specified in ADR-0114, not implemented yet (steps 4-5).
+- CircularTrains/Kanban cyclic encodings: blocked on the missing PNML
+  instances (needs-human to supply or to reopen the MCC front).
 - docs/decisions/numbering-map.md not updated for ADR-0114.
 
 ## Needs-human
