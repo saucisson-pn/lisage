@@ -119,6 +119,8 @@ pub struct AblationRow {
     pub satisfactions: u64,
     /// Per-rule firing histogram.
     pub histogram: BTreeMap<&'static str, u64>,
+    /// Wall-clock of the build, milliseconds.
+    pub time_ms: u128,
 }
 
 /// Builds the reachability diagram of the philosophers ring of `n`
@@ -138,6 +140,7 @@ pub fn measure(axis: AblationAxis, n: u64) -> AblationRow {
         }),
     );
     let anchor = Anchor(0);
+    let started = std::time::Instant::now();
     let reachable = philosophers::reachability(n as usize);
     let true_terminal = pool.intern(anchor, Form::Terminal(true));
     for state in &reachable {
@@ -154,6 +157,7 @@ pub fn measure(axis: AblationAxis, n: u64) -> AblationRow {
         }
         let _ = node;
     }
+    let time_ms = started.elapsed().as_millis();
     let nodes = pool.node_count();
     let satisfactions = reachable.len() as u64;
     let histogram = shared
@@ -167,6 +171,7 @@ pub fn measure(axis: AblationAxis, n: u64) -> AblationRow {
         nodes,
         satisfactions,
         histogram,
+        time_ms,
     }
 }
 
@@ -194,8 +199,8 @@ pub fn report(n_values: &[u64], hardware_hash: &str) -> String {
                 .map(|(rule, count)| format!("\"{rule}\": {count}"))
                 .collect();
             out.push_str(&format!(
-                "    {{\"axis\": \"{}\", \"n\": {}, \"nodes\": {}, \"satisfactions\": {}, \"rules\": {{ {} }}}} ",
-                row.axis, row.n, row.nodes, row.satisfactions, histogram.join(", ")
+                "    {{\"axis\": \"{}\", \"n\": {}, \"nodes\": {}, \"satisfactions\": {}, \"time_ms\": {}, \"rules\": {{ {} }}}} ",
+                row.axis, row.n, row.nodes, row.satisfactions, row.time_ms, histogram.join(", ")
             ));
         }
     }

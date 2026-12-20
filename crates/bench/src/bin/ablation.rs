@@ -23,7 +23,7 @@ fn main() -> ExitCode {
             }
         }
     }
-    let report = lisage_bench::ablation::report(&[3, 4, 5, 6], &hardware_hash);
+    let report = lisage_bench::ablation::report(&[3, 4, 5, 6, 7, 8], &hardware_hash);
     if let Some(parent) = std::path::Path::new(&out_path).parent()
         && std::fs::create_dir_all(parent).is_err()
     {
