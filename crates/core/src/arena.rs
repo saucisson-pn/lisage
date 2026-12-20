@@ -33,8 +33,8 @@ use std::mem::size_of;
 
 use lisage_algebra::class_bits::TERMINAL_CLASS;
 use lisage_algebra::interface::{
-    Anchor, ArcRun, Controller, ControllerId, Form, Handle, KeyAlgebra, Level, NodeId, Pool,
-    PoolError,
+    Anchor, ArcRun, ChannelTerm, Controller, ControllerId, FixingRejection, Form, Handle,
+    KeyAlgebra, Level, NodeId, Pool, PoolError,
 };
 use lisage_algebra::reduction::{self, Reduced};
 
@@ -444,31 +444,64 @@ where
             .all(|(key, _)| keys.narrow(level, key).is_some())
     }
 
-    /// The chain over (form, channel history): R-fix at the seam (the
-    /// fixing faces land with the channel terms, carried by no
-    /// contract type yet; under `Off` the history passes through),
-    /// then the pool-side chain. Returns the handle and the channel
-    /// history of the incoming edge: the section base of the landed
-    /// node composed onto the fixed history, so the reading
-    /// `section_arcs` of the stored form through the returned argument
-    /// restitutes the submitted keys in the caller's frame.
+    /// The chain over (form, channel history): the raw-argument entry,
+    /// kept as the Shift shim of [`Arena::create_term`] (ADR-0114) so
+    /// existing controllers compile unchanged.
     pub fn create(
         &mut self,
         history: &C::Argument,
         anchor: Anchor,
         form: Form<C::Key, C::Payload>,
     ) -> (Handle, C::Argument) {
-        let fixed = reduction::fix(self.controller.fixing_policy(), history);
+        self.create_term(&ChannelTerm::Shift(history.clone()), anchor, form)
+            .expect("R-fix: a Shift term is servable under FixingPolicy::Off")
+    }
+
+    /// The full entry (ADR-0114 decision): the chain over (form,
+    /// channel term). R-fix at the seam consumes the term carried by
+    /// the incoming edge - under `Off` a Shift passes through, a Fixing
+    /// is a typed rejection replacing the former assertion - then the
+    /// pool-side chain. Returns the handle and the channel argument of
+    /// the incoming edge: for a Shift, the section base of the landed
+    /// node composed onto the fixed term, so the reading
+    /// `section_arcs` of the stored form through the returned argument
+    /// restitutes the submitted keys in the caller's frame; for a
+    /// Fixing, the pinned constant itself - the fixing erases the
+    /// accumulation, and erasing a non-neutral base emits
+    /// [`ReductionRule::Fix`] at the seam.
+    pub fn create_term(
+        &mut self,
+        term: &ChannelTerm<C::Argument>,
+        anchor: Anchor,
+        form: Form<C::Key, C::Payload>,
+    ) -> Result<(Handle, C::Argument), FixingRejection> {
+        let fixed = reduction::fix(self.controller.fixing_policy(), term)?;
         let (node, base) = self.chain(anchor, form);
-        let argument = match base {
-            None => fixed,
-            Some(base) => self
+        let argument = match (&fixed, base) {
+            (ChannelTerm::Fixing(constant), base) => {
+                if let Some(base) = &base {
+                    let group = self
+                        .controller
+                        .cycle_group()
+                        .expect("a section base implies the designated group");
+                    if !group.is_neutral(base) {
+                        let handle = self.handle_of(node, anchor);
+                        self.observer.on_event(&CoreEvent::Reduce {
+                            rule: ReductionRule::Fix,
+                            handle,
+                        });
+                    }
+                }
+                constant.clone()
+            }
+            (ChannelTerm::Shift(fixed_argument), None) => fixed_argument.clone(),
+            (ChannelTerm::Shift(fixed_argument), Some(base)) => self
                 .controller
                 .cycle_group()
                 .expect("a section base implies the designated group")
-                .compose(&fixed, &base),
+                .compose(fixed_argument, &base),
         };
-        (self.handle_of(node, anchor), argument)
+        Ok((self.handle_of(node, anchor), argument))
     }
 
     /// Handle of `node` at `anchor`, owned by this pool's controller:
@@ -908,6 +941,10 @@ mod tests {
             0
         }
 
+        fn is_neutral(&self, argument: &i64) -> bool {
+            *argument == 0
+        }
+
         fn invert(&self, argument: &i64) -> Option<i64> {
             Some(-*argument)
         }
@@ -1136,6 +1173,10 @@ mod tests {
                     rule: ReductionRule::Section,
                     ..
                 } => "reduce-section",
+                &CoreEvent::Reduce {
+                    rule: ReductionRule::Fix,
+                    ..
+                } => "reduce-fix",
             };
             self.seen.lock().expect("observer lock poisoned").push(name);
         }
@@ -1448,17 +1489,58 @@ mod tests {
     }
 
     #[test]
-    fn create_refuses_a_fixing_policy_at_this_grain() {
+    fn create_term_rejects_a_fixing_term_under_off_as_a_typed_error() {
+        let mut arena = conventional_arena();
+        arena.intern(Anchor(0), Form::Terminal(true));
+        let result = arena.create_term(&ChannelTerm::Fixing(3), Anchor(1), node_form(&[(1, 1)]));
+        assert_eq!(result, Err(FixingRejection::FixingUnderOff));
+    }
+
+    #[test]
+    fn create_term_rejects_a_non_off_policy_as_unservable() {
         let mut controller = TestController::conventional();
         controller.fixing = FixingPolicy::PositionFixing;
         let mut arena = Arena::new(ControllerId(0), controller, Box::new(NoOperationObserver));
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            arena.create(&0, Anchor(1), node_form(&[(1, 1)]))
-        }));
-        assert!(
-            result.is_err(),
-            "the fixing faces land with the channel terms"
+        let result = arena.create_term(&ChannelTerm::Shift(1), Anchor(1), node_form(&[(1, 1)]));
+        assert_eq!(
+            result,
+            Err(FixingRejection::PolicyUnservable(
+                FixingPolicy::PositionFixing
+            ))
         );
+    }
+
+    #[test]
+    fn create_is_the_shift_shim_of_create_term() {
+        let mut arena = conventional_arena();
+        arena.intern(Anchor(0), Form::Terminal(true));
+        // Pinned grid over (form, history x fixing constant), as
+        // constants, never sweeps (ADR-0114): the raw-argument entry
+        // and the Shift term agree on every cell, and every Fixing
+        // constant is rejected under Off.
+        let forms = [
+            node_form(&[(1, 1)]),
+            node_form(&[(0, 1), (2, 0)]),
+            node_form(&[]),
+        ];
+        let histories = [0i64, 2, -3];
+        let fixing_constants = [0i64, 5, -1];
+        for form in &forms {
+            for history in histories {
+                let shim = arena.create(&history, Anchor(1), form.clone());
+                let termed = arena
+                    .create_term(&ChannelTerm::Shift(history), Anchor(1), form.clone())
+                    .expect("a Shift term is servable under Off");
+                assert_eq!(shim, termed, "create is the Shift shim of create_term");
+                for constant in fixing_constants {
+                    assert_eq!(
+                        arena.create_term(&ChannelTerm::Fixing(constant), Anchor(1), form.clone()),
+                        Err(FixingRejection::FixingUnderOff),
+                        "Fixing constant {constant} rejected under Off"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

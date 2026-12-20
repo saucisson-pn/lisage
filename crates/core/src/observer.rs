@@ -21,6 +21,9 @@ pub enum ReductionRule {
     /// group, the base argument rising onto the incoming edge. Not
     /// emitted for a collapsed form: its section never stored.
     Section,
+    /// R-fix: a Fixing channel term erased a non-neutral accumulation
+    /// at the seam (ADR-0114).
+    Fix,
 }
 
 /// Event sent to the observers: handles only, never forms - the pool
@@ -129,6 +132,10 @@ mod tests {
                     rule: ReductionRule::Section,
                     ..
                 } => "reduce-section",
+                &CoreEvent::Reduce {
+                    rule: ReductionRule::Fix,
+                    ..
+                } => "reduce-fix",
             };
             self.seen.lock().expect("observer lock poisoned").push(name);
         }

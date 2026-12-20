@@ -573,6 +573,11 @@ pub trait CycleGroup: Send + Sync {
     /// Neutral element of the group.
     fn neutral(&self) -> Self::Argument;
 
+    /// True when `argument` is the neutral element. The arguments carry
+    /// no `PartialEq` bound (the blind pool keeps them opaque), so the
+    /// group answers the test itself.
+    fn is_neutral(&self, argument: &Self::Argument) -> bool;
+
     /// Inverse of `argument`, or `None` when not invertible (R-fix
     /// barrier: renormalization between two fixing seams requires the
     /// inverse, ADR-0103, decision 8).
@@ -840,6 +845,51 @@ pub enum FixingPolicy {
     PositionAndKeyFixing,
 }
 
+/// Channel term living on the incoming edge (ADR-0114): the stored form
+/// never carries it - the blind pool is unchanged.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum ChannelTerm<Argument> {
+    /// Accumulate through the designated group: the section base
+    /// composes onto it.
+    Shift(Argument),
+    /// Pin the reading to a constant: erases the accumulation (Fixing
+    /// after Shift = Fixing).
+    Fixing(Argument),
+}
+
+/// Typed rejection of a Fixing term at the seam under
+/// `FixingPolicy::Off` (ADR-0114): replaces the former policy assertion -
+/// a configuration the chain cannot serve is an error value, not a
+/// panic (ADR-0103, decision 6).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum FixingRejection {
+    /// A Fixing term reached the seam while the policy is Off.
+    FixingUnderOff,
+    /// A non-Off policy at a grain that can only serve Off yet.
+    PolicyUnservable(FixingPolicy),
+}
+
+impl std::fmt::Display for FixingRejection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            FixingRejection::FixingUnderOff => {
+                write!(
+                    formatter,
+                    "R-fix: a Fixing term reached the seam under FixingPolicy::Off"
+                )
+            }
+            FixingRejection::PolicyUnservable(policy) => {
+                write!(
+                    formatter,
+                    "R-fix: policy {policy:?} unservable at this grain"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for FixingRejection {}
+
 /// Reading controller (proposal section 1.2): nominal identity plus a
 /// reading configuration carried by the computed `Fingerprint`
 /// (ADR-0103, decisions 3 and 4).
@@ -1029,6 +1079,10 @@ mod tests {
 
         fn neutral(&self) -> i64 {
             0
+        }
+
+        fn is_neutral(&self, argument: &i64) -> bool {
+            *argument == 0
         }
 
         fn invert(&self, argument: &i64) -> Option<i64> {

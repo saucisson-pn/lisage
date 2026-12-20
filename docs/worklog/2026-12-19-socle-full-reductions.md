@@ -17,20 +17,49 @@ the authoring environment; make check is owed before any merge.
 - this commit docs(adr): ADR-0114 draft (channel terms, functional R-fix,
   full-reduction family, cyclic MCC charges, measurement protocol).
 
+## Step 0 verification (observed, this session)
+
+- `cargo fmt --all --check`: clean (one rustfmt fix applied to the
+  arena.rs test, commit ac8de2b6).
+- `make check` (CARGO_BUILD_JOBS=2): fmt, clippy -D warnings and the
+  workspace nextest run all observed green post-change (520/520 PASS in
+  the run log); the llvm-cov workspace phase completed (lcov.info
+  written). A later phase's instrumented compile was OOM-killed by the
+  kernel (rustc, ~3 GB anon-rss on a 3.8 GB host) - an environment limit,
+  not a code failure; cov-pure/deny/bench-smoke are re-run separately
+  with CARGO_BUILD_JOBS=1.
+- `cargo nextest run -p lisage-core the_observer_sees_the_chain_in_order`:
+  PASS - the derived event vectors were correct.
+
+## Step 1 implemented (channel terms and functional R-fix)
+
+- lisage-algebra interface.rs: `ChannelTerm<Argument> { Shift, Fixing }`
+  and the typed `FixingRejection { FixingUnderOff, PolicyUnservable }`;
+  `CycleGroup::is_neutral` added (arguments stay opaque to the pool, no
+  PartialEq bound) with the six impls updated.
+- lisage-algebra reduction.rs: `fix` now consumes a `&ChannelTerm` and
+  returns `Result<_, FixingRejection>` (Off+Shift passes, Off+Fixing is
+  the typed rejection replacing the former assertion, non-Off is
+  unservable); `compose_term` states the composition law (Shift after
+  Shift composes through the group, the incoming Fixing re-pins and
+  wins over any accumulated term).
+- lisage-core: `Arena::create_term` is the full entry, `create` stays as
+  the Shift shim; the Fixing branch pins the reading to its constant
+  and emits `ReductionRule::Fix` when it erases a non-neutral base.
+  `ReductionRule::Fix` added to the observer vocabulary.
+- Tests: composition-law unit tests, both rejection paths, the
+  shim/term pinned grid over (form, history x fixing constant) as
+  constants; `cargo nextest run -p lisage-core -p lisage-algebra`:
+  238/238 PASS (observed).
+
 ## Not done, deliberately
 
-- The channel-term code itself (arena create migration, reduction::fix law,
-  reading path): a core-contract rewrite that cannot be compiled here is
-  delivered as an ADR draft instead of pushed code.
 - The full-reduction family profile, the cyclic charges, the bench lane and
   the saturation-kernel event translation: specified in ADR-0114, not
-  implemented.
+  implemented yet (steps 2-5).
 - docs/decisions/numbering-map.md not updated for ADR-0114.
 
 ## Needs-human
 
-- Run make check on the branch; the updated event vectors in
-  the_observer_sees_the_chain_in_order were derived by reading chain_node,
-  section and the Z_3 test group, not by running nextest.
-- Accept or amend ADR-0114; decide on reopening the deferred MCC/BENCH-MC
-  fronts.
+- Accept or amend ADR-0114 (still draft); decide on reopening the
+  deferred MCC/BENCH-MC fronts.

@@ -22,7 +22,9 @@ use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use crate::interface::{ArcStore, CycleGroup, FixingPolicy, KeyAlgebra, Level, NodeId};
+use crate::interface::{
+    ArcStore, ChannelTerm, CycleGroup, FixingPolicy, FixingRejection, KeyAlgebra, Level, NodeId,
+};
 
 /// Result of the chain over a node form: the collapse target
 /// (R-transparent fired: the node does not exist) or the reduced arcs
@@ -37,21 +39,44 @@ pub enum Reduced<Store> {
     Form(Store),
 }
 
-/// R-fix at the seam (nomenclature, section 5): the fixing faces erase
-/// the accumulation of the channel (Fixing after Shift = Fixing), so
-/// the rule runs before everything that refers to the base it fixes.
-/// Under `Off` - the only policy this grain can serve, the fixed term
-/// being carried by no contract type yet, only by its footprint - the
-/// history passes through; a fixing policy reaching the seam is a
-/// configuration the chain cannot serve and fails the assertion
-/// (asserts stay inside core/algebra, ADR-0103, decision 6).
-pub fn fix<Argument: Clone>(policy: FixingPolicy, history: &Argument) -> Argument {
-    assert_eq!(
-        policy,
-        FixingPolicy::Off,
-        "R-fix: the fixing faces land with the channel terms, carried by no contract type yet"
-    );
-    history.clone()
+/// R-fix at the seam (nomenclature, section 5, ADR-0114 decision):
+/// the seam consumes the channel term carried by the incoming edge.
+/// Under `Off` a [`ChannelTerm::Shift`] passes through unchanged - the
+/// section base keeps composing onto it - while a [`ChannelTerm::Fixing`]
+/// is a typed rejection: a configuration the chain cannot serve is an
+/// error value, not a panic (ADR-0103, decision 6). A non-`Off` policy
+/// at this grain is likewise unservable yet and rejected the same way.
+pub fn fix<Argument: Clone>(
+    policy: FixingPolicy,
+    term: &ChannelTerm<Argument>,
+) -> Result<ChannelTerm<Argument>, FixingRejection> {
+    match (policy, term) {
+        (FixingPolicy::Off, ChannelTerm::Shift(argument)) => {
+            Ok(ChannelTerm::Shift(argument.clone()))
+        }
+        (FixingPolicy::Off, ChannelTerm::Fixing(_)) => Err(FixingRejection::FixingUnderOff),
+        (policy, _) => Err(FixingRejection::PolicyUnservable(policy)),
+    }
+}
+
+/// Channel-term composition law (ADR-0114): Shift after Shift composes
+/// through the designated group; Fixing is absorbing - Fixing after
+/// Shift = Fixing, and a Shift cannot unpin a Fixing. The section base
+/// therefore composes only onto Shift terms.
+pub fn compose_term<Key, Argument: Clone>(
+    group: &dyn CycleGroup<Key = Key, Argument = Argument>,
+    incoming: &ChannelTerm<Argument>,
+    accumulated: &ChannelTerm<Argument>,
+) -> ChannelTerm<Argument> {
+    match (incoming, accumulated) {
+        // The incoming Fixing re-pins the reading: it wins over any
+        // accumulated term, Fixing included.
+        (ChannelTerm::Fixing(constant), _) => ChannelTerm::Fixing(constant.clone()),
+        (_, ChannelTerm::Fixing(constant)) => ChannelTerm::Fixing(constant.clone()),
+        (ChannelTerm::Shift(new), ChannelTerm::Shift(old)) => {
+            ChannelTerm::Shift(group.compose(new, old))
+        }
+    }
 }
 
 /// R-section, keys face (nomenclature, section 4): the canonical
@@ -290,6 +315,10 @@ mod tests {
             0
         }
 
+        fn is_neutral(&self, argument: &i64) -> bool {
+            *argument == 0
+        }
+
         fn invert(&self, argument: &i64) -> Option<i64> {
             Some(-*argument)
         }
@@ -319,15 +348,63 @@ mod tests {
     }
 
     #[test]
-    fn fix_passes_the_history_through_under_off() {
-        assert_eq!(fix(FixingPolicy::Off, &7i64), 7);
-        assert_eq!(fix(FixingPolicy::Off, &0i64), 0);
+    fn fix_passes_a_shift_through_under_off() {
+        assert_eq!(
+            fix(FixingPolicy::Off, &ChannelTerm::Shift(7i64)),
+            Ok(ChannelTerm::Shift(7))
+        );
+        assert_eq!(
+            fix(FixingPolicy::Off, &ChannelTerm::Shift(0i64)),
+            Ok(ChannelTerm::Shift(0))
+        );
     }
 
     #[test]
-    #[should_panic(expected = "R-fix")]
-    fn fix_refuses_a_fixing_policy_at_this_grain() {
-        let _ = fix(FixingPolicy::PositionFixing, &1i64);
+    fn fix_rejects_a_fixing_term_under_off_as_a_typed_error() {
+        assert_eq!(
+            fix(FixingPolicy::Off, &ChannelTerm::Fixing(3i64)),
+            Err(FixingRejection::FixingUnderOff)
+        );
+    }
+
+    #[test]
+    fn fix_rejects_a_non_off_policy_as_unservable() {
+        assert_eq!(
+            fix(FixingPolicy::PositionFixing, &ChannelTerm::Shift(1i64)),
+            Err(FixingRejection::PolicyUnservable(
+                FixingPolicy::PositionFixing
+            ))
+        );
+        assert_eq!(
+            fix(FixingPolicy::KeyFixing, &ChannelTerm::Fixing(1i64)),
+            Err(FixingRejection::PolicyUnservable(FixingPolicy::KeyFixing))
+        );
+    }
+
+    #[test]
+    fn compose_term_shifts_compose_through_the_group() {
+        let group = TestGroup;
+        assert_eq!(
+            compose_term(&group, &ChannelTerm::Shift(5), &ChannelTerm::Shift(2)),
+            ChannelTerm::Shift(7)
+        );
+    }
+
+    #[test]
+    fn compose_term_fixing_is_absorbing() {
+        let group = TestGroup;
+        assert_eq!(
+            compose_term(&group, &ChannelTerm::Fixing(9), &ChannelTerm::Shift(2)),
+            ChannelTerm::Fixing(9)
+        );
+        assert_eq!(
+            compose_term(&group, &ChannelTerm::Shift(5), &ChannelTerm::Fixing(9)),
+            ChannelTerm::Fixing(9)
+        );
+        assert_eq!(
+            compose_term(&group, &ChannelTerm::Fixing(9), &ChannelTerm::Fixing(4)),
+            ChannelTerm::Fixing(9)
+        );
     }
 
     #[test]

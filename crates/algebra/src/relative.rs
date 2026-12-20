@@ -184,6 +184,10 @@ impl CycleGroup for ShiftGroup {
         0
     }
 
+    fn is_neutral(&self, argument: &i64) -> bool {
+        *argument == 0
+    }
+
     fn invert(&self, argument: &i64) -> Option<i64> {
         Some(argument.saturating_neg())
     }

@@ -24,7 +24,10 @@ the keys face of R-section is wired and consulted by the pool; R-fix is the
 remaining unwired rule, and with it the position channel that the philosophers
 seams and the sliding window need.
 
-## Decision (proposed, not implemented on this branch)
+## Decision (items 1-3, 5 and the pinned grid of 6 implemented on this branch;
+item 4 partially: the Shift reading is the existing section_arcs, the Fixing
+reading pins the base to its constant. Status stays draft: acceptance is the
+owner's, ADR-0011)
 
 1. A channel term type in lisage-algebra (interface.rs):
    `ChannelTerm<Argument> { Shift(Argument), Fixing(Argument) }`.

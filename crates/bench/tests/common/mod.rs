@@ -211,6 +211,10 @@ impl CycleGroup for ShiftGroup {
         0
     }
 
+    fn is_neutral(&self, argument: &i64) -> bool {
+        *argument == 0
+    }
+
     fn invert(&self, argument: &i64) -> Option<i64> {
         Some(-argument)
     }
@@ -258,6 +262,10 @@ impl CycleGroup for ComplementGroup {
 
     fn neutral(&self) -> bool {
         false
+    }
+
+    fn is_neutral(&self, argument: &bool) -> bool {
+        !*argument
     }
 
     fn invert(&self, argument: &bool) -> Option<bool> {
