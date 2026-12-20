@@ -153,6 +153,14 @@ the authoring environment; make check is owed before any merge.
   non-increasing along the ladder and strictly smaller at full,
   absorb/transparent/section actually fire); bench suite 160/160,
   clippy -D warnings and fmt clean.
+- Repetition check (5 release runs of the prefix bin, medians, uf20-01):
+  P0 318 ms, P1 555 ms, P2 625 ms, P3 605 ms, P4 450 ms - the ordering
+  is stable, not noise. On a 41-76 node diagram the whole pool fits in
+  L1, so the cache-locality gain of fewer nodes does not materialize;
+  the wall-clock is dominated by the per-intern bookkeeping of the
+  rules themselves (R-section rebase rebuilds the arc maps per firing,
+  ~1M firings here). The cache argument is expected to matter only at
+  models whose pool no longer fits in cache - not measured here.
 
 ## Status of the five issues
 
