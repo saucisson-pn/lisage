@@ -19,4 +19,5 @@ french-allowlist.txt
 gates.yaml
 license-allowlist.txt
 pyproject.toml
+tools
 uv.lock

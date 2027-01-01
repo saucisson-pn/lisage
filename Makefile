@@ -12,7 +12,7 @@ PARENT ?= ..
 .DEFAULT_GOAL := help
 .PHONY: help install english-only adr-sequence audit-cards labels gates check-fast check \
         security day-start review review-commit pipeline merge-pr sync-main verify-protection \
-        probe-merge loop loop-pool clean
+        probe-merge loop loop-pool fetch-witnesses tools-test clean
 
 help: ## List available targets with their description.
 	@grep --extended-regexp '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -75,6 +75,12 @@ loop: ## Run the unattended loop: poll the loop-control issue (ADR-0015, ADR-002
 
 loop-pool: ## Run ONE loop agent across the sibling instances under PARENT (rotation, once mode).
 	$(GABARIT) loop-pool --parent "$(PARENT)"
+
+fetch-witnesses: ## Clone and pin-verify the local witnesses into .witnesses/ (docs/witnesses.md).
+	$(UV) run python tools/witnesses/src/fetch_witnesses.py
+
+tools-test: ## Run the stdlib unittest suites of the instance tools (ADR-0102).
+	$(UV) run python -m unittest discover -s tools/witnesses/tests
 
 clean: ## Remove caches, build outputs and gate run records.
 	rm -rf .pytest_cache .mypy_cache .ruff_cache .mutmut-cache htmlcov \

@@ -47,6 +47,12 @@ jobs:
       - name: ADR sequence gate
         run: uv run gabarit adr-sequence
 
+      - name: Instance tool tests (stdlib unittest, ADR-0102 draft)
+        run: make tools-test
+
+      - name: Witness tracking control (docs/witnesses.md, amendment 2.2.7)
+        run: uv run python tools/witnesses/src/check_witness_tracking.py
+
   security:
     name: security gates
     runs-on: ubuntu-latest
