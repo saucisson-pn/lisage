@@ -519,13 +519,20 @@ are `needs-human` escalations at minimum, before any code is written:
 ### Making a request
 
 1. Comment on the relevant issue (or open one if the question is
-   generic). The comment is **structured**:
+   generic). The comment is **structured** - copy this template and
+   fill every field (owner directive of 2027-01-01, roadmap amendment
+   2.2.4, ADR-0101):
    - **Context**: what work is blocked, with links.
-   - **Question**: one precise, answerable question.
-   - **Options**: each with its trade-offs; a recommendation is welcome,
-     the decision is not.
-   - **Blocked**: what stops, and what continues meanwhile.
+   - **Expected decision**: the one precise, answerable question.
+   - **Options**: each with its trade-offs.
+   - **Recommendation**: the reasoned recommendation - the decision
+     stays the human's.
+   - **Evidence**: the available evidence, with links.
    - **Impact**: what happens if unanswered at end of day.
+   - **Revert cost**: what undoing the decision would cost.
+   - **Resumption point**: the exact point the next session resumes
+     from once answered.
+   - **Blocked**: what stops, and what continues meanwhile.
 2. Apply the label `needs-human`, remove any `in-progress` label.
 
 The label and the structured comment are the whole channel: GitHub
@@ -537,7 +544,10 @@ what continues meanwhile. There is no other doorbell.
 
 ### Answering and resuming
 
-The human answers by commenting the issue. The loop watches the
+The human answers by commenting the issue. While the request waits,
+independent issues may continue; the answer reopens the blocked item
+automatically under the watching rule below (owner directive of
+2027-01-01, roadmap amendment 2.2.4, ADR-0101). The loop watches the
 items it parked: a later authorized comment on the item itself is
 the answer, and the next pass works the item again, ahead of new
 references. An answered issue is un-labeled, taken with priority,
