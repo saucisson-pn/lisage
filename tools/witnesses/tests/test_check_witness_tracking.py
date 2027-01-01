@@ -101,6 +101,21 @@ class MainTest(unittest.TestCase):
         make_repository(directory=repository, gitignore=None)
         self.assertEqual(main(arguments=["--repository", str(repository)]), 1)
 
+    def test_detects_quoted_tracked_paths(self) -> None:
+        # Regression: line-oriented `git ls-files` quotes unusual paths
+        # (core.quotePath), which bypassed the prefix check; the
+        # zero-byte-separated listing cannot be quoted away. A double
+        # quote in the file name triggers the same git quoting while
+        # staying plain ASCII in this source.
+        repository = self.root / "quoted"
+        make_repository(directory=repository, gitignore=".witnesses/\n")
+        witness_file = repository / ".witnesses" / 'quoted"name.py'
+        witness_file.parent.mkdir(parents=True)
+        witness_file.write_text("third-party source\n", encoding="utf-8")
+        run_git(arguments=["add", "-f", '.witnesses/quoted"name.py'], cwd=repository)
+        run_git(arguments=["commit", "-m", "smuggled source"], cwd=repository)
+        self.assertEqual(main(arguments=["--repository", str(repository)]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

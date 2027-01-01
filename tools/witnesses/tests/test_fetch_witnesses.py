@@ -20,7 +20,9 @@ from fetch_witnesses import (
     fetch_witness,
     fetch_witnesses,
     load_manifest,
+    redact_url,
 )
+from fetch_witnesses import run_git as tool_run_git
 
 
 def run_git(*, arguments: list[str], cwd: Path) -> str:
@@ -166,6 +168,43 @@ class FetchWitnessesTest(unittest.TestCase):
                 witness=load_manifest(manifest_path=self.manifest)[0],
                 target_directory=self.target,
             )
+
+    def test_rejects_names_that_escape_the_target_directory(self) -> None:
+        for name in ("../outside", "/absolute", "a/b", "..", "Upper"):
+            self.manifest.write_text(
+                f"{name} {self.origin} {'a' * 40}\n", encoding="utf-8"
+            )
+            with self.assertRaises(WitnessError, msg=name):
+                load_manifest(manifest_path=self.manifest)
+
+
+class RedactionTest(unittest.TestCase):
+    """Credential-bearing URLs never appear in errors or logs."""
+
+    def test_redact_url_strips_userinfo(self) -> None:
+        self.assertEqual(
+            redact_url(url="https://user:DUMMY_SECRET@example.invalid/repo"),
+            "https://<redacted>@example.invalid/repo",
+        )
+        self.assertEqual(
+            redact_url(url="https://example.invalid/repo"),
+            "https://example.invalid/repo",
+        )
+
+    def test_clone_errors_redact_credentials(self) -> None:
+        # Port 1 on loopback refuses the connection immediately: the
+        # clone fails fast, and the error must not carry the secret.
+        with self.assertRaises(WitnessError) as context:
+            tool_run_git(
+                arguments=[
+                    "clone",
+                    "https://user:DUMMY_SECRET@127.0.0.1:1/repo",
+                    "/nonexistent-target-dir-probe",
+                ]
+            )
+        message = str(context.exception)
+        self.assertNotIn("DUMMY_SECRET", message)
+        self.assertIn("<redacted>", message)
 
 
 if __name__ == "__main__":

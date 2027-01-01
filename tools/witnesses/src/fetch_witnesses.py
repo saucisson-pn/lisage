@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -22,6 +23,13 @@ DEFAULT_MANIFEST = Path("tools/witnesses/witnesses-manifest.txt")
 DEFAULT_TARGET_DIRECTORY = Path(".witnesses")
 COMMIT_LENGTH = 40
 HEX_DIGITS = frozenset("0123456789abcdef")
+# A witness name is a bare directory name: no separators, no dots, no
+# absolute paths - a manifest entry can never escape the target
+# directory (path traversal through `../` or `/` is refused).
+NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+# Credentials embedded in a URL (userinfo) are redacted everywhere the
+# URL is logged or printed: no secret ever appears in an error.
+URL_USERINFO_PATTERN = re.compile(r"://[^/@\s]+@")
 
 
 class WitnessError(Exception):
@@ -35,6 +43,11 @@ class Witness:
     name: str
     url: str
     commit: str
+
+
+def redact_url(*, url: str) -> str:
+    """Redact URL userinfo (embedded credentials) from one URL."""
+    return URL_USERINFO_PATTERN.sub("://<redacted>@", url)
 
 
 def load_manifest(*, manifest_path: Path) -> list[Witness]:
@@ -52,6 +65,11 @@ def load_manifest(*, manifest_path: Path) -> list[Witness]:
                 f"'<name> <url> <commit>', got {raw_line!r}"
             )
         name, url, commit = fields
+        if not NAME_PATTERN.match(name):
+            raise WitnessError(
+                f"{manifest_path}:{line_number}: witness name {name!r} is not "
+                "a bare lowercase directory name"
+            )
         if len(commit) != COMMIT_LENGTH or not set(commit) <= HEX_DIGITS:
             raise WitnessError(
                 f"{manifest_path}:{line_number}: commit must be "
@@ -64,15 +82,26 @@ def load_manifest(*, manifest_path: Path) -> list[Witness]:
 
 
 def run_git(*, arguments: list[str], cwd: Path | None = None) -> str:
-    """Run one git command; raise WitnessError on failure."""
+    """Run one git command; raise WitnessError on failure.
+
+    URLs are redacted in the debug fields and the error message so a
+    credential-bearing remote never appears in a log or a console.
+    """
     command = ["git", *arguments]
-    LOGGER.debug("running git", extra={"command": command, "cwd": str(cwd)})
+    safe_arguments = [
+        redact_url(url=argument) if "://" in argument else argument
+        for argument in arguments
+    ]
+    LOGGER.debug(
+        "running git", extra={"command": ["git", *safe_arguments], "cwd": str(cwd)}
+    )
     completed = subprocess.run(
         command, cwd=cwd, capture_output=True, text=True, check=False
     )
     if completed.returncode != 0:
         raise WitnessError(
-            f"git {' '.join(arguments)} failed: {completed.stderr.strip()}"
+            f"git {' '.join(safe_arguments)} failed: "
+            f"{redact_url(url=completed.stderr.strip())}"
         )
     return completed.stdout.strip()
 
@@ -97,7 +126,7 @@ def fetch_witness(*, witness: Witness, target_directory: Path) -> Path:
     target_directory.mkdir(parents=True, exist_ok=True)
     LOGGER.debug(
         "cloning witness",
-        extra={"witness": witness.name, "url": witness.url},
+        extra={"witness": witness.name, "url": redact_url(url=witness.url)},
     )
     run_git(arguments=["clone", witness.url, str(destination)])
     run_git(arguments=["checkout", witness.commit], cwd=destination)

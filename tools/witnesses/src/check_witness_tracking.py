@@ -35,17 +35,28 @@ def find_tracked_witness_paths(*, tracked_paths: Iterable[str]) -> list[str]:
 
 
 def list_tracked_paths(*, repository: Path) -> list[str]:
-    """Return the `git ls-files` output of the repository."""
+    """Return the tracked paths of the repository, zero-byte separated.
+
+    `git ls-files -z` disables path quoting (core.quotePath) and
+    terminates paths with zero bytes, so unusual names - non-ASCII
+    bytes, embedded newlines - cannot bypass the prefix check through
+    quoting.
+    """
     completed = subprocess.run(
-        ["git", "ls-files"],
+        ["git", "ls-files", "-z"],
         cwd=repository,
         capture_output=True,
-        text=True,
         check=False,
     )
     if completed.returncode != 0:
-        raise TrackingCheckError(f"git ls-files failed: {completed.stderr.strip()}")
-    return [line for line in completed.stdout.splitlines() if line]
+        raise TrackingCheckError(
+            f"git ls-files failed: {completed.stderr.decode().strip()}"
+        )
+    return [
+        path.decode("utf-8", errors="surrogateescape")
+        for path in completed.stdout.split(b"\0")
+        if path
+    ]
 
 
 def require_witness_directory_ignored(*, repository: Path) -> None:
