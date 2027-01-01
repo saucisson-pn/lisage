@@ -151,6 +151,35 @@ rewritable for exactly this contract - and history surgery is the
 rework session's act alone (ADR-0025), never a loop session's;
 `daily` and `main` never are.
 
+## Coverage matrices
+
+The structural coverage matrix
+(`docs/coverage/structural-coverage-matrix.md`) and the reduction
+matrix (`docs/coverage/reduction-matrix.md`) are **normative artifacts
+and CI controls** (owner directive of 2027-01-01, roadmap amendment
+2.2.3, ADR-0101): `make matrices-check` validates them and runs in
+`make check` and in CI.
+
+- Every claimed family has a coverage row documenting representation,
+  reduction, reconstruction, and a canonicity status. An encoding that
+  hides the graph in arbitrary residues does not satisfy the
+  requirement; a family claimed as covered without its four properties
+  blocks that claim, not independent merges.
+- Every reduction in scope has a matrix row with its semantic
+  condition, positive and negative tests, counterexample, mutation,
+  trace, parameter functions, reversibility contract, operations, and
+  measurements. A reduction in scope without proof, justification, or
+  a measurement record blocks CI; non-applicability is a formal
+  justification recorded in the row, never a silent omission; a
+  disabled rule that makes no test fail reveals a coverage hole.
+- The **dedicated reduction review** reads both matrices with the
+  example catalog and the reversibility contracts, seeking
+  counterexamples. The matrices, the catalog's stratified coverage,
+  family counterexamples, reversibility contracts, non-applicability
+  justifications, canonicity exceptions, and first cost/benefit records
+  are presented to the human in the **G1 package** (after M1, without
+  blocking M2).
+
 ## The developer contract
 
 ### Before writing code

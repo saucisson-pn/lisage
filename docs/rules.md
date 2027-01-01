@@ -237,6 +237,10 @@ pruning pass, it is never graded down (ADR-0026).
       by tests.
 - [ ] Domain logic has property tests (the suite's `property` tier).
 - [ ] No test weakened or deleted to make CI pass.
+- [ ] Every claimed family has a structural coverage row and every
+      reduction in scope a reduction-matrix row (`docs/coverage/`),
+      and `make matrices-check` passes on the diff (owner directive of
+      2027-01-01, roadmap amendment 2.2.3, ADR-0101).
 
 ### 6. HTTP APIs (when the diff exposes or changes one)
 
