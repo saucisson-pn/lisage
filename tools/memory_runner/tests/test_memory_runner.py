@@ -22,12 +22,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from memory_runner import (
+    DEFAULT_LOCK_FILE,
     EXIT_LOCK_REFUSED,
     EXIT_MEMORY_STOP,
+    EXIT_RUNNER_ERROR,
+    RunnerError,
     acquire_lock,
     main,
     process_group_members,
     process_group_rss_bytes,
+    redact_command,
     run_bounded,
 )
 
@@ -236,6 +240,123 @@ class MainTest(unittest.TestCase):
                             os.killpg(int(entry["pgid"]), signal.SIGKILL)
                         except ProcessLookupError:
                             pass
+
+
+def child_pids_of_current_process() -> set[int]:
+    """Return the pids whose parent is this test process."""
+    children: set[int] = set()
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / "stat").read_text(encoding="utf-8")
+        except FileNotFoundError, ProcessLookupError, PermissionError:
+            continue
+        fields = stat[stat.rfind(")") + 1 :].split()
+        if len(fields) >= 2 and int(fields[1]) == os.getpid():
+            children.add(int(entry.name))
+    return children
+
+
+class ContractTest(unittest.TestCase):
+    """The documented contract: literal exit codes and a machine-wide lock."""
+
+    def test_exit_codes_are_the_documented_literals(self) -> None:
+        self.assertEqual(EXIT_LOCK_REFUSED, 2)
+        self.assertEqual(EXIT_MEMORY_STOP, 3)
+        self.assertEqual(EXIT_RUNNER_ERROR, 4)
+
+    def test_default_lock_file_is_machine_wide(self) -> None:
+        self.assertTrue(DEFAULT_LOCK_FILE.is_absolute())
+
+
+class RedactionTest(unittest.TestCase):
+    """Recorded commands never carry secrets."""
+
+    def test_redact_command_hides_flag_values_and_url_credentials(self) -> None:
+        redacted = redact_command(
+            command=[
+                "prog",
+                "--api-key",
+                "DUMMY_SECRET",
+                "--url",
+                "https://user:DUMMY_SECRET@example.invalid/repo",
+                "plain",
+            ]
+        )
+        joined = " ".join(redacted)
+        self.assertNotIn("DUMMY_SECRET", joined)
+        self.assertIn("<redacted>", joined)
+        self.assertIn("plain", joined)
+        self.assertIn("--api-key", joined)
+
+    def test_start_event_redacts_secrets_in_the_record_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            record_file = root / "events.jsonl"
+            exit_code = main(
+                arguments=[
+                    "--cap-mib",
+                    "256",
+                    "--lock-file",
+                    str(root / "lock"),
+                    "--record-file",
+                    str(record_file),
+                    "--",
+                    sys.executable,
+                    "-c",
+                    "pass",
+                    "--api-key",
+                    "DUMMY_SECRET",
+                ]
+            )
+            self.assertEqual(exit_code, 0)
+            recorded = record_file.read_text(encoding="utf-8")
+            self.assertNotIn("DUMMY_SECRET", recorded)
+            self.assertIn("<redacted>", recorded)
+
+
+class CleanupOnFailureTest(unittest.TestCase):
+    """No process of the group outlives the run, even on failure."""
+
+    def test_group_is_stopped_when_recording_fails(self) -> None:
+        before = child_pids_of_current_process()
+
+        def failing_sink(event: str, fields: dict[str, object]) -> None:
+            raise OSError("record sink failed")
+
+        with self.assertRaises(OSError):
+            run_bounded(
+                command=[sys.executable, "-c", "import time; time.sleep(30)"],
+                cap_mib=256,
+                record_event=failing_sink,
+            )
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            if not (child_pids_of_current_process() - before):
+                break
+            time.sleep(0.05)
+        self.assertEqual(child_pids_of_current_process() - before, set())
+
+
+class InputValidationTest(unittest.TestCase):
+    """Invalid monitoring parameters are refused before any spawn."""
+
+    def test_invalid_parameters_raise_runner_error(self) -> None:
+        capture = EventCapture()
+        for overrides in (
+            {"cap_mib": 0},
+            {"cap_mib": 256, "poll_interval_seconds": 0.0},
+            {"cap_mib": 256, "soft_fraction": 0.0},
+            {"cap_mib": 256, "soft_fraction": 1.5},
+            {"cap_mib": 256, "grace_seconds": -1.0},
+        ):
+            with self.assertRaises(RunnerError, msg=str(overrides)):
+                run_bounded(
+                    command=[sys.executable, "-c", "pass"],
+                    record_event=capture.record,
+                    **overrides,
+                )
 
 
 if __name__ == "__main__":

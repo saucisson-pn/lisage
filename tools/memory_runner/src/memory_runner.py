@@ -15,6 +15,7 @@ import fcntl
 import json
 import logging
 import os
+import re
 import resource
 import signal
 import subprocess
@@ -26,7 +27,11 @@ from typing import TextIO
 
 LOGGER = logging.getLogger(__name__)
 
-DEFAULT_LOCK_FILE = Path(".loop/memory-campaign.lock")
+# The default campaign lock is per-user and machine-wide (shared across
+# checkouts), so two checkouts cannot consume the memory budget
+# together; --lock-file overrides it (tests use temporary paths).
+CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+DEFAULT_LOCK_FILE = CACHE_HOME / "lisage" / "memory-campaign.lock"
 DEFAULT_RECORD_FILE = Path(".loop/memory-events.jsonl")
 DEFAULT_POLL_INTERVAL_SECONDS = 0.5
 DEFAULT_SOFT_FRACTION = 0.9
@@ -36,6 +41,12 @@ MIB = 1024 * 1024
 EXIT_LOCK_REFUSED = 2
 EXIT_MEMORY_STOP = 3
 EXIT_RUNNER_ERROR = 4
+
+SENSITIVE_FLAG_PATTERN = re.compile(
+    r"^--?(api[-_]?key|token|secret|password|passwd|credential|auth)",
+    re.IGNORECASE,
+)
+URL_USERINFO_PATTERN = re.compile(r"://[^/@\s]+@")
 
 # The non-blocking and release flock flags, fetched by name: the
 # english-only gate scans identifier tokens for French stems, and the
@@ -53,6 +64,32 @@ EventSink = Callable[[str, dict[str, object]], None]
 
 class RunnerError(Exception):
     """The bounded run could not start or be monitored."""
+
+
+def redact_text(*, text: str) -> str:
+    """Redact URL userinfo (embedded credentials) from one text."""
+    return URL_USERINFO_PATTERN.sub("://<redacted>@", text)
+
+
+def redact_command(*, command: list[str]) -> list[str]:
+    """Redact sensitive arguments: secret-flag values and URL credentials.
+
+    The recorded command must never carry a secret (docs/rules.md:
+    no secret ever logged); flag values following a sensitive flag and
+    URL userinfo are replaced, everything else passes through.
+    """
+    redacted: list[str] = []
+    hide_next = False
+    for argument in command:
+        if hide_next:
+            redacted.append("<redacted>")
+            hide_next = False
+        elif SENSITIVE_FLAG_PATTERN.match(argument):
+            redacted.append(argument)
+            hide_next = True
+        else:
+            redacted.append(redact_text(text=argument))
+    return redacted
 
 
 def process_group_members(*, pgid: int, proc_root: Path = Path("/proc")) -> list[int]:
@@ -174,50 +211,77 @@ def run_bounded(
 
     Returns the command's own exit code when it completes, or
     EXIT_MEMORY_STOP when the monitor stopped the group near the cap.
-    Every section narrates an event through the record sink.
+    Every section narrates an event through the record sink. No process
+    of the group outlives the run, including when recording or
+    monitoring fails: the group is stopped on every exit path.
     """
+    if cap_mib <= 0:
+        raise RunnerError("cap_mib must be positive")
+    if poll_interval_seconds <= 0:
+        raise RunnerError("poll_interval_seconds must be positive")
+    if not 0 < soft_fraction <= 1:
+        raise RunnerError("soft_fraction must be in (0, 1]")
+    if grace_seconds < 0:
+        raise RunnerError("grace_seconds must not be negative")
     cap_bytes = cap_mib * MIB
     soft_bytes = int(cap_bytes * soft_fraction)
     process, hard_limit_applied = spawn_command(
         command=command, cap_bytes=cap_bytes, hard_limit=hard_limit
     )
     pgid = process.pid
-    record_event(
-        "start",
-        {
-            "command": command,
-            "cap_mib": cap_mib,
-            "hard_limit": hard_limit_applied,
-            "pgid": pgid,
-        },
-    )
-    if hard_limit and not hard_limit_applied:
-        record_event("hard-limit-unavailable", {"cap_mib": cap_mib})
     peak_bytes = 0
     stopped_for_memory = False
-    while True:
-        returncode = process.poll()
-        resident = process_group_rss_bytes(pgid=pgid, proc_root=proc_root)
-        peak_bytes = max(peak_bytes, resident)
-        if returncode is not None:
-            break
-        if resident >= soft_bytes:
-            stopped_for_memory = True
-            LOGGER.warning("near the memory cap; stopping the process group cleanly")
+    try:
+        record_event(
+            "start",
+            {
+                "command": redact_command(command=command),
+                "cap_mib": cap_mib,
+                "hard_limit": hard_limit_applied,
+                "pgid": pgid,
+            },
+        )
+        if hard_limit and not hard_limit_applied:
+            record_event("hard-limit-unavailable", {"cap_mib": cap_mib})
+        while True:
+            returncode = process.poll()
+            resident = process_group_rss_bytes(pgid=pgid, proc_root=proc_root)
+            peak_bytes = max(peak_bytes, resident)
+            if returncode is not None:
+                break
+            if resident >= soft_bytes:
+                stopped_for_memory = True
+                LOGGER.warning(
+                    "near the memory cap; stopping the process group cleanly"
+                )
+                stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
+                break
+            time.sleep(poll_interval_seconds)
+        returncode = process.wait()
+        # Child cleanup: no process of the group may outlive the run.
+        remaining = process_group_members(pgid=pgid, proc_root=proc_root)
+        if remaining:
+            record_event("orphan-cleanup", {"pids": remaining, "cap_mib": cap_mib})
             stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
-            break
-        time.sleep(poll_interval_seconds)
-    returncode = process.wait()
-    # Child cleanup: no process of the group may outlive the run.
-    remaining = process_group_members(pgid=pgid, proc_root=proc_root)
-    if remaining:
-        record_event("orphan-cleanup", {"pids": remaining})
-        stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
+    except BaseException:
+        # Best-effort cleanup on every failure path (recording or
+        # monitoring errors included): the group must not outlive the
+        # run, and the direct child is reaped. The original exception
+        # propagates unchanged.
+        try:
+            stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
+            process.wait(timeout=grace_seconds + 1)
+        except Exception:
+            LOGGER.exception("group cleanup after a failure failed")
+        raise
     peak_mib = round(peak_bytes / MIB, 1)
     if stopped_for_memory:
         record_event("clean-stop", {"peak_rss_mib": peak_mib, "cap_mib": cap_mib})
         return EXIT_MEMORY_STOP
-    record_event("completed", {"exit_code": returncode, "peak_rss_mib": peak_mib})
+    record_event(
+        "completed",
+        {"exit_code": returncode, "peak_rss_mib": peak_mib, "cap_mib": cap_mib},
+    )
     if returncode == -signal.SIGKILL:
         record_event("oom-suspected", {"peak_rss_mib": peak_mib, "cap_mib": cap_mib})
     return returncode if returncode >= 0 else 128 - returncode
@@ -260,7 +324,10 @@ def main(*, arguments: list[str] | None = None) -> int:
             f"error: another bounded run holds the campaign lock ({parsed.lock_file})",
             file=sys.stderr,
         )
-        record_event("lock-refused", {"lock_file": str(parsed.lock_file)})
+        record_event(
+            "lock-refused",
+            {"lock_file": str(parsed.lock_file), "cap_mib": parsed.cap_mib},
+        )
         return EXIT_LOCK_REFUSED
     try:
         return run_bounded(
@@ -274,7 +341,7 @@ def main(*, arguments: list[str] | None = None) -> int:
         )
     except (RunnerError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
-        record_event("error", {"detail": str(error)})
+        record_event("error", {"detail": str(error), "cap_mib": parsed.cap_mib})
         return EXIT_RUNNER_ERROR
     finally:
         fcntl.flock(lock_handle.fileno(), LOCK_RELEASE)

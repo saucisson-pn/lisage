@@ -43,9 +43,12 @@ after any host configuration change):
 
 - **Reserved headroom: 2.5 GiB** - WSL2 system, Windows-side services,
   and the agent's own processes.
-- **Global heavy-work budget: 6 GiB** - at most one heavy job family
-  consumes this at any moment; with 7.81 GiB measured available, this
-  keeps at least 1.8 GiB of margin below the measured availability.
+- **Global heavy-work budget: 5 GiB** - at most one heavy job family
+  consumes this at any moment. The arithmetic is checked against the
+  measured availability: 7.81 GiB available minus the 2.5 GiB headroom
+  leaves 5.31 GiB usable, so the 5 GiB budget keeps a 0.31 GiB margin
+  below the usable remainder (headroom + budget = 7.5 GiB <= 7.81 GiB
+  available).
 - **Per-job cap: 4 GiB default** - below the global budget so the
   runner, the system, and file caches keep room; raised or lowered per
   job only from a measured job peak, with the reason recorded.
@@ -71,16 +74,25 @@ safeguards; `make run-bounded CAP_MIB=<n> CMD=<command>` wraps it.
   memory; at the soft threshold (90% of the cap by default) it stops
   the group cleanly - SIGTERM, grace period, then SIGKILL - and exits
   with the distinct code 3.
-- **Child cleanup**: no process of the group may outlive the run;
-  survivors are killed and an `orphan-cleanup` event is recorded.
-- **Campaign lock**: an exclusive `flock` on
-  `.loop/memory-campaign.lock` refuses a second concurrent bounded run
-  (exit code 2, `lock-refused` event) - two campaigns can never consume
-  the budget together.
+- **Child cleanup**: no process of the group may outlive the run, on
+  every exit path - including recording or monitoring failures, where
+  the group is stopped best-effort and the direct child reaped before
+  the error propagates; survivors on the normal path are killed and an
+  `orphan-cleanup` event is recorded.
+- **Campaign lock**: an exclusive `flock` on the default lock file
+  (`$XDG_CACHE_HOME/lisage/memory-campaign.lock`, or
+  `~/.cache/lisage/memory-campaign.lock`) refuses a second concurrent
+  bounded run (exit code 2, `lock-refused` event). The default path is
+  per-user and **machine-wide** - shared across checkouts - so two
+  checkouts cannot consume the budget together; `--lock-file`
+  overrides it (tests use temporary paths).
 - **OOM recording**: every run appends JSON-lines events to
   `.loop/memory-events.jsonl` (`start`, `completed`, `clean-stop`,
   `oom-suspected` when the command dies by SIGKILL, `orphan-cleanup`,
-  `lock-refused`, `error`), each with the cap and the peak RSS.
+  `lock-refused`, `error`). Every event carries the cap (`cap_mib`);
+  events emitted once sampling has begun also carry the peak RSS
+  (`peak_rss_mib`). The recorded command is redacted: secret-flag
+  values and URL credentials never appear in the record.
 
 ## Benchmark recording duties
 
