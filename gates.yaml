@@ -1,0 +1,75 @@
+# Gate activation manifest (ADR-0012).
+# Gate catalog and shared data formats: docs/gates.md
+# Repository role for the decision series (docs/rules.md): the template
+# carries only template decisions (0001-0099); an instance commits only
+# its own, from 0100 upward. The adr-sequence gate reads this flat key.
+role: instance
+# Environments of this repository. An instance declares any subset;
+# this instance declares python (the driver tooling environment).
+platform:
+  repository: saucisson/platform
+  # Registry commit this repository consumes. `pending` until the
+  # platform repository exists; consuming a shared domain while
+  # pending is frozen (ADR-0010). Pin sync: see platform-lock.txt.
+  pin: pending
+
+environments: [python]
+
+gates:
+  - id: english-only
+    flavor: agnostic
+    enabled: true
+  - id: adr-sequence
+    flavor: agnostic
+    enabled: true
+  - id: ruff-lint
+    flavor: agnostic
+    enabled: true
+  - id: ruff-format
+    flavor: agnostic
+    enabled: true
+  - id: mypy-strict
+    flavor: python
+    enabled: false
+    reason: No Python product code yet; the catalog command targets the
+      template's tools/gabarit paths. Activates with the first product
+      issue, with the command overridden to the instance's product
+      paths (ADR-0012).
+  - id: import-linter-onion
+    flavor: python
+    enabled: false
+    reason: No Python product code yet; the onion contract applies to
+      the product sources. Activates with the first product issue
+      (ADR-0012).
+  - id: pytest-coverage-floor
+    flavor: python
+    enabled: false
+    reason: No product code or tests yet; the floor applies to an
+      instance's product code (ADR-0004). Activates with the first
+      product issue.
+  - id: gitleaks
+    flavor: agnostic
+    enabled: true
+  - id: pip-audit
+    flavor: python
+    enabled: true
+  - id: n2-license
+    flavor: python
+    enabled: true
+  - id: n2-license-node
+    flavor: react
+    enabled: false
+    reason: No react front in the instance; the flavor activates on
+      the first react front (ADR-0012).
+  - id: platform-pin-verify
+    flavor: python
+    enabled: false
+    reason: The platform registry does not exist yet; saucisson/platform
+      is the next repository to bootstrap (ADR-0010). Enabling this gate
+      is the first work item after it exists.
+  - id: root-inventory
+    flavor: agnostic
+    enabled: true
+  - id: conflict-markers
+    flavor: agnostic
+    enabled: true

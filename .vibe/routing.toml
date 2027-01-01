@@ -1,0 +1,105 @@
+# Session model routing (ADR-0014): label-driven, deterministic, data.
+#
+# Profiles refer to the [[models]] aliases of .vibe/config.toml; the
+# label lists are the instance's vocabulary: an instance adapts these
+# lists (and may add profiles) in its instance adaptation ADR.
+# Profile and alias names describe the work, not a model size or effort.
+
+[profiles.architect]
+model = "architect"
+thinking = "max"
+
+[profiles.developer]
+model = "developer"
+thinking = "high"
+
+# Portable preset for instance adaptations; the template has no research driver.
+[profiles.researcher]
+model = "researcher"
+thinking = "max"
+
+[profiles.rework]
+model = "rework"
+thinking = "high"
+
+[profiles.reviewer-commit]
+model = "reviewer-commit"
+thinking = "medium"
+
+[profiles.reviewer-pr]
+model = "reviewer-pr"
+thinking = "high"
+
+# Used directly by .vibe/agents/reviewer.toml, not by the scripted walk.
+[profiles.reviewer-interactive]
+model = "reviewer-interactive"
+thinking = "medium"
+
+[profiles.mechanical]
+model = "mechanical"
+thinking = "off"
+
+# "off" (alias mechanical), not "low": mistral-small-latest accepts no
+# reasoning effort between off and high - "low" crashes the session.
+
+[session]
+# Hard labels force the hard profile: a one-way floor, never downgraded.
+hard_profile = "architect"
+hard_labels = [
+    "area:kernel",
+    "area:auth",
+    "type:adr",
+    "type:migration",
+    "priority:high",
+    "needs-human",
+]
+# Mechanical labels select the mechanical profile when no hard label is present.
+mechanical_profile = "mechanical"
+mechanical_labels = ["area:devops", "area:content", "type:harness"]
+# Everything else routes to the developer profile.
+default_profile = "developer"
+
+[rework]
+# Optional developer-family route; absence preserves unrouted behavior.
+profile = "rework"
+
+[review]
+# The review is the merge gate: hard labels or hard paths force the review
+# profile, and only a pull request whose EVERY touched path matches the
+# mechanical patterns reviews on the cheap profile - doubt stays on the
+# review profile. Commit/batch/birth use reviewer-commit; composition uses
+# reviewer-pr. Owner directive of 2027-01-01 (draft ADR-0028): both reviewer
+# profiles now ride Mistral 5 Flash, so A8 family diversity is suspended;
+# REVIEWER_MODEL still overrides and may restore a different family for
+# consequential changes. Commit low is the Flash cheap tier (Flash has no
+# medium); composition high sees the whole walk. Legacy core_profile
+# remains valid.
+commit_profile = "reviewer-commit"
+composition_profile = "reviewer-pr"
+mechanical_profile = "mechanical"
+hard_labels = [
+    "area:kernel",
+    "area:auth",
+    "type:adr",
+    "type:migration",
+    "priority:high",
+    "needs-human",
+]
+hard_path_patterns = [
+    "src/domain/*",
+    "src/application/*",
+    "server/*",
+    "auth*",
+    "*migration*",
+    ".github/workflows/*",
+]
+mechanical_path_patterns = [
+    "docs/*",
+    "*.md",
+    ".github/*",
+    "*.toml",
+    "*.json",
+    "*.yaml",
+    "*.yml",
+    "*.lock",
+]

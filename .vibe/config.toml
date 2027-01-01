@@ -1,0 +1,142 @@
+# ---------------------------------------------------------------------------
+# Session defaults. The approval policy deliberately does NOT live here:
+# Vibe ignores default_approval_policy (set directly or via a policy name
+# in default_agent) in a project's .vibe/config.toml - only the user config
+# (~/.vibe/config.toml or ~/.vibe/config.d/), the organization's config, or
+# VIBE_DEFAULT_APPROVAL_POLICY can set it. The owner decision of 2026-12-05
+# (issue #123 review arbitration) therefore lives in the user config, and
+# every session starts as if --agent=auto-approve had been passed.
+#
+# Trust cannot live here either: it gates whether this .vibe/ directory is
+# loaded at all. Persist it once per checkout (trust dialog or
+# /trusted-folders, stored in ~/.vibe/trusted_folders.toml), or keep --trust
+# on headless invocations - it trusts for the invocation only, and
+# programmatic mode never prompts.
+#
+# Under auto-approve the bash allowlist is inert (the policy approves what is
+# not denied) and this file carries none, so ask-mode sessions fall back to
+# the built-in read-only default list. The denylist is the only rule that
+# still refuses - and it REPLACES the default interactive-commands list, so
+# the entries below are the only hard blocks on this machine.
+# ---------------------------------------------------------------------------
+
+outside_workdir = "deny"
+applied_migrations = [
+    "bash_read_only_defaults_v1",
+]
+
+[tools.bash]
+permission = "ask"
+denylist = [
+    "sudo",
+    "rm -rf /",
+]
+
+# ---------------------------------------------------------------------------
+# Role-bound model presets (ADR-0014, amended by draft ADR-0028): aliases
+# name work, not size/effort. Each binds one provider model and thinking
+# value; routing, agents and cost exports use aliases, never provider IDs
+# (issues #111, #112).
+#
+#   architect            Flash max   hard design and ADR work
+#   developer            Flash high  default implementation
+#   researcher           Flash max   portable; no template driver yet
+#   rework               Flash high  history re-carving
+#   reviewer-commit      Flash low   commit/batch/birth reviews
+#   reviewer-pr          Flash high  whole-PR composition
+#   reviewer-interactive Flash low   human-run read-only reviews
+#   mechanical           Small 4 off label/path-routed chores
+#
+# Owner directive of 2027-01-01: Mistral 5 Flash everywhere except
+# mechanical, so the reviewer roles move off Large 4 and rule A8 (family
+# diversity between developer and reviewer) is suspended - see draft
+# ADR-0028 for the trade-off and the REVIEWER_MODEL escape hatch. Flash has
+# no medium effort, so commit/interactive reviews map medium to low (the cheap
+# tier); composition stays high. Flash max suits open-ended multi-step work.
+#
+# Efforts verified against the live model list on 2026-12-20: Flash
+# low/high/max; Small 4 none/high (CLI off).
+# Prices are USD/M tokens from https://docs.mistral.ai/inference/pricing
+# (retrieved 2026-12-20; refresh duty). Small 4 has no published cached rate.
+# Nano awaits mechanical overhead measurements. Preview IDs and CLI spellings
+# require the ADR-0014 /model pre-run check.
+# ---------------------------------------------------------------------------
+
+[[models]]
+name = "mistral-5-flash"
+provider = "mistral"
+alias = "architect"
+display_name = "Mistral 5 Flash (architect, thinking max)"
+thinking = "max"
+input_price = 0.21
+cached_input_price = 0.025
+output_price = 0.6
+
+[[models]]
+name = "mistral-5-flash"
+provider = "mistral"
+alias = "developer"
+display_name = "Mistral 5 Flash (developer, thinking high)"
+thinking = "high"
+input_price = 0.21
+cached_input_price = 0.025
+output_price = 0.6
+
+[[models]]
+name = "mistral-5-flash"
+provider = "mistral"
+alias = "researcher"
+display_name = "Mistral 5 Flash (researcher, thinking max)"
+thinking = "max"
+input_price = 0.21
+cached_input_price = 0.025
+output_price = 0.6
+
+[[models]]
+name = "mistral-5-flash"
+provider = "mistral"
+alias = "rework"
+display_name = "Mistral 5 Flash (rework, thinking high)"
+thinking = "high"
+input_price = 0.21
+cached_input_price = 0.025
+output_price = 0.6
+
+[[models]]
+name = "mistral-5-flash"
+provider = "mistral"
+alias = "reviewer-commit"
+display_name = "Mistral 5 Flash (commit reviewer, thinking low)"
+thinking = "low"
+input_price = 0.21
+cached_input_price = 0.025
+output_price = 0.6
+
+[[models]]
+name = "mistral-5-flash"
+provider = "mistral"
+alias = "reviewer-pr"
+display_name = "Mistral 5 Flash (PR reviewer, thinking high)"
+thinking = "high"
+input_price = 0.21
+cached_input_price = 0.025
+output_price = 0.6
+
+[[models]]
+name = "mistral-5-flash"
+provider = "mistral"
+alias = "reviewer-interactive"
+display_name = "Mistral 5 Flash (interactive reviewer, thinking low)"
+thinking = "low"
+input_price = 0.21
+cached_input_price = 0.025
+output_price = 0.6
+
+[[models]]
+name = "mistral-small-latest"
+provider = "mistral"
+alias = "mechanical"
+display_name = "Mistral Small 4 (mechanical, thinking off)"
+thinking = "off"
+input_price = 0.15
+output_price = 0.6
