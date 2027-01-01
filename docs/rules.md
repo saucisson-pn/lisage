@@ -331,7 +331,9 @@ configurations, provenance, naming, and the WSL2 memory budget). The
 two specialized passes run as isolated headless sessions over a frozen
 bundle of the head (`make review-semantic PR=N`,
 `make review-experimental PR=N`), record their verdicts under
-`.review/passes/`, and gate `make merge-pr` together with CI.
+`.review/passes/`, and gate `make merge-pr` together with CI. Bot pull
+requests keep their review-free merge class (ADR-0005 amendment); the
+pass gate skips them with a recorded reason.
 
 ### Context isolation
 

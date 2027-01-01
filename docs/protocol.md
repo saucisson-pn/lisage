@@ -157,7 +157,10 @@ every applicable pass holds a green record on the current head SHA -
 the semantic pass applies to every pull request, the experimental pass
 when the diff touches experimental claims. A pull request merges into
 `daily` only if CI and all applicable passes are green; the passes are
-isolated sessions, never additional human interactions.
+isolated sessions, never additional human interactions. Bot pull
+requests (Dependabot, gabarit template updates) keep their review-free
+merge class (ADR-0005 amendment, owner directive of 2026-12-11): the
+pass gate skips them with a recorded reason.
 
 When the incremental review walk (`GABARIT_INCREMENTAL_REVIEW`,
 ADR-0021) stops at a commit carrying findings, the fix lands in

@@ -58,9 +58,13 @@ modified.
   commit headlines, and the prompt plus a session manifest - and
   launches one isolated headless `vibe` session over it
   (`make review-semantic PR=N`, `make review-experimental PR=N`).
-- Verdicts are parsed fail-closed: a missing or malformed verdict block
-  is an **inconclusive** pass (exit 3), never a green one. Records land
-  in `.review/passes/<PR>-<pass>-<head-sha>.json` (ignored directory).
+- Verdicts are parsed fail-closed: a missing, malformed, or
+  contradictory verdict block is an **inconclusive** pass (exit 3),
+  never a green one; a green verdict requires an empty findings list;
+  a nonzero session exit is inconclusive regardless of its output.
+  Records land in `.review/passes/<PR>-<pass>-<head-sha>.json`
+  (ignored directory) and count only when their content matches the
+  expected PR, pass, and head.
 - Applicability: the semantic pass applies to every pull request; the
   experimental pass applies when the diff touches experimental claims
   (benchmarks, witnesses, catalogs, matrices, memory budgets).
@@ -68,6 +72,9 @@ modified.
   every applicable pass must hold a green record for the current head
   SHA; the wrapper refuses before delegating to the pinned
   `gabarit merge-pr` driver otherwise. The driver is not modified.
+  Bot pull requests (Dependabot, gabarit template updates) keep their
+  review-free merge class (ADR-0005 amendment, owner directive of
+  2026-12-11): the gate skips them with a recorded reason.
 - The R8 bundle exclusion (engineering rules) binds the per-commit code
   review walk only; the semantic pass reads tests by design - a
   separate pass with its own frozen bundle, not an enlargement of the

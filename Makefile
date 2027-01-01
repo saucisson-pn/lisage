@@ -13,7 +13,7 @@ PARENT ?= ..
 .PHONY: help install english-only adr-sequence audit-cards labels gates check-fast check \
         security day-start review review-commit pipeline merge-pr sync-main verify-protection \
         probe-merge loop loop-pool fetch-witnesses tools-test run-bounded matrices-check \
-        review-semantic review-experimental clean
+        witnesses-check review-semantic review-experimental clean
 
 help: ## List available targets with their description.
 	@grep --extended-regexp '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -42,7 +42,7 @@ gates: ## Run every activated gate through the local runner (issue #191).
 check-fast: ## Run the fast tier of the local machine gate (issue #191).
 	$(GABARIT) gates --tier fast
 
-check: english-only adr-sequence matrices-check check-fast ## Full quality gate of the seed; the product chain lands with the first product issue.
+check: english-only adr-sequence matrices-check witnesses-check tools-test check-fast ## Full quality gate: every local control, including the tool suites and the witness tracking control.
 
 security: ## Secret scan of the whole history (gitleaks, ADR-0004).
 	gitleaks git --no-banner --redact .
@@ -95,6 +95,9 @@ tools-test: ## Run the stdlib unittest suites of the instance tools (ADR-0102).
 
 matrices-check: ## Validate the normative coverage matrices (docs/coverage/, amendment 2.2.3).
 	$(UV) run python tools/matrices/src/check_matrices.py
+
+witnesses-check: ## Refuse any tracked path under .witnesses/ (docs/witnesses.md, amendment 2.2.7).
+	$(UV) run python tools/witnesses/src/check_witness_tracking.py
 
 run-bounded: ## Run CMD under the bounded-memory runner: make run-bounded CAP_MIB=4096 CMD="..." (docs/wsl2-runbook.md).
 	$(UV) run python tools/memory_runner/src/memory_runner.py --cap-mib $(CAP_MIB) -- $(CMD)
