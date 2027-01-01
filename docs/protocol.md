@@ -75,7 +75,11 @@ works" and "the product is updated".
    walk or its worklog card, the record posted on the daily-to-main
    pull request, ADR-0016), and merges `daily` into `main` - by the
    GitHub merge button, or by an explicit order to the agent
-   (`make sync-main PR=N MERGE=1`).
+   (`make sync-main PR=N MERGE=1`) - at milestone and release
+   boundaries under the grouped cadence ("How `main` moves" below);
+   on ordinary days the audit and the freeze happen without a `main`
+   merge (owner directive of 2027-01-01, roadmap amendment 2.2.6,
+   ADR-0101).
 5. **Mutation testing** runs on `daily` at EOD (`make mutate`,
    workflow `mutation.yml`) - surviving mutants become issues.
 
@@ -347,7 +351,12 @@ cannot answer its question ends in the honest blocked state with a
 Everything lands in `daily`; `main` receives nothing else. Template
 syncs and hotfixes are pull requests into `daily` like any other
 change, and the day's reviewed work reaches `main` through the
-coverage-proven sync (ADR-0016). The branches therefore never
+coverage-proven sync (ADR-0016). Merges into `main` are **grouped at
+milestones and releases** while `daily` advances continuously: the
+human audits a grouped package of evidence instead of following every
+daily merge (owner directive of 2027-01-01, roadmap amendment 2.2.6,
+ADR-0101). Merge authority is unchanged - `main` is merged by the
+human only. The branches therefore never
 diverge:
 
 - `daily` is never rewritten and never force-pushed: with nothing

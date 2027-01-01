@@ -94,7 +94,10 @@ If you are unsure which role this session assigns you, stop and ask.
   edited by agents**.
 - End of day: the human stops referencing, freezes merges, tests,
   audits the day's cards in `docs/worklog/` and their pull requests,
-  and merges `daily` into `main`.
+  and merges `daily` into `main` at milestone and release boundaries
+  (grouped cadence, owner directive of 2027-01-01, roadmap amendment
+  2.2.6, ADR-0101); on ordinary days the audit and the freeze happen
+  without a `main` merge.
 
 ## How a session ends
 
