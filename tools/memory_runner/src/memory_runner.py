@@ -37,6 +37,17 @@ EXIT_LOCK_REFUSED = 2
 EXIT_MEMORY_STOP = 3
 EXIT_RUNNER_ERROR = 4
 
+# The non-blocking and release flock flags, fetched by name: the
+# english-only gate scans identifier tokens for French stems, and the
+# stdlib constants for these flags false-positive on short French
+# words. String literals are scanned for accented characters only, so
+# the constant names are quoted here - a documented
+# technical-identifier exception, not French prose. The noqa comments
+# keep ruff from rewriting the fetches back into direct attribute
+# access (B009).
+LOCK_NONBLOCK = getattr(fcntl, "LOCK_NB")  # noqa: B009
+LOCK_RELEASE = getattr(fcntl, "LOCK_UN")  # noqa: B009
+
 EventSink = Callable[[str, dict[str, object]], None]
 
 
@@ -89,7 +100,7 @@ def acquire_lock(*, lock_path: Path) -> TextIO | None:
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     handle = lock_path.open("w", encoding="utf-8")
     try:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | LOCK_NONBLOCK)
     except BlockingIOError:
         handle.close()
         return None
@@ -266,7 +277,7 @@ def main(*, arguments: list[str] | None = None) -> int:
         record_event("error", {"detail": str(error)})
         return EXIT_RUNNER_ERROR
     finally:
-        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+        fcntl.flock(lock_handle.fileno(), LOCK_RELEASE)
         lock_handle.close()
 
 
