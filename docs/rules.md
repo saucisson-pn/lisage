@@ -259,6 +259,11 @@ pruning pass, it is never graded down (ADR-0026).
       major) needs no escalation (owner directive 2026-12-11,
       issue #202) but must pass the license gate and
       `pip-audit --strict` on the locked graph in CI.
+- [ ] No third-party source code or local patch is tracked: witness
+      clones stay under the ignored `.witnesses/` directory and every
+      added file is original or declared in `docs/witnesses.md`
+      (owner directive of 2027-01-01, roadmap amendment 2.2.7,
+      ADR-0101).
 - [ ] The worklog entry (`docs/worklog/<date>-pr-<N>.md`) is present
       in the pull request's file list - any commit on the branch
       carries it - and its title is coherent with the change; for a

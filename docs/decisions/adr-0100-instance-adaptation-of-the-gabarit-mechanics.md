@@ -59,10 +59,12 @@ issue.
   template's `tools/gabarit` paths); the mutation workflow - not
   copied (nothing to mutate); the react license flavor - disabled (no
   react front).
-- **Template-only, never copied**: the `tools/` tree (ADR-0018), the
-  publish workflow (ADR-0018 instance clause: an instance runs no
-  release machinery), the template's ADRs 0001-0028 and worklog cards,
-  the template's git history.
+- **Template-only, never copied**: the template's `tools/` tree
+  (ADR-0018) - no copy of the drivers ever lives here; original
+  instance tooling under `tools/` is a separate decision
+  (ADR-0102, draft), the publish workflow (ADR-0018 instance clause:
+  an instance runs no release machinery), the template's ADRs
+  0001-0028 and worklog cards, the template's git history.
 - **Pending adaptation**: the `.vibe` routing vocabulary (label lists,
   path patterns, model presets) is copied as scaffold; the instance
   adapts it in a later decision record when the product shape is known

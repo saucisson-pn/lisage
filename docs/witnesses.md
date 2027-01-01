@@ -1,0 +1,73 @@
+# Local witness clones - policy (roadmap amendment 2.2.7)
+
+Owner directive of 2027-01-01, roadmap section 2.2 item 7, recorded in
+ADR-0101 and drafted as ADR-0102. This document is the normative
+policy; the tools that enforce it live in `tools/witnesses/`.
+
+## The rule
+
+**No source code from a third-party tool is committed to lisage or
+incorporated into its tracked sources.** The performance witnesses -
+libsdd, Sylvan, OxiDD, and pnmc for the common application - are
+cloned into `.witnesses/` at the repository root, a directory excluded
+by `.gitignore`. Clones, builds, and local modifications there remain
+outside Git tracking, always.
+
+## What lisage versions
+
+Only original artifacts:
+
+- original scripts and adapters written for lisage;
+- the URL and commit manifest (`tools/witnesses/witnesses-manifest.txt`);
+- configurations and configuration grids;
+- raw measurement results;
+- measurement notes.
+
+No patch containing third-party code is ever committed.
+
+## Fetching and pinning
+
+`make fetch-witnesses` runs `tools/witnesses/src/fetch_witnesses.py`:
+it clones each manifest entry into `.witnesses/<name>`, checks out the
+pinned commit, and verifies the checked-out commit against the
+manifest. Re-running it over an existing clone re-verifies the pin
+instead of re-cloning. A mismatch is a hard error, never a silent
+update: pins change only through a pull request that edits the
+manifest.
+
+The pins current at 2027-01-01 (manifest of record):
+
+| Witness | URL | Pinned commit |
+| ------- | --- | ------------- |
+| libsdd | https://github.com/ahamez/libsdd | `5c3deb43523d062929f169c3d7a301240f0fb811` |
+| Sylvan | https://github.com/trolando/sylvan | `bba8c51494e7dac9a349c7095335b80b2c4398d8` |
+| OxiDD | https://github.com/oxidd/oxidd | `504f5fe1d405cbf23ea46f720119014b584fb467` |
+| pnmc | https://github.com/ahamez/pnmc | `5409057d26d4d2a97cfefdd1bd09ffe6d5a64d57` |
+
+## Local instrumentation
+
+When a witness is instrumented locally, the measurement record states:
+
+- the base commit (the manifest pin);
+- the nature of the modification;
+- the local diff fingerprint (a hash of the local diff);
+- its impact on the measurements.
+
+## Replayability of claims
+
+A final campaign must be replayable from a clean lisage clone using
+only versioned artifacts: public APIs, build options, original
+scripts, or instrumented upstream versions fetched by the manifest.
+Any result that depends on a local patch not replayable that way is
+**exploratory** and supports no final performance claim.
+
+## Controls
+
+- CI runs `tools/witnesses/src/check_witness_tracking.py`, which fails
+  if any path under `.witnesses/` appears in `git ls-files`
+  (fail-closed: the control errors when it cannot run).
+- The review checklist (docs/rules.md, section 7) judges the
+  provenance of every added file.
+- The experimental review pass (roadmap amendment 2.2.2) re-checks
+  file provenance and Git exclusion of the clone directory on every
+  performance pull request.
