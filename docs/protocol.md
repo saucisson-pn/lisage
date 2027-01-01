@@ -140,6 +140,25 @@ The reviewer session never merges: it writes the report; the merge
 driver reads it. If any criterion is unmet, the PR waits: stalled PRs
 are the honest state, silent rule-bending is not.
 
+**Instance addition - the two specialized passes** (owner directive of
+2027-01-01, roadmap amendment 2.2.2, ADR-0103 draft): besides the
+per-commit code review walk, two specialized reviewer passes run as
+isolated headless sessions over a frozen bundle of the pull request
+head - the **semantic review** (specification, tests, coverage
+matrices, reversibility contracts, counterexamples; it reads tests,
+which the R8 bundle exclusion hides from the per-commit walk) and the
+**experimental review** (catalogs, cost/benefit records, comparability
+matrices, witness configurations, provenance, naming, WSL2 memory
+budget). `make review-semantic PR=N` and `make review-experimental
+PR=N` run them; their verdicts are recorded under `.review/passes/`
+and parsed fail-closed (an unparseable verdict is inconclusive, never
+green). `make merge-pr` refuses before delegating to the driver unless
+every applicable pass holds a green record on the current head SHA -
+the semantic pass applies to every pull request, the experimental pass
+when the diff touches experimental claims. A pull request merges into
+`daily` only if CI and all applicable passes are green; the passes are
+isolated sessions, never additional human interactions.
+
 When the incremental review walk (`GABARIT_INCREMENTAL_REVIEW`,
 ADR-0021) stops at a commit carrying findings, the fix lands in
 that commit itself: amend it, rebase the descendants on it,

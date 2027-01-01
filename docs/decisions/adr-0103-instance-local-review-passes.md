@@ -1,0 +1,97 @@
+# ADR-0103: Instance-local semantic and experimental review passes
+
+- Status: draft (date-opened: 2027-01-01; acceptance per ADR-0011)
+- Date: 2027-01-01
+- Drafted at: the constitution-amendments pull request, on the owner
+  directive of 2027-01-01 (chat) adopting roadmap amendment 2.2.2
+  (ADR-0101). The owner ruled this amendment instance-local to lisage;
+  the shared template and its pinned driver package are untouched.
+
+## Context
+
+The gabarit code review walk (ADR-0006, engineering rule H5/R8) reads
+one commit at a time over a bundle that excludes tests: code and
+documents only. The lisage roadmap makes semantic and experimental
+claims that this walk cannot judge - reduction coverage, reversibility
+contracts, canonicity proofs, benchmark comparability, witness
+configurations, memory budgets. Roadmap amendment 2.2.2 (adopted by the
+owner on 2027-01-01) adds two specialized passes to the Reviewer role:
+a **semantic review** that reads the specification, tests, coverage
+matrices, reversibility contracts, and counterexamples, and an
+**experimental review** that verifies catalogs, cost/benefit records,
+comparability matrices, witness configurations, provenance, naming,
+and the WSL2 memory budget. A pull request merges into `daily` only if
+CI and all applicable passes are green; the passes are isolated Vibe
+Code sessions, not additional human interactions.
+
+The shared review driver lives in the pinned `saucisson-gabarit`
+package (ADR-0018) and is developed in the template repository; the
+owner ruled this amendment instance-local, so the driver itself is not
+modified.
+
+## Options considered
+
+1. Amend the shared template driver to add the passes for every
+   instance. Rejected: the owner ruled the amendment instance-local to
+   lisage; the template's other instances have no semantic matrices or
+   witness campaigns to review.
+2. Run the passes as manual agent sessions on demand, with no record
+   and no merge gate. Rejected: the roadmap requires the passes to
+   gate the merge ("merges into `daily` only if CI and all applicable
+   passes are green"); an unrecorded pass is unverifiable.
+3. Instance-local runner: frozen bundle at the pull request head,
+   headless `vibe` session per pass, JSON verdict parsed fail-closed,
+   records under the ignored `.review/passes/`, and a wrapper that
+   refuses `make merge-pr` before delegating to the pinned driver
+   unless every applicable pass record is green on the current head.
+   Chosen.
+
+## Decision
+
+- Two registered prompts: `.vibe/prompts/semantic-review.md` and
+  `.vibe/prompts/experimental-review.md`, reviewer role, read-only,
+  each ending in a JSON verdict block (`green` or `findings` with
+  `file:line` evidence).
+- `tools/review_passes/src/review_passes.py` (stdlib only) builds a
+  frozen bundle per pass - the repository snapshot at the head SHA
+  (`git archive` of the pulled PR head), the base-to-head diff, the
+  commit headlines, and the prompt plus a session manifest - and
+  launches one isolated headless `vibe` session over it
+  (`make review-semantic PR=N`, `make review-experimental PR=N`).
+- Verdicts are parsed fail-closed: a missing or malformed verdict block
+  is an **inconclusive** pass (exit 3), never a green one. Records land
+  in `.review/passes/<PR>-<pass>-<head-sha>.json` (ignored directory).
+- Applicability: the semantic pass applies to every pull request; the
+  experimental pass applies when the diff touches experimental claims
+  (benchmarks, witnesses, catalogs, matrices, memory budgets).
+- `make merge-pr` first runs the pass gate (`review_passes.py check`):
+  every applicable pass must hold a green record for the current head
+  SHA; the wrapper refuses before delegating to the pinned
+  `gabarit merge-pr` driver otherwise. The driver is not modified.
+- The R8 bundle exclusion (engineering rules) binds the per-commit code
+  review walk only; the semantic pass reads tests by design - a
+  separate pass with its own frozen bundle, not an enlargement of the
+  walk.
+
+## Consequences
+
+- A pull request now needs up to three green review artifacts before
+  `make merge-pr` proceeds: the per-commit walk report, the semantic
+  pass record, and (when applicable) the experimental pass record -
+  plus green CI. The human merge button remains available for the
+  sanctioned exceptions (constitutional files under an approved
+  escalation), where the human merges on the record.
+- Pass sessions consume model tokens; they are isolated sessions with
+  frozen inputs, not interactive human reviews.
+- Isolation is by frozen bundle and read-only prompt, not by an
+  operating-system sandbox: a pass session could in principle write
+  outside its bundle through the shell tool. The session journal
+  (`.review/bundles/.../out/`) is retained for audit; a stronger
+  sandbox is a candidate future hardening, not a claim made here.
+- The experimental pass applicability list is a heuristic over diff
+  paths; a performance claim in an unexpected path could escape it.
+  The semantic pass and the code review walk remain the backstop, and
+  the applicability list is versioned in the runner.
+- Revert cost: low while draft. After acceptance, removing the passes
+  is a new ADR; existing pass records stay as history under
+  `.review/`.

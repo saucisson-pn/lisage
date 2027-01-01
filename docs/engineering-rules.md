@@ -412,6 +412,11 @@ ports-and-adapters ceremony.
   never inflate the size of the commit that carries them, and the
   anchor-test rule itself applies only to bundle-visible files (code
   and documents).
+  Instance carve-out (owner directive of 2027-01-01, roadmap amendment
+  2.2.2, ADR-0103 draft): this bundle exclusion binds the per-commit
+  code review walk (H5) only. The semantic review pass reads tests,
+  specifications, and the coverage matrices by design - a separate
+  pass with its own frozen bundle, not an enlargement of the walk.
   Review locality is the one constraint the whole chain depends on (H3).
 
 ---

@@ -319,6 +319,20 @@ The reviewer reviews; it never modifies code, never merges, and its
 report is a recommendation - the merge decision belongs to the
 codified criteria (`docs/protocol.md`), not to the reviewer.
 
+Three review passes apply (owner directive of 2027-01-01, roadmap
+amendment 2.2.2, ADR-0103 draft): the **per-commit code review walk**
+described below, the **semantic review pass** (`.vibe/prompts/semantic-review.md`;
+reads the specification, tests, coverage matrices, reversibility
+contracts, and counterexamples - it reads tests, which the R8 bundle
+exclusion hides from the per-commit walk), and the **experimental
+review pass** (`.vibe/prompts/experimental-review.md`; verifies
+catalogs, cost/benefit records, comparability matrices, witness
+configurations, provenance, naming, and the WSL2 memory budget). The
+two specialized passes run as isolated headless sessions over a frozen
+bundle of the head (`make review-semantic PR=N`,
+`make review-experimental PR=N`), record their verdicts under
+`.review/passes/`, and gate `make merge-pr` together with CI.
+
 ### Context isolation
 
 The reviewer works with **only**: the pull request goal (the PR

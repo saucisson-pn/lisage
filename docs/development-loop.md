@@ -3,8 +3,10 @@
 Status: proposed with ADR-0027 (draft, opened 2026-12-23).
 
 This document assigns responsibilities inside the existing protocol. It
-does not add a driver, change model routing, or make the portable prompts
-executable. Driver integration is a separate change.
+does not add a shared driver, change model routing, or make the portable
+prompts executable by the template; the instance-local registration of
+the two review passes is recorded separately (ADR-0103 draft, "Portable
+prompt boundary" below). Driver integration is a separate change.
 
 ## Four orthogonal concepts
 
@@ -96,6 +98,14 @@ security design and review, and performance design and review. They are
 portable instructions, not registered driver steps. Operability and
 documentation use the same record and evidence rules when triggered.
 
-A later driver PR must register the selected prompts, pass their frozen
-inputs, store their outputs, and cite the code anchors required by
-ADR-0011 before ADR-0027 can be accepted.
+Instance registration (owner directive of 2027-01-01, roadmap amendment
+2.2.2, ADR-0103 draft): the semantic and experimental review prompts
+(`.vibe/prompts/semantic-review.md`,
+`.vibe/prompts/experimental-review.md`) are registered and executed by
+the instance-local review-pass runner (`tools/review_passes`,
+`make review-semantic PR=N`, `make review-experimental PR=N`) - frozen
+inputs, stored outputs, fail-closed verdicts. The design and
+specialist review prompts above remain portable. The shared template
+driver stays untouched (ADR-0018); a template-level registration of
+the remaining prompts is still a later driver PR, citing the code
+anchors required by ADR-0011 before ADR-0027 can be accepted.
