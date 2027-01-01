@@ -42,6 +42,42 @@ without its four properties blocks that claim, not independent merges.
   kit and the rule-pair tests.
 - **Status**: to-be-specified
 
+## Family: ordered binary decision diagram (`obdd__reference_to_be_verified`)
+
+- **Representation**: to be specified in M1 - the fixed-order
+  instantiation of the binary decision diagram
+  (`bdd__reference_to_be_verified`) family: nodes, arcs, roots,
+  terminals explicit under a fixed variable order.
+- **Reduction**: to be specified in M1 - R-transparent for (k,k) => k
+  and R-share for isomorphic subgraphs, with a normal strategy.
+- **Reconstruction**: to be specified in M1.
+- **Canonicity**: to be proved in M1 for the fixed order - termination,
+  confluence or normal strategy, uniqueness, and sharing correctness
+  in all contexts.
+- **Contexts**: to be specified in M1 - the fixed variable order.
+- **Source**: roadmap glossary; founding reference provisional, to be
+  established in M0 on primary sources.
+- **Counterexample**: to be established in M1 with the rule-pair tests.
+- **Status**: to-be-specified
+
+## Family: reduced ordered binary decision diagram (`robdc__reference_to_be_verified`)
+
+- **Representation**: to be specified in M1 - the reduced fixed-order
+  instantiation of the binary decision diagram
+  (`bdd__reference_to_be_verified`) family (identifier as written in
+  the roadmap glossary).
+- **Reduction**: to be specified in M1 - the full reduction set of the
+  ordered instantiation, with a normal strategy.
+- **Reconstruction**: to be specified in M1.
+- **Canonicity**: to be proved in M1 - normal-form uniqueness and
+  sharing correctness in all contexts for the fixed order.
+- **Contexts**: to be specified in M1 - the fixed variable order and
+  terminal convention.
+- **Source**: roadmap glossary; founding reference provisional, to be
+  established in M0 on primary sources.
+- **Counterexample**: to be established in M1 with the rule-pair tests.
+- **Status**: to-be-specified
+
 ## Family: data decision diagram (`ddd__reference_to_be_verified`)
 
 - **Representation**: to be specified in M0 - initial-scope family per

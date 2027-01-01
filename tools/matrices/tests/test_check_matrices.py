@@ -151,6 +151,23 @@ class MatrixControlTest(unittest.TestCase):
         )
         self.assertTrue(any("vocabulary" in error for error in self.errors()))
 
+    def test_rejects_an_evidence_status_with_placeholder_fields(self) -> None:
+        # A row claiming completed work while its fields still read as
+        # placeholders is refused (roadmap 3.2: unsupported claims
+        # block CI).
+        document = coverage_document(status="implemented").replace(
+            "value of Representation", "to be specified in M1"
+        )
+        self.write_pair(coverage=document, reduction=VALID_REDUCTION)
+        self.assertTrue(any("placeholder" in error for error in self.errors()))
+
+    def test_accepts_an_evidence_status_with_real_fields(self) -> None:
+        self.write_pair(
+            coverage=coverage_document(status="implemented"),
+            reduction=VALID_REDUCTION,
+        )
+        self.assertEqual(self.errors(), [])
+
     def test_rejects_a_duplicate_identifier(self) -> None:
         self.write_pair(
             coverage=VALID_COVERAGE + "\n" + VALID_COVERAGE.split("\n\n", 1)[1],
