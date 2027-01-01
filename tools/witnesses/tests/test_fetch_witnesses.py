@@ -1,0 +1,172 @@
+"""Tests of the witness fetch tool (stdlib unittest, no network).
+
+The "remote" witnesses are local one-commit git repositories created in
+temporary directories: `git clone` accepts a plain path as its URL, so
+every fetch path is exercised without any network access.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from fetch_witnesses import (
+    WitnessError,
+    fetch_witness,
+    fetch_witnesses,
+    load_manifest,
+)
+
+
+def run_git(*, arguments: list[str], cwd: Path) -> str:
+    """Run one git command in the fixture repository."""
+    completed = subprocess.run(
+        ["git", *arguments],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(completed.stderr)
+    return completed.stdout.strip()
+
+
+def commit_file(*, repository: Path, name: str, content: str, message: str) -> str:
+    """Commit one file in the fixture repository; return the commit."""
+    (repository / name).write_text(content, encoding="utf-8")
+    run_git(arguments=["add", name], cwd=repository)
+    run_git(arguments=["commit", "-m", message], cwd=repository)
+    return run_git(arguments=["rev-parse", "HEAD"], cwd=repository)
+
+
+def make_origin(*, directory: Path) -> str:
+    """Create a one-commit git repository; return its HEAD commit."""
+    directory.mkdir(parents=True)
+    run_git(arguments=["init", "-b", "main"], cwd=directory)
+    run_git(arguments=["config", "user.email", "tests@example.invalid"], cwd=directory)
+    run_git(arguments=["config", "user.name", "Tests"], cwd=directory)
+    return commit_file(
+        repository=directory,
+        name="witness.txt",
+        content="witness fixture\n",
+        message="fixture",
+    )
+
+
+class LoadManifestTest(unittest.TestCase):
+    """Manifest parsing accepts valid entries and rejects malformed ones."""
+
+    def setUp(self) -> None:
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary_directory.cleanup)
+        self.root = Path(self.temporary_directory.name)
+        self.manifest = self.root / "manifest.txt"
+
+    def write_manifest(self, *, content: str) -> None:
+        self.manifest.write_text(content, encoding="utf-8")
+
+    def test_parses_entries_and_skips_comments(self) -> None:
+        first = "a" * 40
+        second = "b" * 40
+        self.write_manifest(
+            content=(
+                "# comment line\n"
+                "\n"
+                f"libsdd https://example.invalid/libsdd {first}\n"
+                f"sylvan https://example.invalid/sylvan {second}\n"
+            )
+        )
+        witnesses = load_manifest(manifest_path=self.manifest)
+        self.assertEqual([witness.name for witness in witnesses], ["libsdd", "sylvan"])
+        self.assertEqual(witnesses[0].commit, first)
+        self.assertEqual(witnesses[1].url, "https://example.invalid/sylvan")
+
+    def test_rejects_a_line_with_wrong_field_count(self) -> None:
+        self.write_manifest(content="libsdd https://example.invalid/libsdd\n")
+        with self.assertRaises(WitnessError):
+            load_manifest(manifest_path=self.manifest)
+
+    def test_rejects_a_malformed_commit(self) -> None:
+        self.write_manifest(content="libsdd https://example.invalid/libsdd abc123\n")
+        with self.assertRaises(WitnessError):
+            load_manifest(manifest_path=self.manifest)
+
+    def test_rejects_an_empty_manifest(self) -> None:
+        self.write_manifest(content="# only a comment\n\n")
+        with self.assertRaises(WitnessError):
+            load_manifest(manifest_path=self.manifest)
+
+
+class FetchWitnessesTest(unittest.TestCase):
+    """Fetching clones, checks out the pin, and re-verifies existing clones."""
+
+    def setUp(self) -> None:
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary_directory.cleanup)
+        self.root = Path(self.temporary_directory.name)
+        self.origin = self.root / "origin"
+        self.first_commit = make_origin(directory=self.origin)
+        self.target = self.root / ".witnesses"
+        self.manifest = self.root / "manifest.txt"
+
+    def write_manifest(self, *, commit: str) -> None:
+        self.manifest.write_text(f"fixture {self.origin} {commit}\n", encoding="utf-8")
+
+    def test_clones_and_checks_out_the_pinned_commit(self) -> None:
+        second_commit = commit_file(
+            repository=self.origin,
+            name="witness.txt",
+            content="second revision\n",
+            message="second",
+        )
+        self.assertNotEqual(self.first_commit, second_commit)
+        self.write_manifest(commit=self.first_commit)
+        paths = fetch_witnesses(
+            manifest_path=self.manifest, target_directory=self.target
+        )
+        clone = paths[0]
+        self.assertEqual(clone, self.target / "fixture")
+        head = run_git(arguments=["rev-parse", "HEAD"], cwd=clone)
+        self.assertEqual(head, self.first_commit)
+
+    def test_reverifies_an_existing_clone_without_recloning(self) -> None:
+        self.write_manifest(commit=self.first_commit)
+        fetch_witnesses(manifest_path=self.manifest, target_directory=self.target)
+        marker = self.target / "fixture" / "local-marker.txt"
+        marker.write_text("local build artifact\n", encoding="utf-8")
+        paths = fetch_witnesses(
+            manifest_path=self.manifest, target_directory=self.target
+        )
+        self.assertEqual(paths[0], self.target / "fixture")
+        self.assertTrue(marker.exists())
+
+    def test_rejects_an_existing_clone_on_the_wrong_commit(self) -> None:
+        second_commit = commit_file(
+            repository=self.origin,
+            name="witness.txt",
+            content="second revision\n",
+            message="second",
+        )
+        self.write_manifest(commit=self.first_commit)
+        fetch_witnesses(manifest_path=self.manifest, target_directory=self.target)
+        self.write_manifest(commit=second_commit)
+        with self.assertRaises(WitnessError):
+            fetch_witnesses(manifest_path=self.manifest, target_directory=self.target)
+
+    def test_rejects_a_pin_the_origin_does_not_have(self) -> None:
+        self.write_manifest(commit="0" * 40)
+        with self.assertRaises(WitnessError):
+            fetch_witness(
+                witness=load_manifest(manifest_path=self.manifest)[0],
+                target_directory=self.target,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
