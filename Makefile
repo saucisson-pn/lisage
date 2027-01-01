@@ -12,7 +12,7 @@ PARENT ?= ..
 .DEFAULT_GOAL := help
 .PHONY: help install english-only adr-sequence audit-cards labels gates check-fast check \
         security day-start review review-commit pipeline merge-pr sync-main verify-protection \
-        probe-merge loop loop-pool fetch-witnesses tools-test clean
+        probe-merge loop loop-pool fetch-witnesses tools-test run-bounded clean
 
 help: ## List available targets with their description.
 	@grep --extended-regexp '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -81,6 +81,10 @@ fetch-witnesses: ## Clone and pin-verify the local witnesses into .witnesses/ (d
 
 tools-test: ## Run the stdlib unittest suites of the instance tools (ADR-0102).
 	$(UV) run python -m unittest discover -s tools/witnesses/tests
+	$(UV) run python -m unittest discover -s tools/memory_runner/tests
+
+run-bounded: ## Run CMD under the bounded-memory runner: make run-bounded CAP_MIB=4096 CMD="..." (docs/wsl2-runbook.md).
+	$(UV) run python tools/memory_runner/src/memory_runner.py --cap-mib $(CAP_MIB) -- $(CMD)
 
 clean: ## Remove caches, build outputs and gate run records.
 	rm -rf .pytest_cache .mypy_cache .ruff_cache .mutmut-cache htmlcov \

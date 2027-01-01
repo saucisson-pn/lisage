@@ -1,0 +1,274 @@
+"""Bounded-memory runner for heavy jobs under WSL2 (docs/wsl2-runbook.md).
+
+Stdlib only. Runs one command in its own process group under a memory
+cap: an RLIMIT_AS hard limit when the system permits it, a monitoring
+loop that stops the whole group cleanly near the cap, child cleanup so
+no orphan process outlives the run, an exclusive campaign lock that
+refuses a second concurrent run, and a JSON-lines event record that
+includes every OOM suspicion.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import logging
+import os
+import resource
+import signal
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import TextIO
+
+LOGGER = logging.getLogger(__name__)
+
+DEFAULT_LOCK_FILE = Path(".loop/memory-campaign.lock")
+DEFAULT_RECORD_FILE = Path(".loop/memory-events.jsonl")
+DEFAULT_POLL_INTERVAL_SECONDS = 0.5
+DEFAULT_SOFT_FRACTION = 0.9
+DEFAULT_GRACE_SECONDS = 5.0
+MIB = 1024 * 1024
+
+EXIT_LOCK_REFUSED = 2
+EXIT_MEMORY_STOP = 3
+EXIT_RUNNER_ERROR = 4
+
+EventSink = Callable[[str, dict[str, object]], None]
+
+
+class RunnerError(Exception):
+    """The bounded run could not start or be monitored."""
+
+
+def process_group_members(*, pgid: int, proc_root: Path = Path("/proc")) -> list[int]:
+    """Return the pids currently in the process group."""
+    members: list[int] = []
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / "stat").read_text(encoding="utf-8")
+        except FileNotFoundError, ProcessLookupError, PermissionError:
+            continue
+        # comm may contain spaces or parentheses: the numeric fields
+        # resume after the last ')'. fields[0]=state, [1]=ppid, [2]=pgrp.
+        fields = stat[stat.rfind(")") + 1 :].split()
+        if len(fields) < 3:
+            continue
+        if int(fields[2]) == pgid:
+            members.append(int(entry.name))
+    return members
+
+
+def process_rss_bytes(*, pid: int, proc_root: Path = Path("/proc")) -> int:
+    """Return one process's resident set size in bytes (0 when gone)."""
+    try:
+        status = (proc_root / str(pid) / "status").read_text(encoding="utf-8")
+    except FileNotFoundError, ProcessLookupError, PermissionError:
+        return 0
+    for line in status.splitlines():
+        if line.startswith("VmRSS:"):
+            return int(line.split()[1]) * 1024
+    return 0
+
+
+def process_group_rss_bytes(*, pgid: int, proc_root: Path = Path("/proc")) -> int:
+    """Sum the resident set sizes of every process in the group."""
+    return sum(
+        process_rss_bytes(pid=pid, proc_root=proc_root)
+        for pid in process_group_members(pgid=pgid, proc_root=proc_root)
+    )
+
+
+def acquire_lock(*, lock_path: Path) -> TextIO | None:
+    """Take the exclusive campaign lock; return the handle, or None."""
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = lock_path.open("w", encoding="utf-8")
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return None
+    LOGGER.debug("campaign lock acquired", extra={"lock_path": str(lock_path)})
+    return handle
+
+
+def spawn_command(
+    *, command: list[str], cap_bytes: int, hard_limit: bool
+) -> tuple[subprocess.Popen, bool]:
+    """Spawn the command in a new process group.
+
+    Returns the process and whether the RLIMIT_AS hard limit was
+    applied; when the system refuses the limit, the command is
+    respawned under monitoring only.
+    """
+
+    def prepare() -> None:
+        os.setsid()
+        if hard_limit:
+            resource.setrlimit(resource.RLIMIT_AS, (cap_bytes, cap_bytes))
+
+    try:
+        # PLW1509: preexec_fn is unsafe when threads exist; this runner
+        # is a single-threaded CLI - the monitor loop runs on the main
+        # thread and no thread is started before the spawn - so the
+        # child-side setsid + rlimit preparation is safe here.
+        process = subprocess.Popen(command, preexec_fn=prepare)  # noqa: PLW1509
+    except subprocess.SubprocessError:
+        if not hard_limit:
+            raise
+        LOGGER.warning("hard limit refused by the system; monitoring only")
+        process = subprocess.Popen(command, preexec_fn=os.setsid)  # noqa: PLW1509
+        return process, False
+    return process, hard_limit
+
+
+def signal_group(*, pgid: int, sig: signal.Signals) -> None:
+    """Send one signal to the whole process group, ignoring absence."""
+    try:
+        os.killpg(pgid, sig)
+    except ProcessLookupError:
+        pass
+
+
+def stop_group(
+    *, pgid: int, grace_seconds: float, proc_root: Path = Path("/proc")
+) -> None:
+    """Terminate the whole group: SIGTERM, grace period, then SIGKILL."""
+    signal_group(pgid=pgid, sig=signal.SIGTERM)
+    deadline = time.monotonic() + grace_seconds
+    while time.monotonic() < deadline:
+        if not process_group_members(pgid=pgid, proc_root=proc_root):
+            return
+        time.sleep(0.05)
+    signal_group(pgid=pgid, sig=signal.SIGKILL)
+
+
+def run_bounded(
+    *,
+    command: list[str],
+    cap_mib: int,
+    poll_interval_seconds: float = DEFAULT_POLL_INTERVAL_SECONDS,
+    soft_fraction: float = DEFAULT_SOFT_FRACTION,
+    grace_seconds: float = DEFAULT_GRACE_SECONDS,
+    hard_limit: bool = True,
+    record_event: EventSink,
+    proc_root: Path = Path("/proc"),
+) -> int:
+    """Run one command under the memory cap; return its exit code.
+
+    Returns the command's own exit code when it completes, or
+    EXIT_MEMORY_STOP when the monitor stopped the group near the cap.
+    Every section narrates an event through the record sink.
+    """
+    cap_bytes = cap_mib * MIB
+    soft_bytes = int(cap_bytes * soft_fraction)
+    process, hard_limit_applied = spawn_command(
+        command=command, cap_bytes=cap_bytes, hard_limit=hard_limit
+    )
+    pgid = process.pid
+    record_event(
+        "start",
+        {
+            "command": command,
+            "cap_mib": cap_mib,
+            "hard_limit": hard_limit_applied,
+            "pgid": pgid,
+        },
+    )
+    if hard_limit and not hard_limit_applied:
+        record_event("hard-limit-unavailable", {"cap_mib": cap_mib})
+    peak_bytes = 0
+    stopped_for_memory = False
+    while True:
+        returncode = process.poll()
+        resident = process_group_rss_bytes(pgid=pgid, proc_root=proc_root)
+        peak_bytes = max(peak_bytes, resident)
+        if returncode is not None:
+            break
+        if resident >= soft_bytes:
+            stopped_for_memory = True
+            LOGGER.warning("near the memory cap; stopping the process group cleanly")
+            stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
+            break
+        time.sleep(poll_interval_seconds)
+    returncode = process.wait()
+    # Child cleanup: no process of the group may outlive the run.
+    remaining = process_group_members(pgid=pgid, proc_root=proc_root)
+    if remaining:
+        record_event("orphan-cleanup", {"pids": remaining})
+        stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
+    peak_mib = round(peak_bytes / MIB, 1)
+    if stopped_for_memory:
+        record_event("clean-stop", {"peak_rss_mib": peak_mib, "cap_mib": cap_mib})
+        return EXIT_MEMORY_STOP
+    record_event("completed", {"exit_code": returncode, "peak_rss_mib": peak_mib})
+    if returncode == -signal.SIGKILL:
+        record_event("oom-suspected", {"peak_rss_mib": peak_mib, "cap_mib": cap_mib})
+    return returncode if returncode >= 0 else 128 - returncode
+
+
+def main(*, arguments: list[str] | None = None) -> int:
+    """Entry point: run one command under the bounded-memory contract."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cap-mib", type=int, required=True)
+    parser.add_argument("--lock-file", type=Path, default=DEFAULT_LOCK_FILE)
+    parser.add_argument("--record-file", type=Path, default=DEFAULT_RECORD_FILE)
+    parser.add_argument(
+        "--poll-interval", type=float, default=DEFAULT_POLL_INTERVAL_SECONDS
+    )
+    parser.add_argument("--soft-fraction", type=float, default=DEFAULT_SOFT_FRACTION)
+    parser.add_argument("--grace-seconds", type=float, default=DEFAULT_GRACE_SECONDS)
+    parser.add_argument("--no-hard-limit", action="store_true")
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    parsed = parser.parse_args(arguments)
+    command = list(parsed.command)
+    if command and command[0] == "--":
+        command = command[1:]
+    if not command:
+        parser.error("no command given (use -- <command>)")
+    if parsed.cap_mib <= 0:
+        parser.error("--cap-mib must be positive")
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+    record_path = parsed.record_file
+    record_path.parent.mkdir(parents=True, exist_ok=True)
+
+    def record_event(event: str, fields: dict[str, object]) -> None:
+        entry = {"event": event, "timestamp": time.time(), **fields}
+        with record_path.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(entry) + "\n")
+
+    lock_handle = acquire_lock(lock_path=parsed.lock_file)
+    if lock_handle is None:
+        print(
+            f"error: another bounded run holds the campaign lock ({parsed.lock_file})",
+            file=sys.stderr,
+        )
+        record_event("lock-refused", {"lock_file": str(parsed.lock_file)})
+        return EXIT_LOCK_REFUSED
+    try:
+        return run_bounded(
+            command=command,
+            cap_mib=parsed.cap_mib,
+            poll_interval_seconds=parsed.poll_interval,
+            soft_fraction=parsed.soft_fraction,
+            grace_seconds=parsed.grace_seconds,
+            hard_limit=not parsed.no_hard_limit,
+            record_event=record_event,
+        )
+    except (RunnerError, OSError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        record_event("error", {"detail": str(error)})
+        return EXIT_RUNNER_ERROR
+    finally:
+        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+        lock_handle.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
