@@ -264,9 +264,16 @@ pruning pass, it is never graded down (ADR-0026).
       carries it - and its title is coherent with the change; for a
       direct commit on `daily`, the entry follows
       `docs/worklog/_template.md`.
-- [ ] No constitutional file touched: `AGENTS.md`, `docs/protocol.md`,
-      `docs/rules.md`, `docs/decisions/`, lint/type/coverage
-      configuration.
+- [ ] No constitutional file touched without an approved escalation
+      recorded in the pull request body: `AGENTS.md`,
+      `docs/protocol.md`, `docs/rules.md`, `docs/decisions/`,
+      lint/type/coverage configuration (aligned with
+      `docs/protocol.md` review precondition 5; owner directive of
+      2027-01-01, roadmap amendment 2.2.1, ADR-0101).
+- [ ] A change within a declared versioned interface updates its
+      record and the `docs/interfaces/CHANGELOG.md` entry in the same
+      pull request; structural changes carry a draft ADR inside the
+      pull request (docs/protocol.md "Versioned interface records").
 - [ ] Pull request under ~500 changed lines, or split proposed in the
       pull request body via `gh pr edit <N> --body-file ...` (the
       only body-update path).
@@ -308,7 +315,10 @@ codified criteria (`docs/protocol.md`), not to the reviewer.
 The reviewer works with **only**: the pull request goal (the PR
 description, whose acceptance-criteria mapping is the spec), one
 commit at a time - that commit's own message and that commit's diff,
-one session per commit - this document, and the ADRs. It is **forbidden** from
+one session per commit - this document, and the ADRs. A change within
+a declared versioned interface is judged against its record
+(`docs/interfaces/`), which rides in the same diff (owner directive of
+2027-01-01, roadmap amendment 2.2.1, ADR-0101). It is **forbidden** from
 consuming the developer's reasoning: no session transcripts, no design
 chat, no "what the author meant". Judging the diff against the rules -
 not the author's intent against their own hopes - is what makes the
