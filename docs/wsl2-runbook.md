@@ -1,0 +1,119 @@
+# WSL2 bounded-memory runbook (roadmap amendment 2.2.8)
+
+Owner directive of 2027-01-01, roadmap section 2.2 item 8, recorded in
+ADR-0101. This runbook is normative for every compilation, test suite,
+and benchmark campaign run on a WSL2 development machine. Other
+environments (CI runners, native Linux) are documented separately and
+do not inherit these numbers.
+
+## The rule
+
+The development agent works in WSL2 with memory limited by the host
+machine and its configuration. **No value is assumed**: the limit is
+recorded on each machine before heavy work (machine record below). The
+agent reserves headroom for WSL2, the system, and its own processes,
+then sets a per-job cap and a global budget from the available memory
+and the measured job peak.
+
+**Sequential mode is the default**: one heavy task at a time
+(compilation, test suite, or campaign), build jobs and test threads
+limited to one, no background builds or benchmarks, no multiple
+consumer agents in parallel. Parallelism is enabled only for an
+explicit need, with a worker count justified by the budget and a
+memory cap applied to the process and its children. In case of doubt,
+the agent remains sequential and reduces the load. Multithread
+measurements (roadmap section 3.7) follow this exception and stay
+separate from sequential measurements.
+
+## Machine record - this machine (measured 2027-01-01)
+
+| Field | Value | Source |
+| ----- | ----- | ------ |
+| Environment | WSL2, kernel `6.6.87.2-microsoft-standard-WSL2` | `/proc/version` |
+| Host configuration | `.wslconfig`: `memory=10GB`, `swap=4GB` | `/mnt/c/Users/Utilisateur/.wslconfig` |
+| Memory cap (WSL2) | 10182840 kB total (9.71 GiB) | `/proc/meminfo` MemTotal |
+| Available at record time | 8193592 kB (7.81 GiB) | `/proc/meminfo` MemAvailable |
+| Swap | 4194304 kB (4.00 GiB), fully free | `/proc/meminfo` SwapTotal/SwapFree |
+| CPUs visible | 16 | `nproc` |
+| Concurrent load at record time | load average 0.63 / 0.46 / 0.39 | `uptime` |
+| cgroup | v2 mounted; `memory.max` not exposed at the cgroup root on this distribution | `/sys/fs/cgroup` |
+
+**Budget derived from this record** (re-derived on every machine and
+after any host configuration change):
+
+- **Reserved headroom: 2.5 GiB** - WSL2 system, Windows-side services,
+  and the agent's own processes.
+- **Global heavy-work budget: 6 GiB** - at most one heavy job family
+  consumes this at any moment; with 7.81 GiB measured available, this
+  keeps at least 1.8 GiB of margin below the measured availability.
+- **Per-job cap: 4 GiB default** - below the global budget so the
+  runner, the system, and file caches keep room; raised or lowered per
+  job only from a measured job peak, with the reason recorded.
+- **Sequential defaults**: 1 build job, 1 test thread, no background
+  heavy work, one campaign at a time.
+- **Enforcement**: `memory.max` is not exposed at the cgroup root here,
+  so the per-job hard limit is `RLIMIT_AS` applied by the runner, plus
+  the monitoring loop below; the global budget is enforced by the
+  campaign lock and sequential mode, not by the kernel.
+
+## The bounded runner
+
+`tools/memory_runner/src/memory_runner.py` (stdlib only) implements the
+safeguards; `make run-bounded CAP_MIB=<n> CMD=<command>` wraps it.
+
+- **Process group**: the command runs in its own process group; memory
+  is summed over the whole group (children included) from `/proc`.
+- **Hard limit when permitted**: `RLIMIT_AS` at the cap, applied in the
+  child before exec; when the system refuses it, the run continues
+  under monitoring only and a `hard-limit-unavailable` event is
+  recorded.
+- **Monitoring and clean stop**: the runner polls the group's resident
+  memory; at the soft threshold (90% of the cap by default) it stops
+  the group cleanly - SIGTERM, grace period, then SIGKILL - and exits
+  with the distinct code 3.
+- **Child cleanup**: no process of the group may outlive the run;
+  survivors are killed and an `orphan-cleanup` event is recorded.
+- **Campaign lock**: an exclusive `flock` on
+  `.loop/memory-campaign.lock` refuses a second concurrent bounded run
+  (exit code 2, `lock-refused` event) - two campaigns can never consume
+  the budget together.
+- **OOM recording**: every run appends JSON-lines events to
+  `.loop/memory-events.jsonl` (`start`, `completed`, `clean-stop`,
+  `oom-suspected` when the command dies by SIGKILL, `orphan-cleanup`,
+  `lock-refused`, `error`), each with the cap and the peak RSS.
+
+## Benchmark recording duties
+
+Every benchmark campaign records: the host machine, the WSL2 cap, the
+available memory, swap, threads, and the concurrent load at campaign
+time (the machine record above, re-measured). Final comparisons use
+the same memory cap for lisage and every witness, or draw no global
+victory conclusion.
+
+## OOM response procedure
+
+On an OOM, budget exceedance, or excessive memory pressure:
+
+1. Stop the workloads and clean up the processes (the runner's group
+   cleanup; verify with `process_group_members` that nothing survives).
+2. Return to serial mode; reduce workers and workload sizes.
+3. Re-evaluate the machine budget (re-measure the machine record).
+4. Record the OOM event; it stays on the record.
+
+Compensating by weakening tests or increasing parallelism is forbidden.
+If the same memory cap cannot be applied to the witnesses, the global
+comparison is inconclusive.
+
+## Safeguard evidence
+
+- `make tools-test` runs the runner's unittest suite: lock refusal
+  (held handle and a real concurrent process), hard limit refusing an
+  allocation above the cap with the contrast case succeeding without
+  it, clean stop near an artificially low cap with a `sleep` grandchild
+  proving no orphan process survives, and the `/proc` group scanning.
+- Live demonstration on this machine (2027-01-01): a disposable memory
+  hog under an artificially low cap was stopped cleanly by the monitor
+  (exit 3, `clean-stop` event, no surviving process), and a second
+  concurrent invocation was refused by the campaign lock (exit 2,
+  `lock-refused` event). The demonstration transcript is in the pull
+  request body of the amendment.
