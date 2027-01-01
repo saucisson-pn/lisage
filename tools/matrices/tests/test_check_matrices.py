@@ -1,0 +1,225 @@
+"""Tests of the matrix CI control (stdlib unittest).
+
+Fixtures are small matrix documents written in temporary directories:
+one valid pair (green), and one deliberately broken variant per rule
+(missing field, empty value, bad status, duplicate identifier,
+malformed canonical identifier, malformed section header, missing
+file) - each must fail closed.
+"""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from check_matrices import (
+    COVERAGE_REQUIRED_FIELDS,
+    FAMILY_HEADER_PATTERN,
+    REDUCTION_REQUIRED_FIELDS,
+    MatrixError,
+    check_matrices,
+    main,
+    parse_matrix,
+)
+
+VALID_COVERAGE = """# Structural coverage matrix
+
+Preamble prose, ignored by the parser.
+
+## Family: binary decision diagram (`bdd__reference_to_be_verified`)
+
+- **Representation**: nodes and arcs explicit.
+- **Reduction**: ordered instantiation.
+- **Reconstruction**: recoverable initial data.
+- **Canonicity**: proved in all contexts.
+- **Contexts**: variable order.
+- **Source**: https://example.invalid/paper.pdf
+- **Counterexample**: rule-pair tests.
+- **Status**: to-be-specified
+"""
+
+VALID_REDUCTION = """# Reduction matrix
+
+## Reduction: sharing
+
+- **Semantic condition**: denotation preserved.
+- **Family or controller**: binary decision diagram (`bdd__reference_to_be_verified`).
+- **Representation**: isomorphic subgraphs shared.
+- **Reconstruction**: recoverable.
+- **Canonicity**: sharing correctness in all contexts.
+- **Context and propagation**: shared roots.
+- **Implementation**: tools example.
+- **Positive test**: catalog case.
+- **Negative test**: catalog case.
+- **Counterexample**: boundary case.
+- **Mutation**: test fails when disabled.
+- **Trace**: before/after event.
+- **Parameter functions**: signatures and versions.
+- **Reversibility**: static and dynamic control.
+- **Operations**: adapted path and fallback.
+- **Measurements**: cost/benefit record.
+- **Status**: to-be-specified
+"""
+
+
+def coverage_document(
+    *,
+    status: str = "to-be-specified",
+    identifier: str = "bdd__reference_to_be_verified",
+    omit_field: str | None = None,
+) -> str:
+    """Build a coverage document, optionally broken in one precise way."""
+    lines = ["# Structural coverage matrix", ""]
+    lines.append(f"## Family: binary decision diagram (`{identifier}`)")
+    lines.append("")
+    for name in COVERAGE_REQUIRED_FIELDS:
+        if name == omit_field:
+            continue
+        value = status if name == "Status" else f"value of {name}"
+        lines.append(f"- **{name}**: {value}")
+    return "\n".join(lines) + "\n"
+
+
+def reduction_document(*, omit_field: str | None = None) -> str:
+    """Build a reduction document, optionally missing one field."""
+    lines = ["# Reduction matrix", "", "## Reduction: sharing", ""]
+    for name in REDUCTION_REQUIRED_FIELDS:
+        if name == omit_field:
+            continue
+        lines.append(f"- **{name}**: value of {name}")
+    return "\n".join(lines) + "\n"
+
+
+class MatrixControlTest(unittest.TestCase):
+    """Every rule of the control, exercised on fixture documents."""
+
+    def setUp(self) -> None:
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary_directory.cleanup)
+        self.root = Path(self.temporary_directory.name)
+        self.coverage = self.root / "structural-coverage-matrix.md"
+        self.reduction = self.root / "reduction-matrix.md"
+
+    def write_pair(self, *, coverage: str, reduction: str) -> None:
+        self.coverage.write_text(coverage, encoding="utf-8")
+        self.reduction.write_text(reduction, encoding="utf-8")
+
+    def errors(self) -> list[str]:
+        return check_matrices(
+            coverage_path=self.coverage, reduction_path=self.reduction
+        )
+
+    def test_accepts_a_valid_pair(self) -> None:
+        self.write_pair(coverage=VALID_COVERAGE, reduction=VALID_REDUCTION)
+        self.assertEqual(self.errors(), [])
+
+    def test_accepts_multi_line_field_values(self) -> None:
+        self.write_pair(
+            coverage=VALID_COVERAGE.replace(
+                "- **Representation**: nodes and arcs explicit.",
+                "- **Representation**: nodes and arcs\n  explicit, continued.",
+            ),
+            reduction=VALID_REDUCTION,
+        )
+        self.assertEqual(self.errors(), [])
+
+    def test_rejects_a_missing_required_field(self) -> None:
+        self.write_pair(
+            coverage=coverage_document(omit_field="Canonicity"),
+            reduction=VALID_REDUCTION,
+        )
+        self.assertTrue(any("Canonicity" in error for error in self.errors()))
+
+    def test_rejects_an_empty_field_value(self) -> None:
+        self.write_pair(
+            coverage=VALID_COVERAGE.replace(
+                "- **Source**: https://example.invalid/paper.pdf",
+                "- **Source**:",
+            ),
+            reduction=VALID_REDUCTION,
+        )
+        self.assertTrue(any("Source" in error for error in self.errors()))
+
+    def test_rejects_a_status_outside_the_vocabulary(self) -> None:
+        self.write_pair(
+            coverage=coverage_document(status="almost-done"),
+            reduction=VALID_REDUCTION,
+        )
+        self.assertTrue(any("vocabulary" in error for error in self.errors()))
+
+    def test_rejects_a_duplicate_identifier(self) -> None:
+        self.write_pair(
+            coverage=VALID_COVERAGE + "\n" + VALID_COVERAGE.split("\n\n", 1)[1],
+            reduction=VALID_REDUCTION,
+        )
+        self.assertTrue(any("duplicate" in error for error in self.errors()))
+
+    def test_rejects_a_malformed_canonical_identifier(self) -> None:
+        self.write_pair(
+            coverage=coverage_document(identifier="bdd"),
+            reduction=VALID_REDUCTION,
+        )
+        self.assertTrue(any("identifier" in error for error in self.errors()))
+
+    def test_rejects_a_malformed_section_header(self) -> None:
+        self.write_pair(
+            coverage=VALID_COVERAGE.replace(
+                "## Family: binary decision diagram (`bdd__reference_to_be_verified`)",
+                "## Family binary decision diagram",
+            ),
+            reduction=VALID_REDUCTION,
+        )
+        self.assertTrue(any("header" in error for error in self.errors()))
+
+    def test_rejects_a_missing_file(self) -> None:
+        self.reduction.write_text(VALID_REDUCTION, encoding="utf-8")
+        self.assertTrue(any("not found" in error for error in self.errors()))
+
+    def test_rejects_a_missing_reduction_field(self) -> None:
+        self.write_pair(
+            coverage=VALID_COVERAGE,
+            reduction=reduction_document(omit_field="Mutation"),
+        )
+        self.assertTrue(any("Mutation" in error for error in self.errors()))
+
+    def test_parse_raises_on_an_empty_matrix(self) -> None:
+        self.coverage.write_text("# only a title\n", encoding="utf-8")
+        with self.assertRaises(MatrixError):
+            parse_matrix(path=self.coverage, header_pattern=FAMILY_HEADER_PATTERN)
+
+    def test_main_fails_closed_and_passes_on_valid_pairs(self) -> None:
+        self.write_pair(coverage=VALID_COVERAGE, reduction=VALID_REDUCTION)
+        self.assertEqual(
+            main(
+                arguments=[
+                    "--coverage-matrix",
+                    str(self.coverage),
+                    "--reduction-matrix",
+                    str(self.reduction),
+                ]
+            ),
+            0,
+        )
+        self.write_pair(
+            coverage=coverage_document(omit_field="Status"),
+            reduction=VALID_REDUCTION,
+        )
+        self.assertEqual(
+            main(
+                arguments=[
+                    "--coverage-matrix",
+                    str(self.coverage),
+                    "--reduction-matrix",
+                    str(self.reduction),
+                ]
+            ),
+            1,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
