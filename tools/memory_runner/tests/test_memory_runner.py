@@ -10,6 +10,8 @@ with its own lock and record files.
 from __future__ import annotations
 
 import json
+import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -131,7 +133,15 @@ class RunBoundedTest(unittest.TestCase):
         self.assertIn("clean-stop", self.capture.names())
         pgid = int(self.capture.fields_of("start")["pgid"])
         # The `sleep 60` grandchild shared the group: an empty group
-        # afterwards proves the cleanup reached every child.
+        # afterwards proves the cleanup reached every child. Killed
+        # processes can linger as zombies until the init of the
+        # distribution reaps them, so the emptiness is polled for a
+        # short deadline instead of asserted instantly.
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            if not process_group_members(pgid=pgid):
+                break
+            time.sleep(0.05)
         self.assertEqual(process_group_members(pgid=pgid), [])
 
 
@@ -200,13 +210,15 @@ class MainTest(unittest.TestCase):
         )
         self.addCleanup(first.kill)
         try:
-            deadline = time.monotonic() + 10.0
+            deadline = time.monotonic() + 20.0
             while time.monotonic() < deadline:
                 if self.record_file.exists() and "start" in self.record_file.read_text(
                     encoding="utf-8"
                 ):
                     break
                 time.sleep(0.05)
+            else:
+                self.fail("the first bounded run never recorded its start")
             exit_code = main(
                 arguments=self.arguments(command=[sys.executable, "-c", "pass"])
             )
@@ -214,6 +226,16 @@ class MainTest(unittest.TestCase):
         finally:
             first.kill()
             first.wait()
+            # The runner's own child sits in its own process group and
+            # would outlive the killed runner: reap it too.
+            if self.record_file.exists():
+                for line in self.record_file.read_text(encoding="utf-8").splitlines():
+                    entry = json.loads(line)
+                    if entry["event"] == "start":
+                        try:
+                            os.killpg(int(entry["pgid"]), signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
 
 
 if __name__ == "__main__":
