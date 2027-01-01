@@ -199,7 +199,15 @@ and label `needs-human` first:
   0100 - the 0001-0099 range belongs to the template; the human
   accepts it, per the admission rule of ADR-0011: state date-opened
   and the reversal cost, and expect acceptance to require the
-  seven-day draft window and a respected-in-code reviewer verdict).
+  seven-day draft window and a respected-in-code reviewer verdict);
+- changes within a declared versioned interface (`docs/protocol.md`,
+  "Versioned interface records"): no prior approval - they land on
+  green CI and applicable reviews and are presented after the fact in
+  the next human package with diff, evidence, and revert cost;
+  structural changes still carry a draft ADR inside the pull request.
+  This carve-out never covers security, secrets, constitutional files,
+  schema or data migrations, architecture changes, or new dependencies
+  (owner directive of 2027-01-01, roadmap amendment 2.2.1, ADR-0101).
 
 ## Honesty rules
 
