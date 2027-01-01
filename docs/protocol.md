@@ -456,6 +456,33 @@ directive file:
   `POOL_LOG_FILE`), the idle cadence is `POOL_POLL_SECONDS`
   (default 120).
 
+## Versioned interface records
+
+An important interface is declared by a versioned record in
+`docs/interfaces/<name>.md`, following the contract of
+`docs/interfaces/README.md`. The record carries: purpose, types and
+signatures, semantic invariants, reads/writes and effects, errors, a
+usage example, conformance tests, the reductions concerned, the
+performance impact, the rejected alternatives, and the cost of
+reverting. Every change to a declared interface updates its record and
+appends a `docs/interfaces/CHANGELOG.md` entry in the same pull
+request.
+
+Changes within a declared interface need **no prior approval**: they
+land on green CI and applicable reviews, and are presented after the
+fact in the next human package. The package contains the before/after
+diff, the motivation, the semantic and performance impacts, the tests,
+the compatibility or migration notes, and the cost of a revert. The
+presentation does not freeze the interface; the human may request a
+correction or a revert (owner directive of 2027-01-01, roadmap
+amendment 2.2.1, ADR-0101).
+
+Structural changes still carry a draft ADR inside the pull request
+(the sanctioned exception of the review preconditions). The carve-out
+never covers security, secrets, constitutional files, schema or data
+migrations, architecture changes, or new dependencies: those remain
+prior escalations under the list below.
+
 ## Escalation and human contact
 
 GitHub is the whole channel (ADR-0006 as amended): a structured
@@ -481,7 +508,13 @@ are `needs-human` escalations at minimum, before any code is written:
   `.vibe/` runtime profile, branch protections,
 - any decision worth an ADR (rule of thumb: would a future agent ask
   "why?" → draft an ADR in the PR and label it `needs-human`; number
-  it by repository role, `docs/rules.md`).
+  it by repository role, `docs/rules.md`);
+- changes within a declared versioned interface (see "Versioned
+  interface records" above): no prior approval - presented after the
+  fact per that section; the carve-out never covers security, secrets,
+  constitutional files, schema or data migrations, architecture
+  changes, or new dependencies (owner directive of 2027-01-01, roadmap
+  amendment 2.2.1, ADR-0101).
 
 ### Making a request
 
