@@ -53,4 +53,4 @@ are not copied here. Reservations are recorded in `numbering-map.md`.
 | ADR      | Decision                                                      |
 | -------- | ------------------------------------------------------------- |
 | [0100](adr-0100-instance-adaptation-of-the-gabarit-mechanics.md) | Instance adaptation of the gabarit mechanics at the seed (draft) |
-| [0101](adr-0101-g0-scoping-decisions.md) | G0 scoping decisions for the lisage rebuild (draft, pending owner arbitration) |
+| [0101](adr-0101-g0-scoping-decisions.md) | G0 scoping decisions for the lisage rebuild (draft, owner rulings recorded 2027-01-01, acceptance pending) |

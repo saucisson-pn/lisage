@@ -1,6 +1,6 @@
 # ADR-0101: G0 scoping decisions for the lisage rebuild
 
-- Status: draft (date-opened: 2027-01-01; acceptance per ADR-0011, at the G0 review)
+- Status: draft (date-opened: 2027-01-01; owner rulings recorded 2027-01-01 (chat); formal acceptance per ADR-0011 - seven-day draft window and respected-in-code reviewer verdict - pending)
 - Date: 2027-01-01
 - Drafted at: the G0 preparation commit, on the owner directive of 2027-01-01 (chat). Source document: `docs/roadmap.md` (owner-provided scoping document, deposited in the same commit).
 
@@ -50,11 +50,22 @@ Constitution amendments (roadmap section 2.2) - these touch `AGENTS.md`, `docs/p
 
 ## Decision
 
-Pending owner arbitration at the G0 review. Each choice above is adopted, modified, or rejected by the owner; the adopted rulings are recorded here (status flips to accepted per ADR-0011) or in a superseding ADR. Until then, this ADR is a draft and no constitutional file is modified.
+Owner rulings recorded on 2027-01-01 (chat), referenced by the option numbers of the section above; formal acceptance of this ADR remains pending per ADR-0011:
+
+- 1: confirmed - the project name is lisage.
+- 2: the bare name « lisage » on the kernel's registry (crates.io; availability checked 2027-01-01).
+- 3: lisage.linard.fr (the owner's subdomain; continuity with the previous instance).
+- 4: Rust for the kernel, with an independent and deliberately simple reference interpreter.
+- 5: adopted as proposed (onion-crate layers; crate names and final boundaries fixed by a later ADR in M0).
+- 6 and 7: superseded by the owner ruling - THREE families enter the initial scope upfront: binary decision diagram (`bdd__reference_to_be_verified`), data decision diagram (`ddd__reference_to_be_verified`, founding reference Couvreur to verify in M0), and hierarchical set decision diagram (`hsdd__reference_to_be_verified`, founding reference Hamez to verify in M0). The milestone order for the three families is re-scoped in M0. Nothing is frozen before the founding references are verified on primary sources (dedicated M0 issues).
+- 8: reachability, dead states, and dead transitions with pnmc as the common denominator; CTL later with an appropriate witness.
+- 9 to 15: the roadmap doctrine is adopted as a bloc (performance goal with the pivot procedure, non-goals, non-universality, provisional identifier resolution in M0, pinned witnesses with ignored local clones, WSL2 bounded-memory runbook, operational harness from M0).
+- 16 to 23: ALL EIGHT constitution amendments of roadmap section 2.2 are adopted; each is implemented through a separate pull request amending the constitutional files, reviewed under the current protocol.
 
 ## Consequences
 
-- The G0 review arbitrates the list above; the roadmap's proposed choices are not self-executing.
-- If a constitution amendment is adopted, its implementation is a separate pull request amending the constitutional files, reviewed under the current protocol.
-- If the kernel language choice differs from Rust, the M0 workspace skeleton and the harness issue are re-scoped before any code is written.
+- The owner rulings of 2027-01-01 are recorded above; formal acceptance of this ADR still requires the ADR-0011 admission rule (seven-day draft window from 2027-01-01 and a respected-in-code reviewer verdict).
+- Three initial families upfront supersede the roadmap's proposed bdd+hsdd pair and the M7 third-family deferral: the M0/M1/M2 milestone plan is re-scoped in M0 before any family code is written.
+- The founding references Couvreur (data decision diagram) and Hamez (hierarchical set decision diagram) are verification targets, not established facts: dedicated M0 issues verify them on primary sources before any identifier is frozen in the public API. The binary decision diagram founding reference (the Lee, Akers, Bryant 1986 question of the glossary) stays provisional likewise.
+- Each adopted constitution amendment is implemented through a separate pull request amending the constitutional files, reviewed under the current protocol; until those PRs land, the current constitution governs.
 - Revert cost of this ADR itself: low while draft; after acceptance, reversing a choice is a new ADR (accepted ADRs are never edited).
