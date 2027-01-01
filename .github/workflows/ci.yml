@@ -53,6 +53,9 @@ jobs:
       - name: Witness tracking control (docs/witnesses.md, amendment 2.2.7)
         run: uv run python tools/witnesses/src/check_witness_tracking.py
 
+      - name: Coverage matrices control (docs/coverage/, amendment 2.2.3)
+        run: make matrices-check
+
   security:
     name: security gates
     runs-on: ubuntu-latest

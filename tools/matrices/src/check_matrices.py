@@ -1,0 +1,211 @@
+"""Validate the normative coverage matrices (docs/coverage/, amendment 2.2.3).
+
+Stdlib only. Parses the record format of the structural coverage matrix
+and the reduction matrix - `## Family: <full name> (`<identifier>`)` /
+`## Reduction: <identifier>` sections with `- **Field**: value` entries,
+values continuing on following lines - and fails closed on: a missing
+file, a malformed section header, a missing or empty required field, a
+status outside the controlled vocabulary, a malformed or duplicate
+identifier, or an empty matrix.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DEFAULT_COVERAGE_MATRIX = Path("docs/coverage/structural-coverage-matrix.md")
+DEFAULT_REDUCTION_MATRIX = Path("docs/coverage/reduction-matrix.md")
+
+STATUS_VOCABULARY = frozenset(
+    {
+        "to-be-specified",
+        "implemented",
+        "tested",
+        "traced",
+        "measured",
+        "validated",
+        "not-applicable",
+    }
+)
+
+COVERAGE_REQUIRED_FIELDS = (
+    "Representation",
+    "Reduction",
+    "Reconstruction",
+    "Canonicity",
+    "Contexts",
+    "Source",
+    "Counterexample",
+    "Status",
+)
+
+REDUCTION_REQUIRED_FIELDS = (
+    "Semantic condition",
+    "Family or controller",
+    "Representation",
+    "Reconstruction",
+    "Canonicity",
+    "Context and propagation",
+    "Implementation",
+    "Positive test",
+    "Negative test",
+    "Counterexample",
+    "Mutation",
+    "Trace",
+    "Parameter functions",
+    "Reversibility",
+    "Operations",
+    "Measurements",
+    "Status",
+)
+
+FAMILY_HEADER_PATTERN = re.compile(r"^## Family: (.+) \(`([^`]+)`\)\s*$")
+REDUCTION_HEADER_PATTERN = re.compile(r"^## Reduction: ([a-z][a-z0-9-]*)\s*$")
+FAMILY_IDENTIFIER_PATTERN = re.compile(r"^[a-z][a-z0-9]*__[a-z0-9_]+$")
+FIELD_PATTERN = re.compile(r"^- \*\*([^*]+)\*\*:\s*(.*)$")
+
+
+class MatrixError(Exception):
+    """A matrix file is missing, malformed, or invalid."""
+
+
+@dataclass
+class MatrixRow:
+    """One parsed section of a matrix."""
+
+    identifier: str
+    title: str
+    fields: dict[str, str] = field(default_factory=dict)
+
+
+def parse_matrix(*, path: Path, header_pattern: re.Pattern) -> list[MatrixRow]:
+    """Parse one matrix file into its rows; raise MatrixError on format errors."""
+    if not path.is_file():
+        raise MatrixError(f"{path}: file not found")
+    rows: list[MatrixRow] = []
+    current: MatrixRow | None = None
+    current_field: str | None = None
+    for line_number, line in enumerate(
+        path.read_text(encoding="utf-8").splitlines(), start=1
+    ):
+        header = header_pattern.match(line)
+        if line.startswith("## ") and header is None:
+            raise MatrixError(
+                f"{path}:{line_number}: malformed section header: {line!r}"
+            )
+        if header is not None:
+            groups = header.groups()
+            title = groups[0]
+            identifier = groups[1] if len(groups) > 1 else groups[0]
+            current = MatrixRow(identifier=identifier, title=title)
+            rows.append(current)
+            current_field = None
+            continue
+        if current is None:
+            continue
+        field_match = FIELD_PATTERN.match(line)
+        if field_match is not None:
+            current_field = field_match.group(1)
+            current.fields[current_field] = field_match.group(2).strip()
+            continue
+        if line.strip() and current_field is not None:
+            current.fields[current_field] += " " + line.strip()
+    if not rows:
+        raise MatrixError(f"{path}: no section found")
+    return rows
+
+
+def validate_rows(
+    *,
+    rows: list[MatrixRow],
+    required_fields: tuple[str, ...],
+    path: Path,
+    identifier_pattern: re.Pattern | None,
+) -> list[str]:
+    """Return every validation error found in the parsed rows."""
+    errors: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        label = f"{path}: row {row.identifier!r}"
+        if row.identifier in seen:
+            errors.append(f"{label}: duplicate identifier")
+        seen.add(row.identifier)
+        if identifier_pattern is not None and not identifier_pattern.match(
+            row.identifier
+        ):
+            errors.append(
+                f"{label}: malformed canonical identifier (expected "
+                "<acronym>__<bibliographic_key>)"
+            )
+        for name in required_fields:
+            value = row.fields.get(name, "")
+            if not value:
+                errors.append(f"{label}: missing or empty field {name!r}")
+        status = row.fields.get("Status", "")
+        if status and status not in STATUS_VOCABULARY:
+            errors.append(
+                f"{label}: status {status!r} not in the controlled vocabulary"
+            )
+    return errors
+
+
+def check_matrices(*, coverage_path: Path, reduction_path: Path) -> list[str]:
+    """Validate both matrices; return every error found (empty means green)."""
+    errors: list[str] = []
+    try:
+        coverage_rows = parse_matrix(
+            path=coverage_path, header_pattern=FAMILY_HEADER_PATTERN
+        )
+        errors.extend(
+            validate_rows(
+                rows=coverage_rows,
+                required_fields=COVERAGE_REQUIRED_FIELDS,
+                path=coverage_path,
+                identifier_pattern=FAMILY_IDENTIFIER_PATTERN,
+            )
+        )
+    except MatrixError as error:
+        errors.append(str(error))
+    try:
+        reduction_rows = parse_matrix(
+            path=reduction_path, header_pattern=REDUCTION_HEADER_PATTERN
+        )
+        errors.extend(
+            validate_rows(
+                rows=reduction_rows,
+                required_fields=REDUCTION_REQUIRED_FIELDS,
+                path=reduction_path,
+                identifier_pattern=None,
+            )
+        )
+    except MatrixError as error:
+        errors.append(str(error))
+    return errors
+
+
+def main(*, arguments: list[str] | None = None) -> int:
+    """Entry point: validate both matrices, fail closed on any error."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--coverage-matrix", type=Path, default=DEFAULT_COVERAGE_MATRIX)
+    parser.add_argument(
+        "--reduction-matrix", type=Path, default=DEFAULT_REDUCTION_MATRIX
+    )
+    parsed = parser.parse_args(arguments)
+    errors = check_matrices(
+        coverage_path=parsed.coverage_matrix,
+        reduction_path=parsed.reduction_matrix,
+    )
+    if errors:
+        for error in errors:
+            print(f"error: {error}", file=sys.stderr)
+        return 1
+    print("matrices OK: structural coverage and reduction matrices valid")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
