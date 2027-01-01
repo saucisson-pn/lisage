@@ -40,6 +40,16 @@ an open dependency parks the issue):
 
 `Depends on: #12`
 
+## Prototype contract (research prototypes only)
+
+Required by docs/protocol.md "Research prototypes" when this task is a
+research prototype; delete this section otherwise.
+
+- **Question**: the one question the prototype answers.
+- **Deliverable**: the artifact that answers it.
+- **Validation protocol**: how the answer is checked.
+- **Stopping condition**: when the prototype stops.
+
 ## Out of scope
 
 What this task explicitly does **not** cover.

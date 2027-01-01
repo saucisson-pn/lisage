@@ -325,6 +325,23 @@ cannot finish is the honest blocked state, never a count.
   code without an approved escalation.
 - Weaken a test, a rule, or a threshold to make a check pass.
 
+## Research prototypes
+
+Every research prototype declares, in its issue body before work
+starts (owner directive of 2027-01-01, roadmap amendment 2.2.5,
+ADR-0101):
+
+- **Question**: the one question the prototype answers.
+- **Deliverable**: the artifact that answers it.
+- **Validation protocol**: how the answer is checked.
+- **Stopping condition**: when the prototype stops.
+
+The bound concerns the **scope of the question**, never a number of
+correction attempts: the no-work-budgets rule (owner directive of
+2026-12-09, issue #183) is unchanged, and a prototype that genuinely
+cannot answer its question ends in the honest blocked state with a
+`needs-human` escalation, never in a spent budget.
+
 ## How `main` moves
 
 Everything lands in `daily`; `main` receives nothing else. Template
