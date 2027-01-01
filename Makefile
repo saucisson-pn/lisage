@@ -12,7 +12,8 @@ PARENT ?= ..
 .DEFAULT_GOAL := help
 .PHONY: help install english-only adr-sequence audit-cards labels gates check-fast check \
         security day-start review review-commit pipeline merge-pr sync-main verify-protection \
-        probe-merge loop loop-pool fetch-witnesses tools-test run-bounded matrices-check clean
+        probe-merge loop loop-pool fetch-witnesses tools-test run-bounded matrices-check \
+        review-semantic review-experimental clean
 
 help: ## List available targets with their description.
 	@grep --extended-regexp '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -58,8 +59,15 @@ review-commit: ## Post the birth verdict of the local HEAD commit on pull reques
 pipeline: ## Run pull request PR=N to landed: review, rework on findings, merge (ADR-0025).
 	$(GABARIT) pipeline --pr-number $(PR)
 
-merge-pr: ## Merge pull request PR=N into daily after review and CI (ADR-0005).
+merge-pr: ## Merge pull request PR=N into daily after review, applicable passes, and CI (ADR-0005, amendment 2.2.2).
+	$(UV) run python tools/review_passes/src/review_passes.py check --pr-number $(PR)
 	$(GABARIT) merge-pr --pr-number $(PR)
+
+review-semantic: ## Run the semantic review pass on PR=N over a frozen bundle (amendment 2.2.2, ADR-0103 draft).
+	$(UV) run python tools/review_passes/src/review_passes.py run --pass semantic --pr-number $(PR)
+
+review-experimental: ## Run the experimental review pass on PR=N over a frozen bundle (amendment 2.2.2, ADR-0103 draft).
+	$(UV) run python tools/review_passes/src/review_passes.py run --pass experimental --pr-number $(PR)
 
 sync-main: ## Prove the daily-to-main range, post the record; MERGE=1 only on human order (ADR-0016).
 	$(GABARIT) sync-main --pr-number $(PR) $(if $(MERGE),--merge)
@@ -83,6 +91,7 @@ tools-test: ## Run the stdlib unittest suites of the instance tools (ADR-0102).
 	$(UV) run python -m unittest discover -s tools/witnesses/tests
 	$(UV) run python -m unittest discover -s tools/memory_runner/tests
 	$(UV) run python -m unittest discover -s tools/matrices/tests
+	$(UV) run python -m unittest discover -s tools/review_passes/tests
 
 matrices-check: ## Validate the normative coverage matrices (docs/coverage/, amendment 2.2.3).
 	$(UV) run python tools/matrices/src/check_matrices.py
