@@ -1,10 +1,12 @@
 """Tests of the review-pass runner (stdlib unittest).
 
 The pure decision functions are tested directly: verdict parsing
-(fail-closed on every malformed shape), pass applicability, prompt
-assembly, and the merge-gate record evaluation. The external `vibe`
-session launch is not exercised here - it is demonstrated live on the
-amendments pull request, with its record under `.review/passes/`.
+(fail-closed on every malformed or contradictory shape), pass
+applicability, bot-author detection, prompt assembly, and the
+merge-gate record evaluation (including record identity checks). The
+external `vibe` session launch is not exercised here - it is
+demonstrated live on the amendments pull request, with its record
+under `.review/passes/`.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from review_passes import (
     applicable_passes,
     build_prompt,
     evaluate_records,
+    is_bot_author,
     parse_verdict,
     write_record,
 )
@@ -32,6 +35,8 @@ def make_pull_request(*, head_sha: str = "a" * 40) -> PullRequest:
     return PullRequest(
         number=7,
         title="Fixture pull request",
+        body="## Summary\n\nFixture body with acceptance criteria.\n",
+        author_login="developer",
         head_sha=head_sha,
         base_sha="b" * 40,
         commit_messages=("feat: one idea", "fix: another idea"),
@@ -81,8 +86,39 @@ class ParseVerdictTest(unittest.TestCase):
         verdict, _ = parse_verdict(output_text=f"```json\n{payload}\n```\n")
         self.assertEqual(verdict, "inconclusive")
 
-    def test_the_last_block_wins(self) -> None:
+    def test_inconclusive_when_green_carries_findings(self) -> None:
+        # A green verdict with a non-empty findings list violates the
+        # output contract: fail closed, never green.
+        verdict, _ = parse_verdict(
+            output_text=verdict_block(
+                verdict="green", findings=[{"file": "a", "line": 1}]
+            )
+        )
+        self.assertEqual(verdict, "inconclusive")
+
+    def test_inconclusive_when_blocks_contradict(self) -> None:
         output = verdict_block(verdict="findings", findings=[{"file": "a"}])
+        output += verdict_block(verdict="green", findings=[])
+        verdict, _ = parse_verdict(output_text=output)
+        self.assertEqual(verdict, "inconclusive")
+
+    def test_inconclusive_when_one_block_is_malformed(self) -> None:
+        output = verdict_block(verdict="green", findings=[])
+        output += "```json\n{not json}\n```\n"
+        verdict, _ = parse_verdict(output_text=output)
+        self.assertEqual(verdict, "inconclusive")
+
+    def test_agreeing_findings_blocks_combine(self) -> None:
+        first = {"file": "a", "line": 1}
+        second = {"file": "b", "line": 2}
+        output = verdict_block(verdict="findings", findings=[first])
+        output += verdict_block(verdict="findings", findings=[second])
+        verdict, findings = parse_verdict(output_text=output)
+        self.assertEqual(verdict, "findings")
+        self.assertEqual(findings, [first, second])
+
+    def test_agreeing_green_blocks_stay_green(self) -> None:
+        output = verdict_block(verdict="green", findings=[])
         output += verdict_block(verdict="green", findings=[])
         verdict, findings = parse_verdict(output_text=output)
         self.assertEqual(verdict, "green")
@@ -102,6 +138,7 @@ class ApplicablePassesTest(unittest.TestCase):
             "docs/wsl2-runbook.md",
             "docs/coverage/reduction-matrix.md",
             "tools/witnesses/src/fetch_witnesses.py",
+            "tools/memory_runner/src/memory_runner.py",
             "benchmarks/run.py",
         ):
             self.assertEqual(
@@ -111,16 +148,30 @@ class ApplicablePassesTest(unittest.TestCase):
             )
 
     def test_experimental_applies_to_name_substrings(self) -> None:
-        self.assertEqual(
-            applicable_passes(file_names=["notes/benchmark-plan.md"]),
-            ["semantic", "experimental"],
-        )
+        for name in ("notes/benchmark-plan.md", "docs/memory-budget.md"):
+            self.assertEqual(
+                applicable_passes(file_names=[name]),
+                ["semantic", "experimental"],
+                name,
+            )
 
     def test_experimental_skips_plain_diffs(self) -> None:
         self.assertEqual(
             applicable_passes(file_names=["docs/protocol.md", "AGENTS.md"]),
             ["semantic"],
         )
+
+
+class BotAuthorTest(unittest.TestCase):
+    """Bot authors keep the review-free merge class."""
+
+    def test_detects_bot_logins(self) -> None:
+        self.assertTrue(is_bot_author(login="dependabot[bot]"))
+        self.assertTrue(is_bot_author(login="github-actions[bot]"))
+
+    def test_rejects_human_logins(self) -> None:
+        self.assertFalse(is_bot_author(login="saucisson"))
+        self.assertFalse(is_bot_author(login=""))
 
 
 class BuildPromptTest(unittest.TestCase):
@@ -137,6 +188,7 @@ class BuildPromptTest(unittest.TestCase):
         self.assertIn("#7", prompt)
         self.assertIn("a" * 40, prompt)
         self.assertIn("Pass: semantic", prompt)
+        self.assertIn("pr-body.md", prompt)
         self.assertIn("repo/", prompt)
 
 
@@ -150,12 +202,29 @@ class EvaluateRecordsTest(unittest.TestCase):
         self.head_sha = "a" * 40
 
     def write_fixture_record(
-        self, *, pass_name: str, verdict: str, head_sha: str | None = None
+        self,
+        *,
+        pass_name: str,
+        verdict: str,
+        head_sha: str | None = None,
+        pr_number: int = 7,
+        record_pass: str | None = None,
     ) -> None:
+        pull_request = make_pull_request(head_sha=head_sha or self.head_sha)
+        if pr_number != pull_request.number:
+            pull_request = PullRequest(
+                number=pr_number,
+                title=pull_request.title,
+                body=pull_request.body,
+                author_login=pull_request.author_login,
+                head_sha=pull_request.head_sha,
+                base_sha=pull_request.base_sha,
+                commit_messages=pull_request.commit_messages,
+            )
         write_record(
             records_directory=self.records,
-            pull_request=make_pull_request(head_sha=head_sha or self.head_sha),
-            pass_name=pass_name,
+            pull_request=pull_request,
+            pass_name=record_pass or pass_name,
             verdict=verdict,
             findings=[],
             bundle_directory=self.records / "bundle",
@@ -200,6 +269,25 @@ class EvaluateRecordsTest(unittest.TestCase):
         errors = self.errors(file_names=["src/kernel.rs"])
         self.assertEqual(len(errors), 1)
         self.assertIn("another head", errors[0])
+
+    def test_refuses_a_record_with_mismatched_identity(self) -> None:
+        # A file named for this PR and pass but holding another PR
+        # number or pass name inside is refused on the content.
+        expected = self.records / f"7-semantic-{self.head_sha}.json"
+        self.write_fixture_record(pass_name="semantic", verdict="green", pr_number=999)
+        forged = self.records / f"999-semantic-{self.head_sha}.json"
+        forged.rename(expected)
+        errors = self.errors(file_names=["src/kernel.rs"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("identity mismatch", errors[0])
+        self.write_fixture_record(
+            pass_name="semantic", verdict="green", record_pass="experimental"
+        )
+        forged = self.records / f"7-experimental-{self.head_sha}.json"
+        forged.rename(expected)
+        errors = self.errors(file_names=["src/kernel.rs"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("identity mismatch", errors[0])
 
     def test_refuses_an_unreadable_record(self) -> None:
         path = self.records / f"7-semantic-{self.head_sha}.json"

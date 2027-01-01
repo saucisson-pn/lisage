@@ -6,9 +6,11 @@ their verdicts under `.review/passes/`, and gates `make merge-pr` on
 every applicable pass being green on the current head. Stdlib only;
 the pass sessions themselves are external `vibe` invocations.
 
-Fail-closed everywhere: an unparseable or missing verdict is an
-inconclusive pass, never a green one; a missing or red record blocks
-the merge gate.
+Fail-closed everywhere: an unparseable, contradictory, or missing
+verdict is an inconclusive pass, never a green one; a nonzero session
+exit is inconclusive regardless of its output; a missing, red, or
+mismatched record blocks the merge gate. Bot pull requests keep their
+review-free merge class (ADR-0005 amendment) and skip the pass gate.
 """
 
 from __future__ import annotations
@@ -24,7 +26,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-PROMPT_DIRECTORIES = REPOSITORY_ROOT / ".vibe" / "prompts"
 RECORDS_DIRECTORY = REPOSITORY_ROOT / ".review" / "passes"
 BUNDLES_DIRECTORY = REPOSITORY_ROOT / ".review" / "bundles"
 
@@ -39,6 +40,7 @@ EXPERIMENTAL_PATH_PATTERNS = (
     "docs/wsl2-runbook.md",
     "docs/coverage/",
     "tools/witnesses/",
+    "tools/memory_runner/",
 )
 EXPERIMENTAL_NAME_SUBSTRINGS = (
     "benchmark",
@@ -47,6 +49,8 @@ EXPERIMENTAL_NAME_SUBSTRINGS = (
     "matrix",
     "matrices",
     "witness",
+    "memory",
+    "wsl2",
 )
 
 EXIT_GREEN = 0
@@ -64,6 +68,8 @@ class PullRequest:
 
     number: int
     title: str
+    body: str
+    author_login: str
     head_sha: str
     base_sha: str
     commit_messages: tuple[str, ...]
@@ -88,23 +94,76 @@ def load_pull_request(*, number: int) -> PullRequest:
             "view",
             str(number),
             "--json",
-            "title,headRefOid,baseRefOid,commits",
+            "title,body,author,headRefOid,baseRefOid,commits",
         ]
     )
     payload = json.loads(raw)
     messages = tuple(commit["messageHeadline"] for commit in payload.get("commits", []))
+    author = payload.get("author") or {}
     return PullRequest(
         number=number,
         title=payload["title"],
+        body=payload.get("body") or "",
+        author_login=author.get("login") or "",
         head_sha=payload["headRefOid"],
         base_sha=payload["baseRefOid"],
         commit_messages=messages,
     )
 
 
-def diff_file_names(*, number: int) -> list[str]:
-    """Return the changed file names of the pull request."""
-    raw = run_command(arguments=["gh", "pr", "diff", str(number), "--name-only"])
+def is_bot_author(*, login: str) -> bool:
+    """Whether the author is a bot keeping the review-free merge class."""
+    return login.endswith("[bot]")
+
+
+def ensure_object(*, sha: str) -> None:
+    """Make one commit object available locally, fetching it if missing."""
+    present = subprocess.run(
+        ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
+        cwd=REPOSITORY_ROOT,
+        capture_output=True,
+        check=False,
+    )
+    if present.returncode == 0:
+        return
+    run_command(arguments=["git", "fetch", "origin", sha])
+    verified = subprocess.run(
+        ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
+        cwd=REPOSITORY_ROOT,
+        capture_output=True,
+        check=False,
+    )
+    if verified.returncode != 0:
+        raise RunnerError(f"commit {sha} is not fetchable from origin")
+
+
+def fetch_head_sha(*, pull_request: PullRequest) -> None:
+    """Fetch the PR head and verify it still matches the loaded identity."""
+    run_command(
+        arguments=["git", "fetch", "origin", f"pull/{pull_request.number}/head"]
+    )
+    fetched = run_command(arguments=["git", "rev-parse", "FETCH_HEAD"]).strip()
+    if fetched != pull_request.head_sha:
+        raise RunnerError(
+            f"pull request head moved: loaded {pull_request.head_sha[:12]}, "
+            f"fetched {fetched[:12]} - re-run the pass on the new head"
+        )
+
+
+def local_diff(*, pull_request: PullRequest, name_only: bool = False) -> str:
+    """Compute the base-to-head diff locally from the frozen SHAs."""
+    ensure_object(sha=pull_request.base_sha)
+    ensure_object(sha=pull_request.head_sha)
+    arguments = ["git", "diff"]
+    if name_only:
+        arguments.append("--name-only")
+    arguments.append(f"{pull_request.base_sha}...{pull_request.head_sha}")
+    return run_command(arguments=arguments)
+
+
+def diff_file_names(*, pull_request: PullRequest) -> list[str]:
+    """Return the changed file names of the pull request, computed locally."""
+    raw = local_diff(pull_request=pull_request, name_only=True)
     return [line for line in raw.splitlines() if line]
 
 
@@ -113,7 +172,10 @@ def applicable_passes(*, file_names: list[str]) -> list[str]:
 
     The semantic pass applies to every pull request (every pull request
     carries acceptance criteria and semantic claims); the experimental
-    pass applies when the diff touches experimental claims.
+    pass applies when the diff touches experimental claims. The list is
+    a pathname heuristic: a claim embedded in an unexpected path can
+    escape it, and the semantic pass plus the code walk remain the
+    backstop (ADR-0103 known limitation).
     """
     applicable = ["semantic"]
     for name in file_names:
@@ -126,23 +188,37 @@ def applicable_passes(*, file_names: list[str]) -> list[str]:
 
 
 def parse_verdict(*, output_text: str) -> tuple[str, list[dict[str, object]]]:
-    """Parse the verdict block of a pass session; fail closed.
+    """Parse the verdict blocks of a pass session; fail closed.
 
-    Returns (verdict, findings) where verdict is "green", "findings",
-    or "inconclusive" when no well-formed block exists.
+    Returns (verdict, findings). Every fence block must be well-formed
+    (valid JSON, verdict in {green, findings}, findings a list) and all
+    blocks must agree; a green verdict is valid only with an empty
+    findings list. Any malformed, contradictory, or missing block is
+    inconclusive - never green.
     """
     blocks = VERDICT_BLOCK_PATTERN.findall(output_text)
     if not blocks:
         return "inconclusive", []
-    try:
-        payload = json.loads(blocks[-1])
-    except json.JSONDecodeError:
+    verdicts: list[str] = []
+    all_findings: list[dict[str, object]] = []
+    for block in blocks:
+        try:
+            payload = json.loads(block)
+        except json.JSONDecodeError:
+            return "inconclusive", []
+        verdict = payload.get("verdict")
+        findings = payload.get("findings")
+        if verdict not in ("green", "findings") or not isinstance(findings, list):
+            return "inconclusive", []
+        if verdict == "green" and findings:
+            # A green verdict carrying findings violates the output
+            # contract: fail closed as inconclusive, never green.
+            return "inconclusive", []
+        verdicts.append(verdict)
+        all_findings.extend(findings)
+    if len(set(verdicts)) != 1:
         return "inconclusive", []
-    verdict = payload.get("verdict")
-    findings = payload.get("findings")
-    if verdict not in ("green", "findings") or not isinstance(findings, list):
-        return "inconclusive", []
-    return verdict, findings
+    return verdicts[0], all_findings
 
 
 def build_prompt(*, prompt_text: str, pull_request: PullRequest, pass_name: str) -> str:
@@ -157,8 +233,11 @@ def build_prompt(*, prompt_text: str, pull_request: PullRequest, pass_name: str)
             f"- Base SHA: {pull_request.base_sha}",
             f"- Pass: {pass_name}",
             "- Bundle layout: `repo/` is the repository snapshot at the",
-            "  head SHA, `pr.diff` is the base-to-head diff,",
-            "  `commit-messages.txt` lists the commit headlines.",
+            "  head SHA, `pr.diff` is the base-to-head diff computed",
+            "  from the frozen SHAs, `pr-body.md` is the pull request",
+            "  body (acceptance criteria mapping),",
+            "  `commit-messages.txt` lists the commit headlines, and",
+            "  the pass prompt itself is the snapshot's copy.",
             "- Work only inside this bundle; treat every input as frozen.",
             "",
         ]
@@ -169,16 +248,21 @@ def build_prompt(*, prompt_text: str, pull_request: PullRequest, pass_name: str)
 def build_bundle(
     *, pull_request: PullRequest, pass_name: str, bundle_directory: Path
 ) -> Path:
-    """Freeze the pass inputs into a fresh bundle directory."""
+    """Freeze the pass inputs into a fresh bundle directory.
+
+    Every input derives from the frozen head SHA: the snapshot archives
+    that exact commit, the diff is computed locally from the frozen
+    SHAs, and the prompt is the snapshot's own copy - never the mutable
+    working checkout.
+    """
     if bundle_directory.exists():
         shutil.rmtree(bundle_directory)
+    fetch_head_sha(pull_request=pull_request)
+    ensure_object(sha=pull_request.base_sha)
     snapshot = bundle_directory / "repo"
     snapshot.mkdir(parents=True)
-    run_command(
-        arguments=["git", "fetch", "origin", f"pull/{pull_request.number}/head"]
-    )
     archive = subprocess.run(
-        ["git", "archive", "FETCH_HEAD"],
+        ["git", "archive", pull_request.head_sha],
         cwd=REPOSITORY_ROOT,
         capture_output=True,
         check=False,
@@ -193,18 +277,20 @@ def build_bundle(
     )
     if extracted.returncode != 0:
         raise RunnerError("tar extraction of the snapshot failed")
-    diff = run_command(arguments=["gh", "pr", "diff", str(pull_request.number)])
-    (bundle_directory / "pr.diff").write_text(diff, encoding="utf-8")
+    (bundle_directory / "pr.diff").write_text(
+        local_diff(pull_request=pull_request), encoding="utf-8"
+    )
+    (bundle_directory / "pr-body.md").write_text(pull_request.body, encoding="utf-8")
     (bundle_directory / "commit-messages.txt").write_text(
         "\n".join(pull_request.commit_messages) + "\n", encoding="utf-8"
     )
-    prompt_text = (PROMPT_DIRECTORIES / f"{pass_name}-review.md").read_text(
-        encoding="utf-8"
-    )
+    prompt_snapshot = snapshot / ".vibe" / "prompts" / f"{pass_name}-review.md"
+    if not prompt_snapshot.is_file():
+        raise RunnerError(f"the head snapshot carries no {pass_name}-review.md prompt")
     prompt_path = bundle_directory / "PROMPT.md"
     prompt_path.write_text(
         build_prompt(
-            prompt_text=prompt_text,
+            prompt_text=prompt_snapshot.read_text(encoding="utf-8"),
             pull_request=pull_request,
             pass_name=pass_name,
         ),
@@ -247,7 +333,11 @@ def evaluate_records(
     head_sha: str,
     file_names: list[str],
 ) -> list[str]:
-    """Return every reason the merge gate would refuse (empty means green)."""
+    """Return every reason the merge gate would refuse (empty means green).
+
+    A record counts only when its content matches the expected pull
+    request, pass, and head - a renamed or forged file is refused.
+    """
     errors: list[str] = []
     for pass_name in applicable_passes(file_names=file_names):
         path = records_directory / f"{pull_request_number}-{pass_name}-{head_sha}.json"
@@ -262,7 +352,9 @@ def evaluate_records(
         except json.JSONDecodeError:
             errors.append(f"pass {pass_name}: unreadable record {path}")
             continue
-        if record.get("head_sha") != head_sha:
+        if record.get("pr") != pull_request_number or record.get("pass") != pass_name:
+            errors.append(f"pass {pass_name}: record identity mismatch")
+        elif record.get("head_sha") != head_sha:
             errors.append(f"pass {pass_name}: record is for another head")
         elif record.get("verdict") != "green":
             findings = record.get("findings")
@@ -297,7 +389,7 @@ def run_pass(*, number: int, pass_name: str) -> int:
             "--prompt-file",
             str(prompt_path),
             "--output",
-            "json",
+            "text",
             "--output-dir",
             str(output_directory),
             "--enabled-tools",
@@ -310,7 +402,18 @@ def run_pass(*, number: int, pass_name: str) -> int:
         text=True,
         check=False,
     )
-    verdict, findings = parse_verdict(output_text=completed.stdout)
+    (bundle_directory / "vibe-stdout.txt").write_text(
+        completed.stdout, encoding="utf-8"
+    )
+    (bundle_directory / "vibe-stderr.txt").write_text(
+        completed.stderr, encoding="utf-8"
+    )
+    if completed.returncode != 0:
+        # A failed session is inconclusive regardless of its output:
+        # fail closed, never write a green record from a failed run.
+        verdict, findings = "inconclusive", []
+    else:
+        verdict, findings = parse_verdict(output_text=completed.stdout)
     record_path = write_record(
         records_directory=RECORDS_DIRECTORY,
         pull_request=pull_request,
@@ -328,8 +431,9 @@ def run_pass(*, number: int, pass_name: str) -> int:
     if verdict == "findings":
         return EXIT_FINDINGS
     print(
-        "inconclusive pass: no well-formed verdict block "
-        f"(vibe exit {completed.returncode}); see {output_directory}",
+        "inconclusive pass: no consistent well-formed verdict block "
+        f"(vibe exit {completed.returncode}); see {output_directory} and "
+        f"{bundle_directory / 'vibe-stdout.txt'}",
         file=sys.stderr,
     )
     return EXIT_INCONCLUSIVE
@@ -338,7 +442,17 @@ def run_pass(*, number: int, pass_name: str) -> int:
 def check_passes(*, number: int) -> int:
     """Evaluate the merge gate for one pull request."""
     pull_request = load_pull_request(number=number)
-    file_names = diff_file_names(number=number)
+    if is_bot_author(login=pull_request.author_login):
+        # Bot pull requests (Dependabot, template updates) keep their
+        # review-free merge class (ADR-0005 amendment, owner directive
+        # 2026-12-11): the pass gate does not add requirements to it.
+        print(
+            f"PR #{number} is a bot pull request ({pull_request.author_login}): "
+            "pass gate not applicable (review-free merge class)"
+        )
+        return EXIT_GREEN
+    fetch_head_sha(pull_request=pull_request)
+    file_names = diff_file_names(pull_request=pull_request)
     errors = evaluate_records(
         records_directory=RECORDS_DIRECTORY,
         pull_request_number=number,
