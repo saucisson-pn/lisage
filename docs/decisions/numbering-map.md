@@ -10,3 +10,4 @@ free, recorded in this map before the pull request opens.
 | Number | Decision | Drafted at | Status |
 | ------ | -------- | ---------- | ------ |
 | 0100 | Instance adaptation of the gabarit mechanics at the seed | seed (2027-01-01) | draft (date-opened 2027-01-01) |
+| 0101 | G0 scoping decisions (kernel language, families, application, package and domain, constitution amendments) | G0 preparation (2027-01-01) | draft (date-opened 2027-01-01), pending owner arbitration |

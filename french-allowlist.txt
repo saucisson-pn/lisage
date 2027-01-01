@@ -1,0 +1,10 @@
+# Deliberate english-only exceptions (docs/gates.md): exact relative
+# paths skipped in full by the english-only gate. Each entry argues a
+# specific exception; the file is absent by default.
+#
+# docs/roadmap.md: the owner-provided scoping document cites an exact
+# French bibliographic title in its section 4.7 (the thesis record
+# 2009PA066655 on theses.fr), next to its marked English translation.
+# Exact bibliographic titles are an explicit exception of the project
+# language policy stated in the same document ("Language policy").
+docs/roadmap.md

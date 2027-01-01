@@ -15,6 +15,7 @@ Makefile
 README.md
 allowed-root.txt
 docs
+french-allowlist.txt
 gates.yaml
 license-allowlist.txt
 pyproject.toml
