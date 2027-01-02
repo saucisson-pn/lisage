@@ -17,6 +17,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import unquote
 
 LOGGER = logging.getLogger(__name__)
 
@@ -32,8 +33,12 @@ REQUIRED_WITNESS_NAMES = frozenset({"libsdd", "sylvan", "oxidd", "pnmc"})
 # Credentials embedded in URL userinfo, query, or fragment values are
 # redacted everywhere the URL is logged or printed.
 URL_USERINFO_PATTERN = re.compile(r"://[^\s/]+@")
-URL_SENSITIVE_VALUE_PATTERN = re.compile(
-    r"(?P<prefix>[?&#][a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth|sig|signature)[a-z0-9_-]*=)[^&#\s]*",
+URL_PARAMETER_PATTERN = re.compile(
+    r"(?P<prefix>[?&#](?P<key>[a-z0-9_%+.-]+)=)[^&#\s]*",
+    re.IGNORECASE,
+)
+SENSITIVE_URL_PARAMETER_PATTERN = re.compile(
+    r"^[a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth|sig|signature)[a-z0-9_-]*$",
     re.IGNORECASE,
 )
 
@@ -54,9 +59,19 @@ class Witness:
 def redact_url(*, url: str) -> str:
     """Redact URL userinfo and sensitive query/fragment values."""
     redacted = URL_USERINFO_PATTERN.sub("://<redacted>@", url)
-    return URL_SENSITIVE_VALUE_PATTERN.sub(
-        lambda match: match.group("prefix") + "<redacted>", redacted
-    )
+
+    def redact_parameter(match: re.Match[str]) -> str:
+        key = match.group("key")
+        while True:
+            decoded = unquote(key)
+            if decoded == key:
+                break
+            key = decoded
+        if SENSITIVE_URL_PARAMETER_PATTERN.fullmatch(key):
+            return match.group("prefix") + "<redacted>"
+        return match.group(0)
+
+    return URL_PARAMETER_PATTERN.sub(redact_parameter, redacted)
 
 
 def load_manifest(
@@ -169,6 +184,16 @@ def verify_clone(*, witness: Witness, repository: Path) -> None:
     if repository.is_symlink() or top_level != repository_path:
         raise WitnessError(
             f"witness {witness.name}: {repository} is not the root of its own clone"
+        )
+    git_directory = repository / ".git"
+    if (
+        not git_directory.is_dir()
+        or git_directory.is_symlink()
+        or git_directory.resolve().parent != repository_path.resolve()
+    ):
+        raise WitnessError(
+            f"witness {witness.name}: {repository} is not a self-contained clone "
+            "with its own .git directory"
         )
     origin_url = run_git(arguments=["remote", "get-url", "origin"], cwd=repository)
     if origin_url != witness.url:

@@ -114,6 +114,20 @@ class MainTest(unittest.TestCase):
         self.assertIn("tracked paths under .witnesses/", stderr)
         self.assertIn(".witnesses/libsdd/sdd.c", stderr)
 
+    def test_fails_when_a_witness_path_was_added_then_deleted_in_history(self) -> None:
+        repository = self.root / "deleted-offender"
+        make_repository(directory=repository, gitignore="/.witnesses/\n")
+        witness_file = repository / ".witnesses" / "libsdd" / "sdd.c"
+        witness_file.parent.mkdir(parents=True)
+        witness_file.write_text("third-party source\n", encoding="utf-8")
+        run_git(arguments=["add", "-f", ".witnesses/libsdd/sdd.c"], cwd=repository)
+        run_git(arguments=["commit", "-m", "smuggled source"], cwd=repository)
+        run_git(arguments=["rm", ".witnesses/libsdd/sdd.c"], cwd=repository)
+        run_git(arguments=["commit", "-m", "hide the earlier source"], cwd=repository)
+        exit_code, _, stderr = self.run_main(repository=repository)
+        self.assertEqual(exit_code, 1)
+        self.assertIn(".witnesses/libsdd/sdd.c", stderr)
+
     def test_fails_when_a_nested_witness_directory_is_tracked(self) -> None:
         repository = self.root / "nested-offender"
         make_repository(directory=repository, gitignore="/.witnesses/\n")

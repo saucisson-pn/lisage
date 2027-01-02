@@ -220,6 +220,26 @@ class FetchWitnessesTest(unittest.TestCase):
                 required_names=frozenset({"fixture"}),
             )
 
+    def test_rejects_a_linked_worktree_as_a_witness_clone(self) -> None:
+        self.target.mkdir()
+        clone = self.target / "fixture"
+        run_git(
+            arguments=[
+                "worktree",
+                "add",
+                "--detach",
+                str(clone),
+                self.first_commit,
+            ],
+            cwd=self.origin,
+        )
+        self.write_manifest(commit=self.first_commit)
+        witness = load_manifest(
+            manifest_path=self.manifest, required_names=frozenset({"fixture"})
+        )[0]
+        with self.assertRaisesRegex(WitnessError, "self-contained clone"):
+            verify_clone(witness=witness, repository=clone)
+
     def test_rejects_a_symlinked_clone_root(self) -> None:
         self.write_manifest(commit=self.first_commit)
         outside_target = self.root / "outside"
@@ -382,6 +402,8 @@ class RedactionTest(unittest.TestCase):
             "https://example.invalid/repo?plain=1&token=DUMMY_SECRET",
             "https://example.invalid/repo#private-key=DUMMY_SECRET",
             "https://account.blob.core.windows.net/c?sv=2024-01-01&sig=DUMMY_SECRET",
+            "https://example.invalid/repo?access%5Ftoken=DUMMY_SECRET",
+            "https://example.invalid/repo?access%255Ftoken=DUMMY_SECRET",
         ):
             with self.subTest(url=url):
                 redacted = redact_url(url=url)

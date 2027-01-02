@@ -51,12 +51,7 @@ def find_tracked_witness_paths(*, tracked_paths: Iterable[str]) -> list[str]:
 
 
 def list_tracked_paths(*, repository: Path) -> list[str]:
-    """Return the union of index and HEAD paths, without path quoting.
-
-    The index catches staged additions; the HEAD tree prevents an emptied
-    or alternate index from hiding already committed third-party source.
-    An unborn branch has no HEAD tree and intentionally uses the index only.
-    """
+    """Return index paths and paths from every reachable commit, NUL-safe."""
     environment = deterministic_git_environment()
     index = subprocess.run(
         ["git", "ls-files", "-z"],
@@ -82,23 +77,53 @@ def list_tracked_paths(*, repository: Path) -> list[str]:
         )
     raw_paths = index.stdout
     if references.returncode == 0:
-        head = subprocess.run(
-            ["git", "ls-tree", "-r", "--name-only", "-z", "HEAD"],
+        revisions = subprocess.run(
+            ["git", "rev-list", "--all"],
             cwd=repository,
             env=environment,
             capture_output=True,
             check=False,
         )
-        if head.returncode != 0:
+        if revisions.returncode != 0:
             raise TrackingCheckError(
-                f"git ls-tree failed: {head.stderr.decode().strip()}"
+                f"git rev-list failed: {revisions.stderr.decode().strip()}"
             )
-        raw_paths += b"\0" + head.stdout
-    return [
-        path.decode("utf-8", errors="surrogateescape")
-        for path in raw_paths.split(b"\0")
-        if path
-    ]
+        commit_shas = {line.decode("ascii") for line in revisions.stdout.splitlines()}
+        if any(line.endswith(b" HEAD") for line in references.stdout.splitlines()):
+            head = subprocess.run(
+                ["git", "rev-list", "HEAD"],
+                cwd=repository,
+                env=environment,
+                capture_output=True,
+                check=False,
+            )
+            if head.returncode != 0:
+                raise TrackingCheckError(
+                    f"git rev-list HEAD failed: {head.stderr.decode().strip()}"
+                )
+            commit_shas.update(
+                line.decode("ascii") for line in head.stdout.splitlines()
+            )
+        for commit_sha in sorted(commit_shas):
+            tree = subprocess.run(
+                ["git", "ls-tree", "-r", "--name-only", "-z", commit_sha],
+                cwd=repository,
+                env=environment,
+                capture_output=True,
+                check=False,
+            )
+            if tree.returncode != 0:
+                raise TrackingCheckError(
+                    f"git ls-tree failed: {tree.stderr.decode().strip()}"
+                )
+            raw_paths += b"\0" + tree.stdout
+    return sorted(
+        {
+            path.decode("utf-8", errors="surrogateescape")
+            for path in raw_paths.split(b"\0")
+            if path
+        }
+    )
 
 
 def require_witness_directory_ignored(*, repository: Path) -> None:
