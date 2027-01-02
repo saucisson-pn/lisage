@@ -100,6 +100,14 @@ MISSING_EVIDENCE_PATTERN = re.compile(
     r"measurement|trace|mutation)s?\b",
     re.IGNORECASE,
 )
+MISSING_EVIDENCE_SUFFIX_PATTERN = re.compile(
+    r"\b(?:oracle|proof|evidence|source|citation|witness|test|case|"
+    r"measurement|trace|mutation)s?\b"
+    r"(?:[\s_-]+[a-z0-9]+){0,3}?"
+    r"[\s_-]+\b(?:missing|unavailable|absent|unknown|pending|"
+    r"not[\s_-]+provided|not[\s_-]+documented)\b",
+    re.IGNORECASE,
+)
 CANONICAL_IDENTIFIER_PATTERN = re.compile(r"`([^`]+)`")
 INVISIBLE_CHARACTERS = ("\u200b", "\u200c", "\u200d", "\ufeff")
 TOKEN_LEMMAS = {
@@ -140,6 +148,8 @@ def is_placeholder_text(*, text: str, allow_coverage_disclaimer: bool = False) -
         return True
     if MISSING_EVIDENCE_PATTERN.search(cleaned):
         return True
+    if MISSING_EVIDENCE_SUFFIX_PATTERN.search(cleaned):
+        return True
     return any(
         marker in normalized
         for marker in PLACEHOLDER_MARKERS
@@ -178,11 +188,8 @@ REDUCTION_REQUIRED_FIELDS = (
     "Status",
 )
 
-REQUIRED_INITIAL_COVERAGE_IDENTIFIERS = frozenset(
+REQUIRED_INITIAL_COUNTEREXAMPLE_IDENTIFIERS = frozenset(
     {
-        "bdd__reference_to_be_verified",
-        "ddd__reference_to_be_verified",
-        "hsdd__reference_to_be_verified",
         "esrbdd__babar2019",
         "tbdd__vandijk2017",
         "cbdd__bryant2018",
@@ -191,6 +198,17 @@ REQUIRED_INITIAL_COVERAGE_IDENTIFIERS = frozenset(
         "psdd__kisa2014",
     }
 )
+REQUIRED_INITIAL_COVERAGE_IDENTIFIERS = (
+    frozenset(
+        {
+            "bdd__reference_to_be_verified",
+            "ddd__reference_to_be_verified",
+            "hsdd__reference_to_be_verified",
+        }
+    )
+    | REQUIRED_INITIAL_COUNTEREXAMPLE_IDENTIFIERS
+)
+INITIAL_COUNTEREXAMPLE_STATUSES = frozenset({"covered", "conditional", "not-covered"})
 
 FAMILY_HEADER_PATTERN = re.compile(r"^## Family: (.+) \(`([^`]+)`\)\s*$")
 REDUCTION_HEADER_PATTERN = re.compile(r"^## Reduction: ([a-z][a-z0-9-]*)\s*$")
@@ -246,6 +264,12 @@ def parse_matrix(*, path: Path, header_pattern: re.Pattern) -> list[MatrixRow]:
             )
         if current is None:
             continue
+        if line.count("<!--") != line.count("-->"):
+            raise MatrixError(
+                f"{path}:{line_number}: row {current.identifier!r}: "
+                "Markdown comments must be paired on one line; required "
+                f"evidence must be visible: {line!r}"
+            )
         field_match = FIELD_PATTERN.match(line)
         if field_match is not None:
             current_field = field_match.group(1)
@@ -331,6 +355,24 @@ def validate_rows(
     return errors
 
 
+def validate_initial_counterexamples(*, rows: list[MatrixRow], path: Path) -> list[str]:
+    """Keep every initial counterexample status and oracle independently valid."""
+    errors: list[str] = []
+    for row in rows:
+        if row.identifier not in REQUIRED_INITIAL_COUNTEREXAMPLE_IDENTIFIERS:
+            continue
+        label = f"{path}: initial counterexample row {row.identifier!r}"
+        status = clean_field_text(text=row.fields.get("Status", ""))
+        if status not in INITIAL_COUNTEREXAMPLE_STATUSES:
+            errors.append(
+                f"{label}: status {status!r} is outside covered/conditional/not-covered"
+            )
+        for name in ("Source", "Counterexample"):
+            if is_placeholder_text(text=row.fields.get(name, "")):
+                errors.append(f"{label}: field {name!r} lacks a real source or oracle")
+    return errors
+
+
 def validate_reference_fields(
     *,
     path: Path,
@@ -351,6 +393,10 @@ def validate_reference_fields(
                 )
             for identifier in identifiers:
                 if "__" not in identifier:
+                    errors.append(
+                        f"{path}: row {row.identifier!r} field {field_name!r} "
+                        f"carries malformed family reference {identifier!r}"
+                    )
                     continue
                 if not FAMILY_IDENTIFIER_PATTERN.match(identifier):
                     errors.append(
@@ -406,6 +452,9 @@ def check_matrices(
     except MatrixError as error:
         errors.append(str(error))
     coverage_identifiers = frozenset(row.identifier for row in coverage_rows)
+    errors.extend(
+        validate_initial_counterexamples(rows=coverage_rows, path=coverage_path)
+    )
     for identifier in sorted(required_coverage_identifiers - coverage_identifiers):
         errors.append(
             f"{coverage_path}: missing required initial family or "

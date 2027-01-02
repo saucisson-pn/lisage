@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from check_matrices import (
     FAMILY_HEADER_PATTERN,
+    REQUIRED_INITIAL_COUNTEREXAMPLE_IDENTIFIERS,
     REQUIRED_INITIAL_COVERAGE_IDENTIFIERS,
     MatrixError,
     check_matrices,
@@ -252,6 +253,18 @@ class MatrixControlTest(unittest.TestCase):
             )
         )
 
+    def test_rejects_multiline_comments_that_hide_required_evidence(self) -> None:
+        document = coverage_document(status="covered")
+        start = document.index("- **Representation**:")
+        end = document.index("- **Status**:")
+        document = (
+            document[:start] + "<!--\n" + document[start:end] + "-->\n" + document[end:]
+        )
+        self.write_pair(coverage=document, reduction=VALID_REDUCTION)
+        self.assertTrue(
+            any("required evidence must be visible" in error for error in self.errors())
+        )
+
     def test_rejects_a_tbd_placeholder_behind_evidence_status(self) -> None:
         document = coverage_document(status="validated").replace(
             "value of Counterexample", "TBD"
@@ -302,6 +315,10 @@ class MatrixControlTest(unittest.TestCase):
             ("Trace", "not documented evidence"),
             ("Counterexample", "no-oracle"),
             ("Canonicity", "proof not provided"),
+            ("Canonicity", "proof missing"),
+            ("Counterexample", "oracle unavailable"),
+            ("Canonicity", "proof-missing"),
+            ("Counterexample", "oracle-unavailable"),
         )
         for field, value in replacements:
             with self.subTest(field=field):
@@ -396,6 +413,7 @@ class MatrixControlTest(unittest.TestCase):
         for field, value in (
             ("Canonicity", "no proof"),
             ("Source", "missing primary source"),
+            ("Source", "source missing"),
         ):
             with self.subTest(field=field):
                 document = coverage_document(status="covered").replace(
@@ -457,6 +475,15 @@ class MatrixControlTest(unittest.TestCase):
         self.write_pair(coverage=VALID_COVERAGE, reduction=document)
         self.assertTrue(
             any("malformed family reference" in error for error in self.errors())
+        )
+
+    def test_rejects_a_bare_acronym_family_reference(self) -> None:
+        document = reduction_document(status="validated").replace(
+            "value of Family or controller", "binary decision diagram (`bdd`)"
+        )
+        self.write_pair(coverage=VALID_COVERAGE, reduction=document)
+        self.assertTrue(
+            any("malformed family reference 'bdd'" in error for error in self.errors())
         )
 
     def test_rejects_an_unquoted_family_reference(self) -> None:
@@ -572,6 +599,96 @@ class MatrixControlTest(unittest.TestCase):
                 for error in errors
             )
         )
+
+    def test_every_initial_counterexample_rejects_an_initial_status(self) -> None:
+        repository = Path(__file__).resolve().parents[3]
+        real_coverage = repository / "docs/coverage/structural-coverage-matrix.md"
+        real_reduction = repository / "docs/coverage/reduction-matrix.md"
+        original = real_coverage.read_text(encoding="utf-8")
+        for identifier in sorted(REQUIRED_INITIAL_COUNTEREXAMPLE_IDENTIFIERS):
+            with self.subTest(identifier=identifier):
+                identifier_offset = original.index(f"(`{identifier}`)")
+                start = original.rfind("## Family:", 0, identifier_offset)
+                end = original.find("\n## Family:", identifier_offset)
+                if end < 0:
+                    end = len(original)
+                section = original[start:end]
+                mutated_section = section.replace(
+                    "- **Status**: not-covered",
+                    "- **Status**: to-be-specified",
+                    1,
+                )
+                self.assertNotEqual(section, mutated_section)
+                mutated = original[:start] + mutated_section + original[end:]
+                with tempfile.TemporaryDirectory() as temporary_directory:
+                    root = Path(temporary_directory)
+                    coverage = root / "coverage.md"
+                    reduction = root / "reduction.md"
+                    coverage.write_text(mutated, encoding="utf-8")
+                    reduction.write_text(
+                        real_reduction.read_text(encoding="utf-8"), encoding="utf-8"
+                    )
+                    errors = check_matrices(
+                        coverage_path=coverage, reduction_path=reduction
+                    )
+                self.assertTrue(
+                    any(
+                        "initial counterexample" in error
+                        and identifier in error
+                        and "outside covered/conditional/not-covered" in error
+                        for error in errors
+                    )
+                )
+
+    def test_initial_counterexample_source_and_oracle_are_status_independent(
+        self,
+    ) -> None:
+        repository = Path(__file__).resolve().parents[3]
+        real_coverage = repository / "docs/coverage/structural-coverage-matrix.md"
+        real_reduction = repository / "docs/coverage/reduction-matrix.md"
+        original = real_coverage.read_text(encoding="utf-8")
+        identifier = "esrbdd__babar2019"
+        identifier_offset = original.index(f"(`{identifier}`)")
+        start = original.rfind("## Family:", 0, identifier_offset)
+        end = original.index("\n## Family:", identifier_offset)
+        lines = original[start:end].splitlines(keepends=True)
+        replacements = {
+            "Source": "unknown",
+            "Counterexample": "no oracle",
+            "Status": "to-be-specified",
+        }
+        for field, value in replacements.items():
+            for index, line in enumerate(lines):
+                if line.startswith(f"- **{field}**:"):
+                    lines[index] = f"- **{field}**: {value}\n"
+                    break
+            else:
+                self.fail(f"real ESRB DD row has no {field} field")
+        mutated = original[:start] + "".join(lines) + original[end:]
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            coverage = root / "coverage.md"
+            reduction = root / "reduction.md"
+            coverage.write_text(mutated, encoding="utf-8")
+            reduction.write_text(
+                real_reduction.read_text(encoding="utf-8"), encoding="utf-8"
+            )
+            errors = check_matrices(coverage_path=coverage, reduction_path=reduction)
+        for field in replacements:
+            with self.subTest(field=field):
+                expected = (
+                    "outside covered/conditional/not-covered"
+                    if field == "Status"
+                    else f"field {field!r} lacks a real source or oracle"
+                )
+                self.assertTrue(
+                    any(
+                        "initial counterexample" in error
+                        and identifier in error
+                        and expected in error
+                        for error in errors
+                    )
+                )
 
     def test_real_matrix_requires_every_initial_family_and_counterexample(self) -> None:
         repository = Path(__file__).resolve().parents[3]
