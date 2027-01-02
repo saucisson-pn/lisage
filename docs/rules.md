@@ -273,11 +273,15 @@ pruning pass, it is never graded down (ADR-0026).
       carries it - and its title is coherent with the change; for a
       direct commit on `daily`, the entry follows
       `docs/worklog/_template.md`.
-- [ ] No constitutional file touched without an approved escalation
-      recorded in the pull request body: `AGENTS.md`,
-      `docs/protocol.md`, `docs/rules.md`, `docs/decisions/`,
-      lint/type/coverage configuration (aligned with
-      `docs/protocol.md` review precondition 5; owner directive of
+- [ ] No constitutional file touched without an approved escalation:
+      `AGENTS.md`, `docs/protocol.md`, `docs/rules.md`,
+      `docs/engineering-rules.md`, `docs/decisions/`, lint/type/coverage
+      configuration, the `.vibe/` runtime profile, or branch
+      protections. One sanctioned exception: a new draft ADR numbered
+      by repository role, drafted inside the pull request with its
+      index entry, is not an escalation violation; review proceeds and
+      acceptance remains the separate ADR-0011 driver step (aligned
+      with `docs/protocol.md` review precondition 5; owner directive of
       2027-01-01, roadmap amendment 2.2.1, ADR-0101).
 - [ ] A change within a declared versioned interface updates its
       record and the `docs/interfaces/CHANGELOG.md` entry in the same

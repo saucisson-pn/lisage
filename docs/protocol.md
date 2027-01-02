@@ -124,7 +124,9 @@ On a clean verdict the merge driver lands the branch via
 `make merge-pr PR=N`: one fast-forward push of the reviewed head onto
 `daily` (ADR-0016) - the reviewed SHAs are the landed SHAs, nothing is
 rewritten, and a head that is not a fast-forward is refused, never
-rebased by the driver. The driver merges only when **all three** hold:
+rebased by the driver. The driver merges only when **all three base
+criteria** hold (the instance wrapper additionally requires every
+applicable pass record documented below):
 
 1. CI is green on the PR head,
 2. the review report contains **zero BLOCKING findings** and was

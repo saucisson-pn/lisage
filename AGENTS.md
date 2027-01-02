@@ -125,10 +125,10 @@ Merging a pull request into `daily` (the merge driver only, via
 `make merge-pr`) requires ALL of:
 
 1. CI green on the PR head,
-2. the review report contains **zero BLOCKING findings** (bot pull
-   requests - Dependabot, gabarit template updates - are exempt per
-   the ADR-0005 amendment of 2026-12-11: green CI suffices for them),
-3. the change is not on the escalation list - with the one sanctioned
+2. the review report contains **zero BLOCKING findings**,
+3. every applicable semantic and experimental pass holds a green
+   record bound to the PR, pass, and current head SHA,
+4. the change is not on the escalation list - with the one sanctioned
    exception stated where it applies: a new draft ADR numbered from
    0100, drafted inside the pull request with its index entry, is not
    an escalation violation. It merges in `draft` status, the feature
@@ -136,8 +136,10 @@ Merging a pull request into `daily` (the merge driver only, via
    issue carries `needs-human` to track acceptance, which is the
    separate driver step of ADR-0011 and never a merge precondition.
 
-The merge driver refuses anything else, and `main` is merged by the
-human only. The reviewer session never merges.
+Bot pull requests (Dependabot, gabarit template updates) are exempt
+from criteria 2 and 3 per the ADR-0005 amendment of 2026-12-11: green
+CI suffices for them. The merge driver refuses anything else, and
+`main` is merged by the human only. The reviewer session never merges.
 
 ## The non-negotiable style
 
