@@ -34,6 +34,7 @@ from memory_runner import (
     RunnerError,
     acquire_lock,
     default_cache_home,
+    handle_cleanup_signal,
     main,
     parse_command,
     process_group_members,
@@ -239,6 +240,79 @@ class RunBoundedTest(unittest.TestCase):
         self.assertIn("oom-suspected", self.capture.names())
         self.assertNotIn("clean-stop", self.capture.names())
         stop.assert_not_called()
+
+    def test_wait_observed_sigkill_records_oom_after_a_threshold_poll(self) -> None:
+        process = mock.Mock()
+        process.pid = 4242
+        process.poll.return_value = None
+        process.wait.return_value = -signal.SIGKILL
+        with (
+            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
+            mock.patch("memory_runner.process_group_rss_bytes", return_value=64 * MIB),
+            mock.patch("memory_runner.process_group_members", return_value=[]),
+            mock.patch("memory_runner.stop_group", return_value=False) as stop,
+        ):
+            exit_code = run_bounded(
+                command=["fixture"],
+                cap_mib=64,
+                soft_fraction=0.5,
+                hard_limit=False,
+                record_event=self.capture.record,
+            )
+        self.assertEqual(exit_code, 128 + signal.SIGKILL)
+        self.assertIn("oom-suspected", self.capture.names())
+        self.assertIn("completed", self.capture.names())
+        self.assertNotIn("clean-stop", self.capture.names())
+        stop.assert_called_once()
+
+    def test_oom_event_precedes_orphan_cleanup_failure(self) -> None:
+        process = mock.Mock()
+        process.pid = 4242
+        process.poll.return_value = -signal.SIGKILL
+        process.wait.return_value = -signal.SIGKILL
+        with (
+            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
+            mock.patch("memory_runner.process_group_rss_bytes", return_value=0),
+            mock.patch("memory_runner.process_group_members", return_value=[4343]),
+            mock.patch(
+                "memory_runner.stop_group",
+                side_effect=RunnerError("cleanup failed"),
+            ),
+            self.assertRaises(RunnerError),
+        ):
+            run_bounded(
+                command=["fixture"],
+                cap_mib=64,
+                hard_limit=False,
+                record_event=self.capture.record,
+            )
+        self.assertEqual(self.capture.names()[:2], ["start", "oom-suspected"])
+
+    def test_oom_event_precedes_completed_write_failure(self) -> None:
+        process = mock.Mock()
+        process.pid = 4242
+        process.poll.return_value = -signal.SIGKILL
+        process.wait.return_value = -signal.SIGKILL
+
+        def failing_sink(event: str, fields: dict[str, object]) -> None:
+            self.capture.record(event, fields)
+            if event == "completed":
+                raise OSError("completed write failed")
+
+        with (
+            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
+            mock.patch("memory_runner.process_group_rss_bytes", return_value=0),
+            mock.patch("memory_runner.process_group_members", return_value=[]),
+            mock.patch("memory_runner.stop_group", return_value=False),
+            self.assertRaises(RunnerError),
+        ):
+            run_bounded(
+                command=["fixture"],
+                cap_mib=64,
+                hard_limit=False,
+                record_event=failing_sink,
+            )
+        self.assertEqual(self.capture.names()[:2], ["start", "oom-suspected"])
 
     def test_orphan_cleanup_event_carries_the_measured_peak(self) -> None:
         exit_code = run_bounded(
@@ -629,6 +703,20 @@ class RedactionTest(unittest.TestCase):
         self.assertEqual(redacted, ["https://<redacted>@example.invalid/repo"])
         self.assertNotIn("DUMMY_SECRET", " ".join(redacted))
 
+    def test_redaction_does_not_consume_the_next_sensitive_flag_as_a_value(
+        self,
+    ) -> None:
+        redacted = redact_command(
+            command=[
+                "prog",
+                "--tokenDUMMY_SECRET",
+                "--access-token",
+                "DUMMY_SECRET",
+            ]
+        )
+        self.assertNotIn("DUMMY_SECRET", " ".join(redacted))
+        self.assertEqual(redacted[-1], "<redacted>")
+
     def test_redact_command_hides_equals_and_attached_flag_values(self) -> None:
         redacted = redact_command(
             command=[
@@ -706,20 +794,27 @@ class CleanupOnFailureTest(unittest.TestCase):
         def failing_sink(event: str, fields: dict[str, object]) -> None:
             raise OSError("record sink failed")
 
-        with (
-            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
-            mock.patch(
-                "memory_runner.stop_group",
-                side_effect=RunnerError("active processes survived"),
-            ),
-            self.assertRaises(RunnerError) as context,
-        ):
-            run_bounded(
-                command=["fixture"],
-                cap_mib=256,
-                hard_limit=False,
-                record_event=failing_sink,
-            )
+        def signaling_stop(**kwargs: object) -> bool:
+            os.kill(os.getpid(), signal.SIGTERM)
+            raise RunnerError("active processes survived")
+
+        previous_handler = signal.signal(signal.SIGTERM, handle_cleanup_signal)
+        try:
+            with (
+                mock.patch(
+                    "memory_runner.spawn_command", return_value=(process, False)
+                ),
+                mock.patch("memory_runner.stop_group", side_effect=signaling_stop),
+                self.assertRaises(RunnerError) as context,
+            ):
+                run_bounded(
+                    command=["fixture"],
+                    cap_mib=256,
+                    hard_limit=False,
+                    record_event=failing_sink,
+                )
+        finally:
+            signal.signal(signal.SIGTERM, previous_handler)
         process.wait.assert_called_once()
         original = context.exception.__cause__
         self.assertIsInstance(original, OSError)

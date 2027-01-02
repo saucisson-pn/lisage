@@ -130,18 +130,22 @@ def redact_command(*, command: list[str]) -> list[str]:
     redacted: list[str] = []
     hide_next = False
     for argument in command:
-        if hide_next:
+        sensitive = SENSITIVE_FLAG_PATTERN.match(argument) is not None
+        if hide_next and not sensitive:
             redacted.append("<redacted>")
             hide_next = False
-        elif SENSITIVE_FLAG_PATTERN.match(argument):
+            continue
+        if sensitive:
             flag, separator, _ = argument.partition("=")
             if separator:
                 redacted.append(f"{flag}=<redacted>")
+                hide_next = False
             else:
                 redacted.append("<redacted>")
                 hide_next = True
-        else:
-            redacted.append(redact_text(text=argument))
+            continue
+        redacted.append(redact_text(text=argument))
+        hide_next = False
     return redacted
 
 
@@ -305,23 +309,24 @@ def signal_group(*, pgid: int, sig: signal.Signals) -> None:
 
 def stop_group(
     *, pgid: int, grace_seconds: float, proc_root: Path = Path("/proc")
-) -> None:
-    """Terminate the group and fail if an active member survives."""
+) -> bool:
+    """Terminate the group, returning whether SIGKILL was sent."""
     signal_group(pgid=pgid, sig=signal.SIGTERM)
     deadline = time.monotonic() + grace_seconds
     while time.monotonic() < deadline:
         if not process_group_active_members(pgid=pgid, proc_root=proc_root):
-            return
+            return False
         time.sleep(0.05)
     signal_group(pgid=pgid, sig=signal.SIGKILL)
     deadline = time.monotonic() + max(grace_seconds, DEFAULT_GRACE_SECONDS)
     while time.monotonic() < deadline:
         if not process_group_active_members(pgid=pgid, proc_root=proc_root):
-            return
+            return True
         time.sleep(0.05)
     remaining = process_group_active_members(pgid=pgid, proc_root=proc_root)
     if remaining:
         raise RunnerError(f"active processes survived group cleanup: {remaining}")
+    return True
 
 
 def run_bounded(
@@ -356,12 +361,27 @@ def run_bounded(
     soft_bytes = cap_bytes * soft_fraction
     if not math.isfinite(soft_bytes) or soft_bytes <= 0:
         raise RunnerError("the soft memory threshold must be finite and positive")
+    previous_handlers: dict[int, SignalHandler] = {
+        signum: signal.getsignal(signum) for signum in CLEANUP_SIGNALS
+    }
     previous_signal_mask = signal.pthread_sigmask(signal.SIG_BLOCK, CLEANUP_SIGNALS)
     process: subprocess.Popen | None = None
     pgid: int | None = None
     peak_bytes = 0
     peak_mib: float | None = None
     stopped_for_memory = False
+    memory_stop_kill_sent = False
+    oom_recorded = False
+    handling_cleanup = False
+
+    def record_oom() -> None:
+        nonlocal oom_recorded
+        if not oom_recorded:
+            record_event(
+                "oom-suspected", {"peak_rss_mib": peak_mib, "cap_mib": cap_mib}
+            )
+            oom_recorded = True
+
     try:
         process, hard_limit_applied = spawn_command(
             command=command,
@@ -388,21 +408,31 @@ def run_bounded(
             peak_bytes = max(peak_bytes, resident)
             peak_mib = round(peak_bytes / MIB, 1)
             if returncode == -signal.SIGKILL:
-                # An observed leader OOM is never reclassified as a
-                # threshold stop, even when a surviving member is large.
+                # Record an observed leader OOM before any later cleanup
+                # or event write can fail.
+                record_oom()
                 break
             if resident >= soft_bytes:
                 stopped_for_memory = True
                 LOGGER.warning(
                     "near the memory cap; stopping the process group cleanly"
                 )
-                stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
+                memory_stop_kill_sent = stop_group(
+                    pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root
+                )
                 break
             if returncode is not None:
                 break
             time.sleep(poll_interval_seconds)
         returncode = process.wait()
         peak_mib = round(peak_bytes / MIB, 1)
+        if returncode == -signal.SIGKILL and not (
+            stopped_for_memory and memory_stop_kill_sent
+        ):
+            # poll() may have missed the leader status until wait(). This
+            # is an observed external OOM, not the runner's own SIGKILL.
+            stopped_for_memory = False
+            record_oom()
         # Child cleanup: no process of the group may outlive the run.
         remaining = process_group_members(pgid=pgid, proc_root=proc_root)
         if remaining:
@@ -416,6 +446,13 @@ def run_bounded(
             )
             stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
     except BaseException as error:
+        # A second catchable signal must not interrupt cleanup or skip the
+        # direct-child reap. Pending duplicates are ignored until the mask
+        # and previous handlers are restored in finally.
+        handling_cleanup = True
+        signal.pthread_sigmask(signal.SIG_BLOCK, CLEANUP_SIGNALS)
+        for signum in CLEANUP_SIGNALS:
+            signal.signal(signum, signal.SIG_IGN)
         # Best-effort cleanup on every failure path (recording or
         # monitoring errors included): the group must not outlive the
         # run, and the direct child is reaped. Typed errors keep the
@@ -450,15 +487,19 @@ def run_bounded(
         raise
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, previous_signal_mask)
-    if stopped_for_memory:
-        record_event("clean-stop", {"peak_rss_mib": peak_mib, "cap_mib": cap_mib})
-        return EXIT_MEMORY_STOP
-    record_event(
-        "completed",
-        {"exit_code": returncode, "peak_rss_mib": peak_mib, "cap_mib": cap_mib},
-    )
-    if returncode == -signal.SIGKILL:
-        record_event("oom-suspected", {"peak_rss_mib": peak_mib, "cap_mib": cap_mib})
+        if handling_cleanup:
+            for signum, previous_handler in previous_handlers.items():
+                signal.signal(signum, previous_handler)
+    try:
+        if stopped_for_memory:
+            record_event("clean-stop", {"peak_rss_mib": peak_mib, "cap_mib": cap_mib})
+            return EXIT_MEMORY_STOP
+        record_event(
+            "completed",
+            {"exit_code": returncode, "peak_rss_mib": peak_mib, "cap_mib": cap_mib},
+        )
+    except OSError as error:
+        raise RunnerError(str(error), peak_rss_mib=peak_mib) from error
     return returncode if returncode >= 0 else 128 - returncode
 
 

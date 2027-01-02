@@ -110,7 +110,9 @@ CI runners are separate and do not inherit this machine's numbers.
   the parent's original signal mask before exec, allowing its SIGTERM
   handler to run during the grace period. `SIGTERM`, `SIGHUP`, and
   `SIGINT` enter the same cleanup path and exit with
-  `128 + signal number`. `SIGKILL` cannot be caught in user space: an
+  `128 + signal number`. On an exception, further catchable signals are
+  blocked and pending duplicates ignored until group cleanup and the
+  direct-child reap finish, so a second signal cannot skip cleanup. `SIGKILL` cannot be caught in user space: an
   external supervisor must kill the recorded process group after such
   a kill. The runner waits for active members after `SIGKILL` and
   raises an error if any survive; zombies are distinguished from live
@@ -128,9 +130,12 @@ CI runners are separate and do not inherit this machine's numbers.
   `.loop/memory-events.jsonl` (`start`, `completed`, `clean-stop`,
   `oom-suspected` when the group leader dies by SIGKILL,
   `orphan-cleanup`, `lock-refused`, `error` with `signal_number` for a
-  catchable signal). An observed leader SIGKILL takes precedence over
-  the memory-threshold branch, so a simultaneous high RSS sample cannot
-  hide the OOM event behind `clean-stop`. Every entry carries
+  catchable signal). An observed external leader SIGKILL is recorded
+  exactly once, immediately and before orphan cleanup or `completed`, so
+  a later write failure cannot erase it; `wait()` is checked as well as
+  `poll()`. The runner distinguishes its own cleanup SIGKILL from an
+  external OOM, so a simultaneous high RSS sample cannot hide the OOM
+  event behind `clean-stop`. Every entry carries
   `schema_version: 1`; the
   versioned reader rejects missing, boolean, and unknown versions.
   Every event carries the cap (`cap_mib`); events emitted once sampling
