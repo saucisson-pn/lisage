@@ -66,7 +66,7 @@ EXIT_MEMORY_STOP = 3
 EXIT_RUNNER_ERROR = 4
 
 SENSITIVE_FLAG_PATTERN = re.compile(
-    r"^--?[a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth|sig|signature)[a-z0-9_-]*",
+    r"^--?[a-z0-9_.-]*(?:api[-_.]?key|private[-_.]?key|key|token|secret|password|passwd|credential|auth|sig|signature)[a-z0-9_.-]*",
     re.IGNORECASE,
 )
 SHORT_SENSITIVE_FLAGS = frozenset({"-p", "-P", "-k", "-K", "-t", "-T"})
@@ -76,7 +76,7 @@ URL_PARAMETER_PATTERN = re.compile(
     re.IGNORECASE,
 )
 SENSITIVE_URL_PARAMETER_PATTERN = re.compile(
-    r"^[a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth|sig|signature)[a-z0-9_-]*$",
+    r"^[a-z0-9_.-]*(?:api[-_.]?key|private[-_.]?key|key|token|secret|password|passwd|credential|auth|sig|signature)[a-z0-9_.-]*$",
     re.IGNORECASE,
 )
 
@@ -178,12 +178,15 @@ def redact_command(*, command: list[str]) -> list[str]:
 
 
 def redact_argument_text(*, text: str) -> str:
-    """Redact sensitive arguments in argparse and command-parsing errors."""
+    """Redact argument errors without guessing original argv boundaries."""
     try:
         arguments = shlex.split(text)
     except ValueError:
         return "<redacted>: unparseable argument error"
-    return " ".join(redact_command(command=arguments))
+    redacted = redact_command(command=arguments)
+    if redacted != arguments:
+        return "<redacted>: sensitive argument error"
+    return " ".join(redacted)
 
 
 def redact_error_text(*, text: str, command: list[str]) -> str:
@@ -368,9 +371,9 @@ def paths_alias(*, first: Path, second: Path) -> bool:
 
 
 def acquire_lock(*, lock_path: Path) -> TextIO | None:
-    """Take the exclusive campaign lock; return the handle, or None."""
+    """Take an exclusive path lock without truncating the existing file."""
     lock_path.parent.mkdir(parents=True, exist_ok=True)
-    handle = lock_path.open("w", encoding="utf-8")
+    handle = lock_path.open("a", encoding="utf-8")
     try:
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | LOCK_NONBLOCK)
@@ -769,12 +772,17 @@ def main(*, arguments: list[str] | None = None) -> int:
         parser.error(str(error))
     if parsed.cap_mib <= 0:
         parser.error("--cap-mib must be positive")
-    if paths_alias(first=parsed.lock_file, second=parsed.record_file):
-        parser.error("--lock-file and --record-file must refer to different files")
+    path_error: OSError | None = None
+    try:
+        if paths_alias(first=parsed.lock_file, second=parsed.record_file):
+            parser.error("--lock-file and --record-file must refer to different files")
+    except OSError as error:
+        path_error = error
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
     record_path = parsed.record_file
     lock_handle: TextIO | None = None
+    record_lock_handle: TextIO | None = None
     previous_handlers: dict[int, SignalHandler] = {}
 
     def record_event(event: str, fields: dict[str, object]) -> None:
@@ -788,40 +796,52 @@ def main(*, arguments: list[str] | None = None) -> int:
             stream.write(json.dumps(entry) + "\n")
 
     def report_error(error: RunnerError | OSError) -> int:
-        """Report and record an error without replacing its primary exit."""
-        detail = redact_error_text(text=str(error), command=command)
-        print(f"error: {detail}", file=sys.stderr)
-        fields: dict[str, object] = {
-            "detail": detail,
-            "cap_mib": parsed.cap_mib,
-        }
-        exit_code = EXIT_RUNNER_ERROR
-        if isinstance(error, RunnerError):
-            if error.peak_rss_mib is not None:
-                fields["peak_rss_mib"] = error.peak_rss_mib
-            if error.signal_number is not None:
-                fields["signal_number"] = error.signal_number
-                exit_code = 128 + error.signal_number
-        try:
-            record_event("error", fields)
-        except (OSError, RunnerError) as recording_error:
-            safe_recording_error = redact_error_text(
-                text=str(recording_error), command=command
-            )
-            print(
-                f"error: could not record the error event: {safe_recording_error}",
-                file=sys.stderr,
-            )
-        return exit_code
+        """Report and record errors, giving catchable signals precedence."""
+        while True:
+            detail = redact_error_text(text=str(error), command=command)
+            print(f"error: {detail}", file=sys.stderr)
+            fields: dict[str, object] = {
+                "detail": detail,
+                "cap_mib": parsed.cap_mib,
+            }
+            exit_code = EXIT_RUNNER_ERROR
+            if isinstance(error, RunnerError):
+                if error.peak_rss_mib is not None:
+                    fields["peak_rss_mib"] = error.peak_rss_mib
+                if error.signal_number is not None:
+                    fields["signal_number"] = error.signal_number
+                    exit_code = 128 + error.signal_number
+            try:
+                record_event("error", fields)
+            except (OSError, RunnerError) as recording_error:
+                if (
+                    isinstance(recording_error, RunnerError)
+                    and recording_error.signal_number is not None
+                ):
+                    error = recording_error
+                    continue
+                safe_recording_error = redact_error_text(
+                    text=str(recording_error), command=command
+                )
+                print(
+                    f"error: could not record the error event: {safe_recording_error}",
+                    file=sys.stderr,
+                )
+            return exit_code
 
     try:
         for signum in CLEANUP_SIGNALS:
             previous_handlers[signum] = signal.signal(signum, handle_cleanup_signal)
+        if path_error is not None:
+            raise path_error
         record_path.parent.mkdir(parents=True, exist_ok=True)
         lock_handle = acquire_lock(lock_path=parsed.lock_file)
-        if lock_handle is None:
+        if lock_handle is not None:
+            record_lock_handle = acquire_lock(lock_path=record_path)
+        if lock_handle is None or record_lock_handle is None:
             message = (
-                f"another bounded run holds the campaign lock ({parsed.lock_file})"
+                "another bounded run holds a campaign path "
+                f"(lock={parsed.lock_file}, record={record_path})"
             )
             print(
                 f"error: {redact_error_text(text=message, command=command)}",
@@ -864,20 +884,22 @@ def main(*, arguments: list[str] | None = None) -> int:
                     f"{redact_error_text(text=str(cleanup_error), command=command)}",
                     file=sys.stderr,
                 )
-        if lock_handle is not None:
+        for handle in (record_lock_handle, lock_handle):
+            if handle is None:
+                continue
             try:
-                fcntl.flock(lock_handle.fileno(), LOCK_RELEASE)
+                fcntl.flock(handle.fileno(), LOCK_RELEASE)
             except OSError as cleanup_error:
                 print(
-                    f"error: could not release the campaign lock: "
+                    f"error: could not release the campaign path lock: "
                     f"{redact_error_text(text=str(cleanup_error), command=command)}",
                     file=sys.stderr,
                 )
             try:
-                lock_handle.close()
+                handle.close()
             except OSError as cleanup_error:
                 print(
-                    f"error: could not close the campaign lock: "
+                    f"error: could not close the campaign path lock: "
                     f"{redact_error_text(text=str(cleanup_error), command=command)}",
                     file=sys.stderr,
                 )

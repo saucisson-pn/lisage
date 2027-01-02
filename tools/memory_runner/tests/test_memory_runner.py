@@ -32,6 +32,7 @@ from memory_runner import (
     EXIT_MEMORY_STOP,
     EXIT_RUNNER_ERROR,
     MIB,
+    RunnerArgumentParser,
     RunnerError,
     acquire_lock,
     default_cache_home,
@@ -834,6 +835,23 @@ class MainTest(unittest.TestCase):
                 self.assertEqual(context.exception.code, EXIT_RUNNER_ERROR)
                 self.assertEqual(journal.read_text(encoding="utf-8"), "start\n")
 
+    def test_path_alias_permission_error_is_typed_and_journaled(self) -> None:
+        with (
+            mock.patch(
+                "memory_runner.os.path.samefile",
+                side_effect=PermissionError("search permission denied"),
+            ),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
+            exit_code = main(
+                arguments=self.arguments(command=[sys.executable, "-c", "pass"])
+            )
+        self.assertEqual(exit_code, EXIT_RUNNER_ERROR)
+        self.assertNotIn("Traceback", stderr.getvalue())
+        events = read_events(path=self.record_file)
+        self.assertEqual([event["event"] for event in events], ["error"])
+        self.assertIn("search permission denied", str(events[0]["detail"]))
+
     def test_runs_the_command_and_records_the_events(self) -> None:
         exit_code = main(
             arguments=self.arguments(command=[sys.executable, "-c", "pass"])
@@ -869,6 +887,17 @@ class MainTest(unittest.TestCase):
             self.assertRaises(SystemExit) as context,
         ):
             main(arguments=["--cap-mib", "256", "--api-key=DUMMY_SECRET"])
+        self.assertEqual(context.exception.code, EXIT_RUNNER_ERROR)
+        self.assertNotIn("DUMMY_SECRET", stderr.getvalue())
+        self.assertIn("<redacted>", stderr.getvalue())
+
+    def test_argument_parser_error_masks_ambiguous_sensitive_text(self) -> None:
+        parser = RunnerArgumentParser()
+        with (
+            mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            self.assertRaises(SystemExit) as context,
+        ):
+            parser.error("unrecognized arguments: --api-key=x DUMMY_SECRET")
         self.assertEqual(context.exception.code, EXIT_RUNNER_ERROR)
         self.assertNotIn("DUMMY_SECRET", stderr.getvalue())
         self.assertIn("<redacted>", stderr.getvalue())
@@ -932,6 +961,30 @@ class MainTest(unittest.TestCase):
         self.assertEqual(exit_code, EXIT_RUNNER_ERROR)
         self.assertIn("could not record the error event", stderr.getvalue())
         self.assertNotIn("Traceback", stderr.getvalue())
+
+    def test_signal_during_error_record_preserves_signal_exit_and_event(self) -> None:
+        arguments = self.arguments(command=[sys.executable, "-c", "pass"])
+        arguments[6:6] = ["--poll-interval", "0"]
+        real_dumps = json.dumps
+        signal_sent = False
+
+        def signaling_dumps(entry: dict[str, object]) -> str:
+            nonlocal signal_sent
+            if entry.get("event") == "error" and not signal_sent:
+                signal_sent = True
+                os.kill(os.getpid(), signal.SIGTERM)
+            return real_dumps(entry)
+
+        with (
+            mock.patch("memory_runner.json.dumps", side_effect=signaling_dumps),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
+            exit_code = main(arguments=arguments)
+        self.assertEqual(exit_code, 128 + signal.SIGTERM)
+        self.assertNotIn("could not record the error event", stderr.getvalue())
+        events = read_events(path=self.record_file)
+        error = next(event for event in events if event["event"] == "error")
+        self.assertEqual(error["signal_number"], signal.SIGTERM)
 
     def test_signal_during_final_record_keeps_the_measured_peak(self) -> None:
         real_dumps = json.dumps
@@ -1047,6 +1100,90 @@ class MainTest(unittest.TestCase):
                             os.killpg(int(entry["pgid"]), signal.SIGKILL)
                         except ProcessLookupError:
                             pass
+
+    def test_swapped_lock_and_record_paths_preserve_the_active_journal(self) -> None:
+        first_lock = self.root / "first.lock"
+        first_record = self.root / "first.jsonl"
+        first_lock.write_text("first-lock-sentinel\n", encoding="utf-8")
+        first_record.write_text("first-record-sentinel\n", encoding="utf-8")
+        first = subprocess.Popen(
+            [
+                sys.executable,
+                str(Path(__file__).resolve().parents[2] / "memory_runner.py"),
+                "--cap-mib",
+                "256",
+                "--lock-file",
+                str(first_lock),
+                "--record-file",
+                str(first_record),
+                "--",
+                sys.executable,
+                "-c",
+                "import time; time.sleep(30)",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        pgid: int | None = None
+        try:
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                if first_record.exists():
+                    lines = first_record.read_text(encoding="utf-8").splitlines()
+                    start: dict[str, object] | None = None
+                    for line in lines:
+                        if not line.startswith("{"):
+                            continue
+                        entry = json.loads(line)
+                        if entry.get("event") == "start":
+                            start = entry
+                            break
+                    if start is not None:
+                        raw_pgid = start.get("pgid")
+                        if type(raw_pgid) is not int:
+                            self.fail("start event has no integer pgid")
+                        pgid = raw_pgid
+                        break
+                time.sleep(0.05)
+            else:
+                self.fail("the first bounded run never recorded its start")
+            second_exit = main(
+                arguments=[
+                    "--cap-mib",
+                    "256",
+                    "--lock-file",
+                    str(first_record),
+                    "--record-file",
+                    str(first_lock),
+                    "--",
+                    sys.executable,
+                    "-c",
+                    "pass",
+                ]
+            )
+            self.assertEqual(second_exit, EXIT_LOCK_REFUSED)
+            self.assertTrue(
+                first_record.read_text(encoding="utf-8").startswith(
+                    "first-record-sentinel\n"
+                )
+            )
+            self.assertTrue(
+                first_lock.read_text(encoding="utf-8").startswith(
+                    "first-lock-sentinel\n"
+                )
+            )
+            self.assertEqual(
+                first_record.read_text(encoding="utf-8").count('"event": "start"'), 1
+            )
+        finally:
+            if first.poll() is None:
+                first.kill()
+            first.wait()
+            if pgid is not None:
+                try:
+                    os.killpg(pgid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
 
     def test_sigterm_cleans_the_group_and_releases_the_lock(self) -> None:
         first = subprocess.Popen(
@@ -1308,6 +1445,7 @@ class RedactionTest(unittest.TestCase):
                 "DUMMY_SECRET",
                 "--private-key",
                 "DUMMY_SECRET",
+                "--root.password=DUMMY_SECRET",
                 "--key",
                 "DUMMY_SECRET",
                 "--url",
@@ -1317,6 +1455,8 @@ class RedactionTest(unittest.TestCase):
                 "https://account.blob.core.windows.net/c?sv=2024-01-01&sig=DUMMY_SECRET",
                 "https://example.invalid/repo?access%5Ftoken=DUMMY_SECRET",
                 "https://example.invalid/repo?access%255Ftoken=DUMMY_SECRET",
+                "https://example.invalid/repo?api.key=DUMMY_SECRET",
+                "https://example.invalid/repo?root.password=DUMMY_SECRET",
                 "plain",
             ]
         )
@@ -1385,6 +1525,7 @@ class RedactionTest(unittest.TestCase):
     def test_argument_text_redaction_covers_flags_and_invalid_quoting(self) -> None:
         for message in (
             "unrecognized arguments: --api-key=DUMMY_SECRET -p DUMMY_SECRET",
+            "unrecognized arguments: --api-key=x DUMMY_SECRET",
             "unrecognized '--api-key=DUMMY_SECRET",
         ):
             with self.subTest(message=message):

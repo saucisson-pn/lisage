@@ -138,8 +138,12 @@ CI runners are separate and do not inherit this machine's numbers.
   `--lock-file` overrides it; `LISAGE_MEMORY_LOCK_FILE` and
   `LISAGE_MEMORY_RECORD_FILE` isolate test runs. Lock and record paths
   that resolve to the same file or inode are refused before either is
-  opened, so a second campaign cannot truncate the first campaign's
-  journal through an alias or hard link.
+  opened. Both paths are opened in append mode, never with truncation,
+  and each holds a non-blocking exclusive `flock` for the whole campaign.
+  If either path is already locked, the second run exits 2; swapping the
+  two paths between processes therefore cannot truncate the active
+  journal or let both workloads run. Path-comparison and setup failures
+  use the typed runner-error path instead of escaping with a traceback.
 - **OOM recording**: every run appends JSON-lines events to
   `.loop/memory-events.jsonl` (`start`, `completed`, `clean-stop`,
   `oom-suspected` when a leader or visible descendant dies by SIGKILL,
@@ -171,15 +175,18 @@ CI runners are separate and do not inherit this machine's numbers.
   guarantee for that unobservable case. The recorded command and error
   messages are redacted: URL userinfo and sensitive query/fragment values
   never appear, parameter names are percent-decoded to a stable form
-  before matching, and `--flag=value` keeps only the flag name with a
-  redacted value. Sensitive long forms without `=` and the conventional
-  short flags `-p`, `-P`, `-k`, `-K`, `-t`, and `-T` are redacted in
-  separated and attached forms. Argparse and command-parsing errors use
-  the same redaction; unparseable quoting is fully masked. A journal write
-  failure is printed without a traceback and never replaces the primary
-  lock-refusal, runner-error, or signal exit code; if the journal itself is
-  unwritable, the missing
-  event is an explicit stderr limitation rather than a false success.
+  before matching, dotted separator forms are recognized, and
+  `--flag=value` keeps only the flag name with a redacted value. Sensitive
+  long forms without `=` and the conventional short flags `-p`, `-P`,
+  `-k`, `-K`, `-t`, and `-T` are redacted in separated and attached forms.
+  Argument-error text that requires redaction is fully masked rather than
+  guessing original argv boundaries; unparseable quoting is also fully
+  masked. A journal I/O failure is printed without a traceback and never
+  replaces the primary lock-refusal, runner-error, or signal exit code. A
+  catchable signal during error recording takes precedence, exits with
+  `128 + signal number`, and records `signal_number` when the journal is
+  writable; an unwritable journal remains an explicit stderr limitation
+  rather than a false success.
 - **Hard-limit refusal is not an observed OOM kill**: an `RLIMIT_AS`
   allocation refusal, such as a Python `MemoryError`, reaches the parent
   only as an ordinary nonzero child exit, indistinguishable from any
