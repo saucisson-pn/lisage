@@ -44,6 +44,12 @@ HOG_WITH_GRANDCHILD = (
     "    time.sleep(0.05)\n"
 )
 FIXED_ALLOCATION = "bytearray(512 * 1024 * 1024)\n"
+PARENT_EXITS_WITH_HOG = (
+    "import subprocess, sys\n"
+    "subprocess.Popen([sys.executable, '-c', "
+    "'import time; block = bytearray(48 * 1024 * 1024); time.sleep(30)'])\n"
+)
+PARENT_EXITS_WITH_SLEEP = "import subprocess\nsubprocess.Popen(['sleep', '30'])\n"
 
 
 class EventCapture:
@@ -89,6 +95,15 @@ class RunBoundedTest(unittest.TestCase):
         self.addCleanup(self.temporary_directory.cleanup)
         self.root = Path(self.temporary_directory.name)
         self.capture = EventCapture()
+
+    def assert_group_empty(self, *, pgid: int) -> None:
+        """Poll until the init process reaps every member of the group."""
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            if not process_group_members(pgid=pgid):
+                break
+            time.sleep(0.05)
+        self.assertEqual(process_group_members(pgid=pgid), [])
 
     def test_returns_the_command_exit_code_when_it_completes(self) -> None:
         exit_code = run_bounded(
@@ -136,17 +151,39 @@ class RunBoundedTest(unittest.TestCase):
         self.assertEqual(exit_code, EXIT_MEMORY_STOP)
         self.assertIn("clean-stop", self.capture.names())
         pgid = int(self.capture.fields_of("start")["pgid"])
-        # The `sleep 60` grandchild shared the group: an empty group
-        # afterwards proves the cleanup reached every child. Killed
-        # processes can linger as zombies until the init of the
-        # distribution reaps them, so the emptiness is polled for a
-        # short deadline instead of asserted instantly.
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline:
-            if not process_group_members(pgid=pgid):
-                break
-            time.sleep(0.05)
-        self.assertEqual(process_group_members(pgid=pgid), [])
+        self.assert_group_empty(pgid=pgid)
+
+    def test_memory_threshold_precedes_the_group_leader_exit(self) -> None:
+        exit_code = run_bounded(
+            command=[sys.executable, "-c", PARENT_EXITS_WITH_HOG],
+            cap_mib=64,
+            soft_fraction=0.5,
+            poll_interval_seconds=0.5,
+            grace_seconds=2.0,
+            hard_limit=False,
+            record_event=self.capture.record,
+        )
+        self.assertEqual(exit_code, EXIT_MEMORY_STOP)
+        self.assertIn("clean-stop", self.capture.names())
+        pgid = int(self.capture.fields_of("start")["pgid"])
+        self.assert_group_empty(pgid=pgid)
+
+    def test_orphan_cleanup_event_carries_the_measured_peak(self) -> None:
+        exit_code = run_bounded(
+            command=[sys.executable, "-c", PARENT_EXITS_WITH_SLEEP],
+            cap_mib=256,
+            poll_interval_seconds=0.2,
+            grace_seconds=2.0,
+            hard_limit=False,
+            record_event=self.capture.record,
+        )
+        self.assertEqual(exit_code, 0)
+        self.assertIn("orphan-cleanup", self.capture.names())
+        cleanup = self.capture.fields_of("orphan-cleanup")
+        self.assertIsInstance(cleanup["peak_rss_mib"], float)
+        self.assertGreaterEqual(cleanup["peak_rss_mib"], 0.0)
+        pgid = int(self.capture.fields_of("start")["pgid"])
+        self.assert_group_empty(pgid=pgid)
 
 
 class MainTest(unittest.TestCase):
@@ -338,14 +375,19 @@ class CleanupOnFailureTest(unittest.TestCase):
         before = child_pids_of_current_process()
 
         def failing_sink(event: str, fields: dict[str, object]) -> None:
-            raise OSError("record sink failed")
+            if event == "orphan-cleanup":
+                raise OSError("record sink failed")
 
-        with self.assertRaises(OSError):
+        with self.assertRaises(RunnerError) as context:
             run_bounded(
-                command=[sys.executable, "-c", "import time; time.sleep(30)"],
+                command=[sys.executable, "-c", PARENT_EXITS_WITH_SLEEP],
                 cap_mib=256,
+                poll_interval_seconds=0.2,
+                hard_limit=False,
                 record_event=failing_sink,
             )
+        self.assertIsInstance(context.exception.__cause__, OSError)
+        self.assertIsNotNone(context.exception.peak_rss_mib)
         deadline = time.monotonic() + 5.0
         while time.monotonic() < deadline:
             if not (child_pids_of_current_process() - before):

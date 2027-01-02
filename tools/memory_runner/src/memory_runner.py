@@ -69,6 +69,11 @@ EventSink = Callable[[str, dict[str, object]], None]
 class RunnerError(Exception):
     """The bounded run could not start or be monitored."""
 
+    def __init__(self, message: str, *, peak_rss_mib: float | None = None) -> None:
+        """Keep the measured peak when sampling had started."""
+        super().__init__(message)
+        self.peak_rss_mib = peak_rss_mib
+
 
 def redact_text(*, text: str) -> str:
     """Redact URL userinfo (embedded credentials) from one text."""
@@ -240,6 +245,7 @@ def run_bounded(
     )
     pgid = process.pid
     peak_bytes = 0
+    peak_mib: float | None = None
     stopped_for_memory = False
     try:
         record_event(
@@ -257,8 +263,7 @@ def run_bounded(
             returncode = process.poll()
             resident = process_group_rss_bytes(pgid=pgid, proc_root=proc_root)
             peak_bytes = max(peak_bytes, resident)
-            if returncode is not None:
-                break
+            peak_mib = round(peak_bytes / MIB, 1)
             if resident >= soft_bytes:
                 stopped_for_memory = True
                 LOGGER.warning(
@@ -266,25 +271,36 @@ def run_bounded(
                 )
                 stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
                 break
+            if returncode is not None:
+                break
             time.sleep(poll_interval_seconds)
         returncode = process.wait()
+        peak_mib = round(peak_bytes / MIB, 1)
         # Child cleanup: no process of the group may outlive the run.
         remaining = process_group_members(pgid=pgid, proc_root=proc_root)
         if remaining:
-            record_event("orphan-cleanup", {"pids": remaining, "cap_mib": cap_mib})
+            record_event(
+                "orphan-cleanup",
+                {
+                    "pids": remaining,
+                    "peak_rss_mib": peak_mib,
+                    "cap_mib": cap_mib,
+                },
+            )
             stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
-    except BaseException:
+    except BaseException as error:
         # Best-effort cleanup on every failure path (recording or
         # monitoring errors included): the group must not outlive the
-        # run, and the direct child is reaped. The original exception
-        # propagates unchanged.
+        # run, and the direct child is reaped. Typed errors keep the
+        # original exception as their cause and carry the measured peak.
         try:
             stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
             process.wait(timeout=grace_seconds + 1)
         except Exception:
             LOGGER.exception("group cleanup after a failure failed")
+        if isinstance(error, (RunnerError, OSError)):
+            raise RunnerError(str(error), peak_rss_mib=peak_mib) from error
         raise
-    peak_mib = round(peak_bytes / MIB, 1)
     if stopped_for_memory:
         record_event("clean-stop", {"peak_rss_mib": peak_mib, "cap_mib": cap_mib})
         return EXIT_MEMORY_STOP
@@ -351,7 +367,13 @@ def main(*, arguments: list[str] | None = None) -> int:
         )
     except (RunnerError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
-        record_event("error", {"detail": str(error), "cap_mib": parsed.cap_mib})
+        fields: dict[str, object] = {
+            "detail": str(error),
+            "cap_mib": parsed.cap_mib,
+        }
+        if isinstance(error, RunnerError) and error.peak_rss_mib is not None:
+            fields["peak_rss_mib"] = error.peak_rss_mib
+        record_event("error", fields)
         return EXIT_RUNNER_ERROR
     finally:
         fcntl.flock(lock_handle.fileno(), LOCK_RELEASE)
