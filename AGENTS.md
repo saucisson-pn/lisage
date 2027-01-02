@@ -144,8 +144,9 @@ Merging a pull request into `daily` (the merge driver only, via
    precondition.
 
 Bot pull requests (Dependabot, gabarit template updates) are exempt
-from criteria 2 and 3 per the ADR-0005 amendment of 2026-12-11: green
-CI suffices for them. The merge driver refuses anything else, and
+from criteria 2 and 3 per the ADR-0005 amendment of 2026-12-11 only
+when their diff is an explicit mechanical lockfile/pin payload: green
+CI suffices for that payload; empty or unknown diffs get full review. The merge driver refuses anything else, and
 `main` is merged by the human only. The reviewer session never merges.
 
 ## The non-negotiable style

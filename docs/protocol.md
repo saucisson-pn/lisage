@@ -160,14 +160,18 @@ PR=N` run them; their verdicts are recorded under `.review/passes/`
 and parsed fail-closed (an unparseable verdict is inconclusive, never
 green). `make merge-pr` refuses before delegating to the driver unless
 every applicable pass holds a green record on the current head and base
-SHAs, diff hash, and acceptance-specification hash - the semantic pass
-applies to every pull request, the experimental pass
+SHAs, diff hash, and acceptance-specification hash. Its single-process
+wrapper rechecks that identity and the complete gate at driver fetch and
+immediately before the fast-forward; ADR-0103 records the residual
+GitHub body-mutation window that no atomic primitive eliminates. The
+semantic pass applies to every pull request, the experimental pass
 when the diff touches experimental claims. A pull request merges into
 `daily` only if CI and all applicable passes are green; the passes are
 isolated sessions, never additional human interactions. Bot pull
 requests (Dependabot, gabarit template updates) keep their review-free
-merge class (ADR-0005 amendment, owner directive of 2026-12-11): the
-pass gate skips them with a recorded reason.
+merge class (ADR-0005 amendment, owner directive of 2026-12-11) only
+with an explicit mechanical lockfile/pin diff: the pass gate skips them
+with a recorded reason; empty or unknown payloads get the full review.
 
 When the incremental review walk (`GABARIT_INCREMENTAL_REVIEW`,
 ADR-0021) stops at a commit carrying findings, the fix lands in

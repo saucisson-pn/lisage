@@ -32,8 +32,15 @@ RECORDS_DIRECTORY = REPOSITORY_ROOT / ".review" / "passes"
 BUNDLES_DIRECTORY = REPOSITORY_ROOT / ".review" / "bundles"
 
 PASS_NAMES = ("semantic", "experimental")
-JSON_FENCE_PATTERN = re.compile(r"```json\s*(.*?)```", re.DOTALL)
-JSON_FENCE_START_PATTERN = re.compile(r"```json\b")
+JSON_FENCE_PATTERN = re.compile(
+    r"^[ ]{0,3}(?P<fence>`{3,}|~{3,})[ \t]*json[ \t]*\r?\n"
+    r"(.*?)^[ ]{0,3}(?P=fence)[ \t]*\r?$",
+    re.DOTALL | re.MULTILINE | re.IGNORECASE,
+)
+JSON_FENCE_START_PATTERN = re.compile(
+    r"^[ ]{0,3}(?:`{3,}|~{3,})[ \t]*json[ \t]*\r?$",
+    re.MULTILINE | re.IGNORECASE,
+)
 CLOSING_ISSUE_PATTERN = re.compile(
     r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+#(\d+)\b",
     re.IGNORECASE,
@@ -64,12 +71,24 @@ EXIT_GREEN = 0
 EXIT_FINDINGS = 1
 EXIT_INCONCLUSIVE = 3
 
-# The review-free merge class mirrors the pinned merge driver's
-# fail-closed detection (ADR-0005 amendment, owner directive of
-# 2026-12-11): Dependabot authorship or a mechanical gabarit-update
-# branch. Unreadable identities never skip review.
+# The review-free merge class is narrower than a simple author/branch
+# check (engineering rule A2): identity and an explicit mechanical
+# lockfile/pin payload are both required. Unknown payloads get review.
 DEPENDABOT_AUTHOR_LOGIN = "dependabot[bot]"
 GABARIT_UPDATE_BRANCH_PREFIXES = ("gabarit/", "gabarit-sync/", "sync/gabarit/")
+DEPENDABOT_MECHANICAL_PATHS = frozenset(
+    {"pyproject.toml", "uv.lock", ".python-version"}
+)
+GABARIT_MECHANICAL_PATHS = frozenset(
+    {
+        "pyproject.toml",
+        "uv.lock",
+        ".python-version",
+        "platform-lock.txt",
+        "gates.yaml",
+        "tools/witnesses/witnesses-manifest.txt",
+    }
+)
 
 
 class RunnerError(Exception):
@@ -86,9 +105,18 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]], /) -> dict[str, obje
     return result
 
 
+def _reject_json_constant(constant: str, /) -> object:
+    """Refuse the non-JSON NaN and infinity extensions accepted by Python."""
+    raise ValueError(f"non-JSON numeric constant {constant!r}")
+
+
 def parse_json_object(*, text: str) -> dict[str, object]:
-    """Parse one JSON object, rejecting duplicate keys at every depth."""
-    payload = json.loads(text, object_pairs_hook=_reject_duplicate_keys)
+    """Parse strict JSON, rejecting duplicate keys and non-finite numbers."""
+    payload = json.loads(
+        text,
+        object_pairs_hook=_reject_duplicate_keys,
+        parse_constant=_reject_json_constant,
+    )
     if not isinstance(payload, dict):
         raise TypeError("JSON payload is not an object")
     return payload
@@ -119,14 +147,45 @@ class PullRequest:
     closing_issues: tuple[ClosingIssue, ...]
 
 
-def run_command(*, arguments: list[str], cwd: Path | None = None) -> str:
+def run_command(
+    *,
+    arguments: list[str],
+    cwd: Path | None = None,
+    environment: dict[str, str] | None = None,
+) -> str:
     """Run one command; raise RunnerError on failure."""
     completed = subprocess.run(
-        arguments, cwd=cwd, capture_output=True, text=True, check=False
+        arguments,
+        cwd=cwd,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if completed.returncode != 0:
         raise RunnerError(f"{' '.join(arguments)} failed: {completed.stderr.strip()}")
     return completed.stdout
+
+
+def deterministic_git_environment() -> dict[str, str]:
+    """Return a Git environment stripped of caller/repository overrides."""
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("GIT_") and key not in {"PAGER", "LC_ALL", "LANG"}
+    }
+    environment.update(
+        {
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_ATTR_NOSYSTEM": "1",
+            "GIT_NO_REPLACE_OBJECTS": "1",
+            "GIT_PAGER": "cat",
+            "PAGER": "cat",
+            "LC_ALL": "C",
+        }
+    )
+    return environment
 
 
 def closing_issue_numbers(*, body: str) -> tuple[int, ...]:
@@ -224,17 +283,23 @@ def load_pull_request(*, number: int) -> PullRequest:
     )
 
 
-def bot_pull_request_reason(*, author_login: str, head_ref: str) -> str | None:
-    """Return the review-free class reason, or None when review is required.
-
-    Detection uses the exact Dependabot login and the mechanical
-    gabarit-update branch prefixes recognized by the pinned driver;
-    every near-miss author or branch gets the full review.
-    """
-    if author_login == DEPENDABOT_AUTHOR_LOGIN:
-        return f"authored by {author_login} (Dependabot dependency maintenance)"
-    if head_ref.startswith(GABARIT_UPDATE_BRANCH_PREFIXES):
-        return f"head branch {head_ref!r} is a gabarit template update"
+def bot_pull_request_reason(
+    *, author_login: str, head_ref: str, file_names: list[str]
+) -> str | None:
+    """Return the review-free reason only for a mechanical bot payload."""
+    changed_paths = set(file_names)
+    if (
+        author_login == DEPENDABOT_AUTHOR_LOGIN
+        and changed_paths
+        and changed_paths <= DEPENDABOT_MECHANICAL_PATHS
+    ):
+        return f"authored by {author_login} (Dependabot dependency-only changes)"
+    if (
+        head_ref.startswith(GABARIT_UPDATE_BRANCH_PREFIXES)
+        and changed_paths
+        and changed_paths <= GABARIT_MECHANICAL_PATHS
+    ):
+        return f"head branch {head_ref!r} carries only template pin/lock changes"
     return None
 
 
@@ -272,15 +337,51 @@ def fetch_head_sha(*, pull_request: PullRequest) -> None:
         )
 
 
+def frozen_diff(
+    *, repository_root: Path, base_sha: str, head_sha: str, name_only: bool = False
+) -> str:
+    """Compute diff bytes independently of caller and repository config."""
+    arguments = [
+        "git",
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "core.eol=native",
+        "-c",
+        f"core.attributesFile={os.devnull}",
+        "-c",
+        "diff.renames=false",
+        "-c",
+        "diff.external=",
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--binary",
+        "--full-index",
+        "--no-color",
+        "--default-prefix",
+    ]
+    if name_only:
+        arguments.append("--name-only")
+    arguments.append(f"{base_sha}...{head_sha}")
+    return run_command(
+        arguments=arguments,
+        cwd=repository_root,
+        environment=deterministic_git_environment(),
+    )
+
+
 def local_diff(*, pull_request: PullRequest, name_only: bool = False) -> str:
     """Compute the base-to-head diff locally from the frozen SHAs."""
     ensure_object(sha=pull_request.base_sha)
     ensure_object(sha=pull_request.head_sha)
-    arguments = ["git", "diff"]
-    if name_only:
-        arguments.append("--name-only")
-    arguments.append(f"{pull_request.base_sha}...{pull_request.head_sha}")
-    return run_command(arguments=arguments)
+    return frozen_diff(
+        repository_root=REPOSITORY_ROOT,
+        base_sha=pull_request.base_sha,
+        head_sha=pull_request.head_sha,
+        name_only=name_only,
+    )
 
 
 def diff_sha256(*, pull_request: PullRequest) -> str:
@@ -326,8 +427,10 @@ def parse_verdict(*, output_text: str) -> tuple[str, list[dict[str, object]]]:
     if output_text[block.end() :].strip():
         return "inconclusive", []
     try:
-        payload = parse_json_object(text=block.group(1))
+        payload = parse_json_object(text=block.group(2))
     except ValueError, TypeError:
+        return "inconclusive", []
+    if set(payload) != {"verdict", "findings"}:
         return "inconclusive", []
     verdict = payload.get("verdict")
     findings = payload.get("findings")
@@ -337,6 +440,8 @@ def parse_verdict(*, output_text: str) -> tuple[str, list[dict[str, object]]]:
         return "inconclusive", []
     for finding in findings:
         if not isinstance(finding, dict):
+            return "inconclusive", []
+        if set(finding) != {"file", "line", "rule", "evidence"}:
             return "inconclusive", []
         if not isinstance(finding.get("file"), str) or not finding["file"]:
             return "inconclusive", []
@@ -377,69 +482,131 @@ def build_prompt(
     return prompt_text + manifest
 
 
-def snapshot_head(
-    *, repository_root: Path, head_sha: str, snapshot: Path, index_path: Path
-) -> None:
-    """Write every head path, ignoring export-ignore, and verify the file set."""
-    snapshot.mkdir(parents=True)
-    environment = os.environ.copy()
-    environment["GIT_INDEX_FILE"] = str(index_path)
-    try:
-        read_tree = subprocess.run(
-            ["git", "read-tree", head_sha],
-            cwd=repository_root,
-            env=environment,
-            capture_output=True,
-            check=False,
-        )
-        if read_tree.returncode != 0:
+@dataclass(frozen=True)
+class SnapshotEntry:
+    """One blob entry in the frozen head tree."""
+
+    mode: str
+    object_sha: str
+    path: str
+
+
+def head_snapshot_entries(
+    *, repository_root: Path, head_sha: str
+) -> list[SnapshotEntry]:
+    """Read the exact head tree without attributes or replace-object overrides."""
+    completed = subprocess.run(
+        ["git", "ls-tree", "-r", "-z", head_sha],
+        cwd=repository_root,
+        env=deterministic_git_environment(),
+        capture_output=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise RunnerError(f"git ls-tree failed: {completed.stderr.decode().strip()}")
+    entries: list[SnapshotEntry] = []
+    for record in completed.stdout.split(b"\0"):
+        if not record:
+            continue
+        metadata, raw_path = record.split(b"\t", 1)
+        raw_mode, kind, raw_sha = metadata.split(b" ", 2)
+        if kind != b"blob":
             raise RunnerError(
-                f"git read-tree failed: {read_tree.stderr.decode().strip()}"
+                f"unsupported non-blob head entry {os.fsdecode(raw_path)!r}"
             )
-        checkout = subprocess.run(
-            [
-                "git",
-                "checkout-index",
-                "--all",
-                "--force",
-                "--prefix",
-                str(snapshot) + os.sep,
-            ],
-            cwd=repository_root,
-            env=environment,
-            capture_output=True,
-            check=False,
+        entries.append(
+            SnapshotEntry(
+                mode=raw_mode.decode("ascii"),
+                object_sha=raw_sha.decode("ascii"),
+                path=os.fsdecode(raw_path),
+            )
         )
-        if checkout.returncode != 0:
-            raise RunnerError(
-                f"git checkout-index failed: {checkout.stderr.decode().strip()}"
-            )
-        listed = subprocess.run(
-            ["git", "ls-tree", "-r", "--name-only", "-z", head_sha],
-            cwd=repository_root,
-            capture_output=True,
-            check=False,
+    return entries
+
+
+def read_blob(*, repository_root: Path, object_sha: str) -> bytes:
+    """Read one raw blob, bypassing smudge filters and export-ignore."""
+    completed = subprocess.run(
+        ["git", "cat-file", "blob", object_sha],
+        cwd=repository_root,
+        env=deterministic_git_environment(),
+        capture_output=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise RunnerError(f"git cat-file failed: {completed.stderr.decode().strip()}")
+    return completed.stdout
+
+
+def blob_digest(*, content: bytes, object_format: str) -> str:
+    """Compute the Git blob object name for raw content."""
+    header = f"blob {len(content)}\0".encode("ascii")
+    return hashlib.new(object_format, header + content).hexdigest()
+
+
+def verify_snapshot(*, repository_root: Path, head_sha: str, snapshot: Path) -> None:
+    """Verify every snapshot path, mode, symlink target, and blob hash."""
+    entries = head_snapshot_entries(repository_root=repository_root, head_sha=head_sha)
+    expected = {entry.path: entry for entry in entries}
+    actual = {
+        path.relative_to(snapshot).as_posix()
+        for path in snapshot.rglob("*")
+        if path.is_file() or path.is_symlink()
+    }
+    if actual != set(expected):
+        missing = sorted(set(expected) - actual)
+        extra = sorted(actual - set(expected))
+        raise RunnerError(
+            f"snapshot file set mismatch: missing={missing}, extra={extra}"
         )
-        if listed.returncode != 0:
-            raise RunnerError(f"git ls-tree failed: {listed.stderr.decode().strip()}")
-        expected = {
-            path.decode("utf-8", errors="surrogateescape")
-            for path in listed.stdout.split(b"\0")
-            if path
-        }
-        actual = {
-            path.relative_to(snapshot).as_posix()
-            for path in snapshot.rglob("*")
-            if path.is_file() or path.is_symlink()
-        }
-        if actual != expected:
-            missing = sorted(expected - actual)
-            extra = sorted(actual - expected)
+    object_format = run_command(
+        arguments=["git", "rev-parse", "--show-object-format"],
+        cwd=repository_root,
+        environment=deterministic_git_environment(),
+    ).strip()
+    for relative_path, entry in expected.items():
+        path = snapshot / relative_path
+        if entry.mode == "120000":
+            if not path.is_symlink():
+                raise RunnerError(f"snapshot symlink mismatch: {relative_path}")
+            content = os.fsencode(os.readlink(path))
+            actual_mode = "120000"
+        else:
+            if not path.is_file() or path.is_symlink():
+                raise RunnerError(f"snapshot file mismatch: {relative_path}")
+            content = path.read_bytes()
+            actual_mode = "100755" if path.stat().st_mode & 0o111 else "100644"
+        if (
+            actual_mode != entry.mode
+            or blob_digest(content=content, object_format=object_format)
+            != entry.object_sha
+        ):
+            raise RunnerError(f"snapshot content mismatch: {relative_path}")
+
+
+def snapshot_head(*, repository_root: Path, head_sha: str, snapshot: Path) -> None:
+    """Write and verify every raw head blob, including export-ignored tests."""
+    snapshot.mkdir(parents=True, exist_ok=True)
+    for entry in head_snapshot_entries(
+        repository_root=repository_root, head_sha=head_sha
+    ):
+        content = read_blob(
+            repository_root=repository_root, object_sha=entry.object_sha
+        )
+        destination = snapshot / entry.path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if entry.mode == "120000":
+            os.symlink(os.fsdecode(content), destination)
+        elif entry.mode in {"100644", "100755"}:
+            destination.write_bytes(content)
+            destination.chmod(0o755 if entry.mode == "100755" else 0o644)
+        else:
             raise RunnerError(
-                f"snapshot file set mismatch: missing={missing}, extra={extra}"
+                f"unsupported mode {entry.mode!r} for head path {entry.path!r}"
             )
-    finally:
-        index_path.unlink(missing_ok=True)
+    verify_snapshot(
+        repository_root=repository_root, head_sha=head_sha, snapshot=snapshot
+    )
 
 
 def build_bundle(
@@ -457,7 +624,6 @@ def build_bundle(
         repository_root=REPOSITORY_ROOT,
         head_sha=pull_request.head_sha,
         snapshot=snapshot,
-        index_path=bundle_directory / ".snapshot-index",
     )
     (bundle_directory / "pr.diff").write_text(diff_text, encoding="utf-8")
     (bundle_directory / "pr-body.md").write_text(pull_request.body, encoding="utf-8")
@@ -523,6 +689,8 @@ def verify_session_evidence(
     pass_name: str,
     expected_specification_sha256: str,
     expected_diff_sha256: str,
+    pull_request: PullRequest,
+    repository_root: Path = REPOSITORY_ROOT,
 ) -> str | None:
     """Bind a green record to its actual session output; return an error or None.
 
@@ -579,6 +747,38 @@ def verify_session_evidence(
     bundle_diff_sha256 = hashlib.sha256(diff_path.read_bytes()).hexdigest()
     if bundle_diff_sha256 != expected_diff_sha256:
         return f"pass {pass_name}: session diff mismatch"
+    pr_body_path = bundle_path / "pr-body.md"
+    if not pr_body_path.is_file():
+        return f"pass {pass_name}: no pull request body artifact in {bundle_path}"
+    if pr_body_path.read_text(encoding="utf-8") != pull_request.body:
+        return f"pass {pass_name}: session pull request body mismatch"
+    messages_path = bundle_path / "commit-messages.txt"
+    if not messages_path.is_file():
+        return f"pass {pass_name}: no commit messages artifact in {bundle_path}"
+    expected_messages = "\n".join(pull_request.commit_messages) + "\n"
+    if messages_path.read_text(encoding="utf-8") != expected_messages:
+        return f"pass {pass_name}: session commit messages mismatch"
+    try:
+        verify_snapshot(
+            repository_root=repository_root,
+            head_sha=head_sha,
+            snapshot=bundle_path / "repo",
+        )
+    except (OSError, UnicodeError, RunnerError) as error:
+        return f"pass {pass_name}: session snapshot mismatch: {error}"
+    prompt_snapshot = (
+        bundle_path / "repo" / ".vibe" / "prompts" / f"{pass_name}-review.md"
+    )
+    if not prompt_snapshot.is_file():
+        return f"pass {pass_name}: no prompt snapshot in {bundle_path}"
+    expected_prompt = build_prompt(
+        prompt_text=prompt_snapshot.read_text(encoding="utf-8"),
+        pull_request=pull_request,
+        pass_name=pass_name,
+        diff_sha256=expected_diff_sha256,
+    )
+    if prompt_path.read_text(encoding="utf-8") != expected_prompt:
+        return f"pass {pass_name}: session prompt mismatch"
     if record.get("verdict") == "green":
         export_path = bundle_path / "out" / "export.json"
         if not export_path.is_file():
@@ -603,6 +803,8 @@ def evaluate_records(
     file_names: list[str],
     expected_specification_sha256: str,
     expected_diff_sha256: str,
+    pull_request: PullRequest,
+    repository_root: Path = REPOSITORY_ROOT,
 ) -> list[str]:
     """Return every reason the merge gate would refuse (empty means green).
 
@@ -610,6 +812,12 @@ def evaluate_records(
     request, pass, and head, and a green record binds to a verifiable
     session output in its bundle.
     """
+    if (
+        pull_request.number != pull_request_number
+        or pull_request.head_sha != head_sha
+        or pull_request.base_sha != base_sha
+    ):
+        return ["pass gate: inconsistent pull request identity arguments"]
     errors: list[str] = []
     for pass_name in applicable_passes(file_names=file_names):
         path = records_directory / f"{pull_request_number}-{pass_name}-{head_sha}.json"
@@ -652,6 +860,8 @@ def evaluate_records(
                 pass_name=pass_name,
                 expected_specification_sha256=expected_specification_sha256,
                 expected_diff_sha256=expected_diff_sha256,
+                pull_request=pull_request,
+                repository_root=repository_root,
             )
             if evidence_error is not None:
                 errors.append(evidence_error)
@@ -735,21 +945,21 @@ def run_pass(*, number: int, pass_name: str) -> int:
 def check_passes(*, number: int) -> int:
     """Evaluate the merge gate for one pull request."""
     pull_request = load_pull_request(number=number)
+    fetch_head_sha(pull_request=pull_request)
+    file_names = diff_file_names(pull_request=pull_request)
     bot_reason = bot_pull_request_reason(
         author_login=pull_request.author_login,
         head_ref=pull_request.head_ref,
+        file_names=file_names,
     )
     if bot_reason is not None:
-        # Bot pull requests (Dependabot, template updates) keep their
-        # review-free merge class (ADR-0005 amendment, owner directive
-        # 2026-12-11): the pass gate does not add requirements to it.
+        # Mechanical bot pull requests keep their review-free merge class
+        # (ADR-0005 amendment, owner directive of 2026-12-11).
         print(
             f"PR #{number} is a bot pull request ({bot_reason}): "
             "pass gate not applicable (review-free merge class)"
         )
         return EXIT_GREEN
-    fetch_head_sha(pull_request=pull_request)
-    file_names = diff_file_names(pull_request=pull_request)
     errors = evaluate_records(
         records_directory=RECORDS_DIRECTORY,
         pull_request_number=number,
@@ -758,6 +968,7 @@ def check_passes(*, number: int) -> int:
         file_names=file_names,
         expected_specification_sha256=specification_sha256(pull_request=pull_request),
         expected_diff_sha256=diff_sha256(pull_request=pull_request),
+        pull_request=pull_request,
     )
     applicable = applicable_passes(file_names=file_names)
     print(f"applicable passes for PR #{number}: {', '.join(applicable)}")

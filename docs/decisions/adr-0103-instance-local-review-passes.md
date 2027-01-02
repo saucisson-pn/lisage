@@ -54,9 +54,11 @@ modified.
   `file:line` evidence).
 - `tools/review_passes/src/review_passes.py` (stdlib only) builds a
   frozen bundle per pass - the complete repository snapshot at the
-  head SHA (temporary-index `read-tree`/`checkout-index`, with an
-  exhaustive `ls-tree` file-set comparison so `export-ignore` cannot
-  omit tests), the base-to-head diff and its SHA-256, the commit
+  head SHA (raw `ls-tree`/`cat-file` blobs, with path, mode, symlink
+  target, and blob-hash verification so `export-ignore` and filters
+  cannot omit or alter tests), the base-to-head diff and its SHA-256,
+  computed with renames/external diff/textconv disabled and a sanitized
+  Git environment, the commit
   headlines, the PR body and every issue named by a GitHub closing
   directive in full, the prompt plus a session manifest, and a
   canonical specification artifact with its SHA-256 - and launches one
@@ -67,23 +69,26 @@ modified.
   contradictory verdict block is an **inconclusive** pass (exit 3),
   never a green one; a green verdict requires an empty findings list;
   a nonzero session exit is inconclusive regardless of its output.
-  Exactly one final JSON fence is accepted, with only whitespace after
-  it; multiple fences, trailing content, malformed non-object or
-  unclosed fences, and duplicate keys at any depth are inconclusive.
+  Exactly one final backtick or tilde JSON fence is accepted, with only
+  whitespace after it; multiple fences, trailing content, malformed
+  non-object or unclosed fences, duplicate keys, unknown verdict keys,
+  and NaN/infinity are inconclusive.
   Records land in `.review/passes/<PR>-<pass>-<head-sha>.json` (ignored
   directory) and count only when their content matches the expected PR,
   pass, head, base, diff hash, and current specification hash.
 - Applicability: the semantic pass applies to every pull request; the
   experimental pass applies when the diff touches experimental claims
   (benchmarks, witnesses, catalogs, matrices, memory budgets).
-- `make merge-pr` first runs the pass gate (`review_passes.py check`):
-  every applicable pass must hold a green record for the current head
-  and base SHAs, diff hash, and specification hash; the wrapper refuses
-  before delegating to the pinned
-  `gabarit merge-pr` driver otherwise. The driver is not modified.
-  Bot pull requests (Dependabot, gabarit template updates) keep their
-  review-free merge class (ADR-0005 amendment, owner directive of
-  2026-12-11): the gate skips them with a recorded reason.
+- `make merge-pr` runs `review_passes.py merge` in one process: every
+  applicable pass must hold a green record for the current head and base
+  SHAs, diff hash, and specification hash. The instance-local wrapper
+  invokes the pinned driver without modifying it, rewrapping its fetch
+  and fast-forward functions to recheck identity and the complete pass
+  gate at both boundaries. Bot pull requests (Dependabot, gabarit
+  template updates) keep their review-free merge class (ADR-0005
+  amendment, owner directive of 2026-12-11) only when their diff is an
+  explicit mechanical lockfile/pin payload; empty or unknown payloads
+  receive the full review.
 - The R8 bundle exclusion (engineering rules) binds the per-commit code
   review walk only; the semantic pass reads tests by design - a
   separate pass with its own frozen bundle, not an enlargement of the
@@ -111,12 +116,19 @@ modified.
 - Pass records live in the gitignored `.review/` directory, which is
   local trusted state: the gate verifies that a green record binds to
   the frozen session manifest (PR, pass, head, base, diff hash, and
-  specification hash), the specification and diff artifacts, the stdout
-  verdict, the strict integer export
-  exit code, and an empty findings list, but a determined
+  specification hash), the specification, diff, PR-body, commit-message,
+  prompt, and raw-snapshot artifacts, the stdout verdict, the strict
+  integer export exit code, and an empty findings list, but a determined
   local actor can fabricate a whole bundle. CI cannot verify local
   records; the gate stops accidental and casual forgery, not
   adversarial local fabrication.
+- GitHub offers no compare-and-swap primitive for a mutable PR body.
+  The merge wrapper rechecks head, base, specification, and all pass
+  records at driver fetch and immediately before the fast-forward, but
+  an external body mutation in the small interval between the final
+  check and the Git push remains possible. Head/base binding and the
+  fast-forward prevent code drift; this residual specification race is
+  explicit, not claimed away.
 - Revert cost: low while draft. After acceptance, removing the passes
   is a new ADR; existing pass records stay as history under
   `.review/`.

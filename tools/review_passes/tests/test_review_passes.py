@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,12 +34,14 @@ from review_passes import (
     build_prompt,
     closing_issue_numbers,
     evaluate_records,
+    frozen_diff,
     merge_pull_request,
     parse_verdict,
     snapshot_head,
     specification_json,
     specification_sha256,
     verify_merge_identity,
+    verify_snapshot,
     write_record,
 )
 
@@ -45,7 +49,9 @@ FIXTURE_DIFF = "diff --git a/fixture.txt b/fixture.txt\n"
 FIXTURE_DIFF_SHA256 = hashlib.sha256(FIXTURE_DIFF.encode("utf-8")).hexdigest()
 
 
-def make_pull_request(*, head_sha: str = "a" * 40) -> PullRequest:
+def make_pull_request(
+    *, head_sha: str = "a" * 40, base_sha: str = "b" * 40
+) -> PullRequest:
     """Build a fixture pull request identity."""
     return PullRequest(
         number=7,
@@ -54,7 +60,7 @@ def make_pull_request(*, head_sha: str = "a" * 40) -> PullRequest:
         author_login="developer",
         head_ref="feat/fixture",
         head_sha=head_sha,
-        base_sha="b" * 40,
+        base_sha=base_sha,
         commit_messages=("feat: one idea", "fix: another idea"),
         closing_issues=(
             ClosingIssue(
@@ -175,6 +181,31 @@ class ParseVerdictTest(unittest.TestCase):
         verdict, _ = parse_verdict(output_text=output)
         self.assertEqual(verdict, "inconclusive")
 
+    def test_inconclusive_when_a_tilde_fence_contradicts_the_backtick_fence(
+        self,
+    ) -> None:
+        finding = {"file": "a", "line": 1, "rule": "R8", "evidence": "tilde"}
+        payload = json.dumps({"verdict": "findings", "findings": [finding]})
+        output = f"~~~json\n{payload}\n~~~\n"
+        output += verdict_block(verdict="green", findings=[])
+        verdict, _ = parse_verdict(output_text=output)
+        self.assertEqual(verdict, "inconclusive")
+
+    def test_inconclusive_when_json_contains_non_finite_numbers(self) -> None:
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(constant=constant):
+                output = (
+                    '```json\n{"verdict":"green","findings":[],'
+                    f'"extra":{constant}}}\n```\n'
+                )
+                verdict, _ = parse_verdict(output_text=output)
+                self.assertEqual(verdict, "inconclusive")
+
+    def test_inconclusive_when_the_verdict_has_unknown_keys(self) -> None:
+        output = '```json\n{"verdict":"green","findings":[],"extra":0}\n```\n'
+        verdict, _ = parse_verdict(output_text=output)
+        self.assertEqual(verdict, "inconclusive")
+
     def test_inconclusive_when_findings_verdict_has_no_findings(self) -> None:
         verdict, _ = parse_verdict(
             output_text=verdict_block(verdict="findings", findings=[])
@@ -241,35 +272,61 @@ class ApplicablePassesTest(unittest.TestCase):
 
 
 class BotPullRequestTest(unittest.TestCase):
-    """Only the driver's mechanical classes keep the review-free merge."""
+    """Identity and a mechanical lockfile/pin payload are both required."""
 
-    def test_detects_dependabot_authorship(self) -> None:
+    def test_detects_dependabot_with_dependency_only_changes(self) -> None:
         reason = bot_pull_request_reason(
-            author_login="dependabot[bot]", head_ref="dependabot/uv/daily/deps"
+            author_login="dependabot[bot]",
+            head_ref="dependabot/uv/daily/deps",
+            file_names=["pyproject.toml", "uv.lock"],
         )
         self.assertIsNotNone(reason)
         self.assertIn("Dependabot", reason or "")
 
-    def test_detects_every_gabarit_update_branch_prefix(self) -> None:
+    def test_rejects_dependabot_with_a_code_payload(self) -> None:
+        self.assertIsNone(
+            bot_pull_request_reason(
+                author_login="dependabot[bot]",
+                head_ref="dependabot/uv/daily/deps",
+                file_names=["uv.lock", "tools/product.py"],
+            )
+        )
+
+    def test_detects_every_gabarit_prefix_with_a_mechanical_payload(self) -> None:
         for head_ref in ("gabarit/sync", "gabarit-sync/update", "sync/gabarit/v2"):
             with self.subTest(head_ref=head_ref):
                 reason = bot_pull_request_reason(
-                    author_login="saucisson", head_ref=head_ref
+                    author_login="saucisson",
+                    head_ref=head_ref,
+                    file_names=["platform-lock.txt", "gates.yaml"],
                 )
                 self.assertIsNotNone(reason)
-                self.assertIn("template update", reason or "")
+                self.assertIn("pin/lock", reason or "")
 
-    def test_rejects_unsanctioned_bots_humans_and_unreadable_identities(self) -> None:
-        for author_login, head_ref in (
-            ("github-actions[bot]", "feat/ci"),
-            ("notdependabot", "feat/product"),
-            ("saucisson", "feat/product"),
-            ("", ""),
+    def test_rejects_a_gabarit_prefix_with_a_code_payload(self) -> None:
+        self.assertIsNone(
+            bot_pull_request_reason(
+                author_login="saucisson",
+                head_ref="gabarit-sync/update",
+                file_names=["gates.yaml", "tools/product.py"],
+            )
+        )
+
+    def test_rejects_unsanctioned_identities_and_empty_payloads(self) -> None:
+        for author_login, head_ref, file_names in (
+            ("github-actions[bot]", "feat/ci", ["uv.lock"]),
+            ("notdependabot", "feat/product", ["uv.lock"]),
+            ("saucisson", "feat/product", ["uv.lock"]),
+            ("", "", ["uv.lock"]),
+            ("dependabot[bot]", "dependabot/uv/daily/deps", []),
+            ("saucisson", "gabarit-sync/update", []),
         ):
             with self.subTest(author_login=author_login, head_ref=head_ref):
                 self.assertIsNone(
                     bot_pull_request_reason(
-                        author_login=author_login, head_ref=head_ref
+                        author_login=author_login,
+                        head_ref=head_ref,
+                        file_names=file_names,
                     )
                 )
 
@@ -339,12 +396,10 @@ class SnapshotTest(unittest.TestCase):
             run_git(arguments=["commit", "-m", "fixture"])
             head_sha = run_git(arguments=["rev-parse", "HEAD"])
             snapshot = root / "snapshot"
-            index_path = root / "snapshot-index"
             snapshot_head(
                 repository_root=repository,
                 head_sha=head_sha,
                 snapshot=snapshot,
-                index_path=index_path,
             )
             self.assertEqual(
                 (
@@ -352,7 +407,69 @@ class SnapshotTest(unittest.TestCase):
                 ).read_text(encoding="utf-8"),
                 "required test evidence\n",
             )
-            self.assertFalse(index_path.exists())
+            verify_snapshot(
+                repository_root=repository, head_sha=head_sha, snapshot=snapshot
+            )
+            test_path = snapshot / "tools/review_passes/tests/test_review_passes.py"
+            test_path.write_text("tampered\n", encoding="utf-8")
+            with self.assertRaises(RunnerError):
+                verify_snapshot(
+                    repository_root=repository, head_sha=head_sha, snapshot=snapshot
+                )
+
+
+class FrozenDiffTest(unittest.TestCase):
+    """Diff bytes do not depend on caller Git configuration."""
+
+    def test_rename_with_edits_is_identical_under_opposite_configs(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repository = Path(temporary_directory)
+
+            def run_git(*, arguments: list[str]) -> str:
+                completed = subprocess.run(
+                    ["git", *arguments],
+                    cwd=repository,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return completed.stdout.strip()
+
+            run_git(arguments=["init", "-b", "main"])
+            run_git(arguments=["config", "user.email", "tests@example.invalid"])
+            run_git(arguments=["config", "user.name", "Tests"])
+            (repository / "old.txt").write_text("one\ntwo\n", encoding="utf-8")
+            run_git(arguments=["add", "old.txt"])
+            run_git(arguments=["commit", "-m", "base"])
+            base_sha = run_git(arguments=["rev-parse", "HEAD"])
+            run_git(arguments=["mv", "old.txt", "new.txt"])
+            (repository / "new.txt").write_text(
+                "one\nchanged\nthree\n", encoding="utf-8"
+            )
+            run_git(arguments=["add", "new.txt"])
+            run_git(arguments=["commit", "-m", "head"])
+            head_sha = run_git(arguments=["rev-parse", "HEAD"])
+            outputs: list[str] = []
+            for renames in ("true", "false"):
+                with mock.patch.dict(
+                    os.environ,
+                    {
+                        "GIT_CONFIG_COUNT": "1",
+                        "GIT_CONFIG_KEY_0": "diff.renames",
+                        "GIT_CONFIG_VALUE_0": renames,
+                    },
+                ):
+                    outputs.append(
+                        frozen_diff(
+                            repository_root=repository,
+                            base_sha=base_sha,
+                            head_sha=head_sha,
+                        )
+                    )
+            self.assertEqual(outputs[0], outputs[1])
+            self.assertNotIn("rename from", outputs[0])
+            self.assertIn("deleted file mode", outputs[0])
+            self.assertIn("new file mode", outputs[0])
 
 
 class EvaluateRecordsTest(unittest.TestCase):
@@ -361,37 +478,70 @@ class EvaluateRecordsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary_directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary_directory.cleanup)
-        self.records = Path(self.temporary_directory.name)
-        self.head_sha = "a" * 40
+        root = Path(self.temporary_directory.name)
+        self.records = root / "records"
+        self.records.mkdir()
+        self.repository = root / "repository"
+        self.repository.mkdir()
+
+        def run_git(*, arguments: list[str]) -> str:
+            completed = subprocess.run(
+                ["git", *arguments],
+                cwd=self.repository,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            return completed.stdout.strip()
+
+        run_git(arguments=["init", "-b", "main"])
+        run_git(arguments=["config", "user.email", "tests@example.invalid"])
+        run_git(arguments=["config", "user.name", "Tests"])
+        prompts = self.repository / ".vibe" / "prompts"
+        prompts.mkdir(parents=True)
+        for pass_name in ("semantic", "experimental"):
+            (prompts / f"{pass_name}-review.md").write_text(
+                "# Fixture review\n", encoding="utf-8"
+            )
+        (self.repository / "fixture.txt").write_text("base\n", encoding="utf-8")
+        run_git(arguments=["add", "."])
+        run_git(arguments=["commit", "-m", "base"])
+        self.base_sha = run_git(arguments=["rev-parse", "HEAD"])
+        (self.repository / "fixture.txt").write_text("head\n", encoding="utf-8")
+        run_git(arguments=["add", "fixture.txt"])
+        run_git(arguments=["commit", "-m", "head"])
+        self.head_sha = run_git(arguments=["rev-parse", "HEAD"])
+        self.pull_request = replace(
+            make_pull_request(head_sha=self.head_sha, base_sha=self.base_sha),
+            commit_messages=("base", "head"),
+        )
 
     def write_fixture_record(
         self,
         *,
         pass_name: str,
         verdict: str,
-        head_sha: str | None = None,
         pr_number: int = 7,
         record_pass: str | None = None,
         with_evidence: bool = True,
     ) -> None:
-        pull_request = make_pull_request(head_sha=head_sha or self.head_sha)
-        if pr_number != pull_request.number:
-            pull_request = PullRequest(
-                number=pr_number,
-                title=pull_request.title,
-                body=pull_request.body,
-                author_login=pull_request.author_login,
-                head_ref=pull_request.head_ref,
-                head_sha=pull_request.head_sha,
-                base_sha=pull_request.base_sha,
-                commit_messages=pull_request.commit_messages,
-                closing_issues=pull_request.closing_issues,
-            )
+        pull_request = replace(
+            self.pull_request, head_sha=self.head_sha, number=pr_number
+        )
         bundle = self.records / f"bundle-{pass_name}-{pr_number}"
         if verdict == "green" and with_evidence:
             # A green record must bind to a session output: stdout with
             # the same verdict and an export with exit code 0.
             bundle.mkdir(parents=True, exist_ok=True)
+            snapshot_head(
+                repository_root=self.repository,
+                head_sha=pull_request.head_sha,
+                snapshot=bundle / "repo",
+            )
+            (bundle / "pr-body.md").write_text(pull_request.body, encoding="utf-8")
+            (bundle / "commit-messages.txt").write_text(
+                "\n".join(pull_request.commit_messages) + "\n", encoding="utf-8"
+            )
             (bundle / "PROMPT.md").write_text(
                 build_prompt(
                     prompt_text="# Fixture review\n",
@@ -429,7 +579,7 @@ class EvaluateRecordsTest(unittest.TestCase):
         pull_request: PullRequest | None = None,
         expected_diff_sha256: str = FIXTURE_DIFF_SHA256,
     ) -> list[str]:
-        current = pull_request or make_pull_request(head_sha=self.head_sha)
+        current = pull_request or self.pull_request
         return evaluate_records(
             records_directory=self.records,
             pull_request_number=7,
@@ -438,6 +588,8 @@ class EvaluateRecordsTest(unittest.TestCase):
             file_names=file_names,
             expected_specification_sha256=specification_sha256(pull_request=current),
             expected_diff_sha256=expected_diff_sha256,
+            pull_request=current,
+            repository_root=self.repository,
         )
 
     def test_refuses_when_a_record_is_missing(self) -> None:
@@ -462,19 +614,18 @@ class EvaluateRecordsTest(unittest.TestCase):
     def test_refuses_a_record_for_another_head(self) -> None:
         # A record file named for the current head but holding another
         # head inside (renamed or tampered) is refused on the content.
-        self.write_fixture_record(
-            pass_name="semantic", verdict="green", head_sha="c" * 40
-        )
-        stale = self.records / f"7-semantic-{'c' * 40}.json"
+        self.write_fixture_record(pass_name="semantic", verdict="green")
         expected = self.records / f"7-semantic-{self.head_sha}.json"
-        stale.rename(expected)
+        record = json.loads(expected.read_text(encoding="utf-8"))
+        record["head_sha"] = "c" * 40
+        expected.write_text(json.dumps(record), encoding="utf-8")
         errors = self.errors(file_names=["src/kernel.rs"])
         self.assertEqual(len(errors), 1)
         self.assertIn("another head", errors[0])
 
     def test_refuses_a_record_for_another_base(self) -> None:
         self.write_fixture_record(pass_name="semantic", verdict="green")
-        changed = replace(make_pull_request(head_sha=self.head_sha), base_sha="c" * 40)
+        changed = replace(self.pull_request, base_sha="c" * 40)
         errors = self.errors(file_names=["src/kernel.rs"], pull_request=changed)
         self.assertEqual(len(errors), 1)
         self.assertIn("another base", errors[0])
@@ -529,6 +680,24 @@ class EvaluateRecordsTest(unittest.TestCase):
         errors = self.errors(file_names=["src/kernel.rs"])
         self.assertEqual(len(errors), 1)
         self.assertIn("no session stdout", errors[0])
+
+    def test_refuses_a_green_record_with_missing_frozen_inputs(self) -> None:
+        expectations = {
+            "repo": "snapshot",
+            "pr-body.md": "pull request body",
+            "commit-messages.txt": "commit messages",
+        }
+        for artifact, expected_message in expectations.items():
+            with self.subTest(artifact=artifact):
+                self.write_fixture_record(pass_name="semantic", verdict="green")
+                path = self.records / "bundle-semantic-7" / artifact
+                if path.is_dir():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
+                errors = self.errors(file_names=["src/kernel.rs"])
+                self.assertEqual(len(errors), 1)
+                self.assertIn(expected_message, errors[0])
 
     def test_refuses_a_green_record_whose_stdout_disagrees(self) -> None:
         self.write_fixture_record(pass_name="semantic", verdict="green")
@@ -594,7 +763,7 @@ class EvaluateRecordsTest(unittest.TestCase):
         replacements = (
             ("#7 -", "#8 -"),
             (self.head_sha, "c" * 40),
-            ("b" * 40, "c" * 40),
+            (self.base_sha, "c" * 40),
             (FIXTURE_DIFF_SHA256, "d" * 64),
             ("Pass: semantic", "Pass: experimental"),
         )
@@ -610,7 +779,7 @@ class EvaluateRecordsTest(unittest.TestCase):
     ) -> None:
         self.write_fixture_record(pass_name="semantic", verdict="green")
         changed = replace(
-            make_pull_request(head_sha=self.head_sha),
+            self.pull_request,
             body="Acceptance criterion removed.",
         )
         errors = self.errors(file_names=["src/kernel.rs"], pull_request=changed)
