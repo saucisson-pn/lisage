@@ -6,6 +6,9 @@
 
 UV := uv
 GABARIT := $(UV) run gabarit
+LISAGE_CAP_MIB := $(value CAP_MIB)
+LISAGE_CMD := $(value CMD)
+export LISAGE_CAP_MIB LISAGE_CMD
 unexport CMD CAP_MIB
 DAY_TAG := daily-$(shell date +%F)
 PARENT ?= ..
@@ -100,7 +103,7 @@ witnesses-check: ## Refuse any tracked path under .witnesses/ (docs/witnesses.md
 	$(UV) run python tools/witnesses/src/check_witness_tracking.py
 
 run-bounded: ## Run CMD under the bounded-memory runner: make run-bounded CAP_MIB=768 CMD="..." (docs/wsl2-runbook.md).
-	$(UV) run python tools/memory_runner.py --cap-mib '$(subst ','\'',$(value CAP_MIB))' --command-string '$(subst ','\'',$(value CMD))'
+	@$(UV) run python tools/memory_runner.py --cap-mib "$$LISAGE_CAP_MIB" --command-string "$$LISAGE_CMD"
 
 clean: ## Remove caches, build outputs and gate run records.
 	rm -rf .pytest_cache .mypy_cache .ruff_cache .mutmut-cache htmlcov \

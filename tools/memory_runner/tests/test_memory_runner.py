@@ -43,6 +43,7 @@ from memory_runner import (
     process_rss_bytes,
     process_wait_exit_code,
     read_events,
+    redact_argument_text,
     redact_command,
     run_bounded,
     spawn_command,
@@ -517,7 +518,7 @@ class RunBoundedTest(unittest.TestCase):
             mock.patch("memory_runner.process_group_members", return_value=[4343]),
             mock.patch(
                 "memory_runner.process_scope_sigkill_members",
-                side_effect=[[], [4343], [4343]],
+                side_effect=[[], [4343], [4343], [4343]],
             ),
             mock.patch("memory_runner.stop_group", side_effect=cleanup_stop),
         ):
@@ -557,7 +558,7 @@ class RunBoundedTest(unittest.TestCase):
             mock.patch("memory_runner.process_group_members", return_value=[4343]),
             mock.patch(
                 "memory_runner.process_scope_sigkill_members",
-                side_effect=[[], [4444], [4444]],
+                side_effect=[[], [], [4444], [4444]],
             ),
             mock.patch("memory_runner.stop_group", side_effect=cleanup_stop),
         ):
@@ -572,6 +573,9 @@ class RunBoundedTest(unittest.TestCase):
         self.assertEqual(self.capture.count("oom-suspected"), 1)
         self.assertIn("completed", self.capture.names())
         self.assertNotIn("clean-stop", self.capture.names())
+        names = self.capture.names()
+        self.assertLess(names.index("oom-suspected"), names.index("orphan-cleanup"))
+        self.assertLess(names.index("orphan-cleanup"), names.index("completed"))
 
     def test_oom_event_precedes_orphan_cleanup_failure(self) -> None:
         process = mock.Mock()
@@ -622,6 +626,48 @@ class RunBoundedTest(unittest.TestCase):
                 record_event=failing_sink,
             )
         self.assertEqual(self.capture.names()[:2], ["start", "oom-suspected"])
+        self.assertEqual(self.capture.count("oom-suspected"), 1)
+
+    def test_oom_event_is_not_duplicated_when_its_sink_is_interrupted(self) -> None:
+        process = mock.Mock()
+        process.pid = 4242
+        process.poll.return_value = -signal.SIGKILL
+        process.wait.return_value = -signal.SIGKILL
+        previous_handler = signal.signal(signal.SIGTERM, handle_cleanup_signal)
+
+        def signaling_sink(event: str, fields: dict[str, object]) -> None:
+            self.capture.record(event, fields)
+            if event == "oom-suspected":
+                os.kill(os.getpid(), signal.SIGTERM)
+
+        def observing_stop(**kwargs: object) -> bool:
+            observer = kwargs["observe_oom"]
+            assert callable(observer)
+            observer()
+            return False
+
+        try:
+            with (
+                mock.patch(
+                    "memory_runner.spawn_command", return_value=(process, False)
+                ),
+                mock.patch("memory_runner.process_group_rss_bytes", return_value=0),
+                mock.patch("memory_runner.process_group_members", return_value=[]),
+                mock.patch(
+                    "memory_runner.process_scope_sigkill_members",
+                    side_effect=[[4242], [4242]],
+                ),
+                mock.patch("memory_runner.stop_group", side_effect=observing_stop),
+                self.assertRaises(RunnerError),
+            ):
+                run_bounded(
+                    command=["fixture"],
+                    cap_mib=64,
+                    hard_limit=False,
+                    record_event=signaling_sink,
+                )
+        finally:
+            signal.signal(signal.SIGTERM, previous_handler)
         self.assertEqual(self.capture.count("oom-suspected"), 1)
 
     def test_orphan_cleanup_event_carries_the_measured_peak(self) -> None:
@@ -759,6 +805,35 @@ class MainTest(unittest.TestCase):
         ]
         self.assertEqual([entry["event"] for entry in recorded], ["lock-refused"])
 
+    def test_lock_and_record_aliases_are_refused_without_truncation(self) -> None:
+        for alias in ("same", "hardlink"):
+            with self.subTest(alias=alias):
+                journal = self.root / f"{alias}.journal"
+                journal.write_text("start\n", encoding="utf-8")
+                lock = journal if alias == "same" else self.root / "hardlink.lock"
+                if alias == "hardlink":
+                    os.link(journal, lock)
+                with (
+                    mock.patch("sys.stderr", new_callable=io.StringIO),
+                    self.assertRaises(SystemExit) as context,
+                ):
+                    main(
+                        arguments=[
+                            "--cap-mib",
+                            "256",
+                            "--lock-file",
+                            str(lock),
+                            "--record-file",
+                            str(journal),
+                            "--",
+                            sys.executable,
+                            "-c",
+                            "pass",
+                        ]
+                    )
+                self.assertEqual(context.exception.code, EXIT_RUNNER_ERROR)
+                self.assertEqual(journal.read_text(encoding="utf-8"), "start\n")
+
     def test_runs_the_command_and_records_the_events(self) -> None:
         exit_code = main(
             arguments=self.arguments(command=[sys.executable, "-c", "pass"])
@@ -788,6 +863,16 @@ class MainTest(unittest.TestCase):
         self.assertNotIn("DUMMY_SECRET", stderr.getvalue())
         self.assertNotIn("DUMMY_SECRET", self.record_file.read_text(encoding="utf-8"))
 
+    def test_argument_parser_error_redacts_sensitive_options(self) -> None:
+        with (
+            mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            self.assertRaises(SystemExit) as context,
+        ):
+            main(arguments=["--cap-mib", "256", "--api-key=DUMMY_SECRET"])
+        self.assertEqual(context.exception.code, EXIT_RUNNER_ERROR)
+        self.assertNotIn("DUMMY_SECRET", stderr.getvalue())
+        self.assertIn("<redacted>", stderr.getvalue())
+
     def test_spawn_error_redacts_a_sensitive_positional_argument(self) -> None:
         arguments = self.arguments(command=["--api-key=DUMMY_SECRET"])
         with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
@@ -812,6 +897,32 @@ class MainTest(unittest.TestCase):
         self.assertEqual(exit_code, EXIT_LOCK_REFUSED)
         self.assertIn("could not record the lock refusal", stderr.getvalue())
         self.assertNotIn("Traceback", stderr.getvalue())
+
+    def test_signal_during_lock_refusal_record_preserves_signal_exit(self) -> None:
+        handle = acquire_lock(lock_path=self.lock_file)
+        self.assertIsNotNone(handle)
+        real_dumps = json.dumps
+
+        def signaling_dumps(entry: dict[str, object]) -> str:
+            if entry.get("event") == "lock-refused":
+                os.kill(os.getpid(), signal.SIGTERM)
+            return real_dumps(entry)
+
+        try:
+            with (
+                mock.patch("memory_runner.json.dumps", side_effect=signaling_dumps),
+                mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
+                exit_code = main(
+                    arguments=self.arguments(command=[sys.executable, "-c", "pass"])
+                )
+        finally:
+            handle.close()
+        self.assertEqual(exit_code, 128 + signal.SIGTERM)
+        self.assertNotIn("could not record the lock refusal", stderr.getvalue())
+        events = read_events(path=self.record_file)
+        error = next(event for event in events if event["event"] == "error")
+        self.assertEqual(error["signal_number"], signal.SIGTERM)
 
     def test_primary_runner_error_survives_error_recording_failure(self) -> None:
         arguments = self.arguments(command=[sys.executable, "-c", "pass"])
@@ -1085,6 +1196,25 @@ class MakeBoundaryTest(unittest.TestCase):
                     self.assertFalse(escaped.exists())
                     self.assertNotIn("Traceback", completed.stderr)
 
+    def test_make_dry_run_does_not_echo_sensitive_values(self) -> None:
+        completed = subprocess.run(
+            [
+                "make",
+                "-n",
+                "-C",
+                str(Path(__file__).resolve().parents[3]),
+                "run-bounded",
+                "CAP_MIB=256",
+                "CMD=prog --api-key=DUMMY_SECRET",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0)
+        self.assertNotIn("DUMMY_SECRET", completed.stdout + completed.stderr)
+        self.assertIn("LISAGE_CMD", completed.stdout)
+
 
 class EventSchemaTest(unittest.TestCase):
     """Persisted events are versioned and readers fail closed."""
@@ -1185,6 +1315,8 @@ class RedactionTest(unittest.TestCase):
                 "https://example.invalid/repo?token=DUMMY_SECRET",
                 "https://example.invalid/repo#access_token=DUMMY_SECRET",
                 "https://account.blob.core.windows.net/c?sv=2024-01-01&sig=DUMMY_SECRET",
+                "https://example.invalid/repo?access%5Ftoken=DUMMY_SECRET",
+                "https://example.invalid/repo?access%255Ftoken=DUMMY_SECRET",
                 "plain",
             ]
         )
@@ -1233,6 +1365,32 @@ class RedactionTest(unittest.TestCase):
         self.assertIn("--api-key=<redacted>", joined)
         self.assertIn("plain", joined)
         self.assertIn("last", joined)
+
+    def test_redact_command_hides_short_and_attached_sensitive_flags(self) -> None:
+        redacted = redact_command(
+            command=[
+                "prog",
+                "-p",
+                "DUMMY_SECRET",
+                "-k=DUMMY_SECRET",
+                "-tDUMMY_SECRET",
+                "plain",
+            ]
+        )
+        joined = " ".join(redacted)
+        self.assertNotIn("DUMMY_SECRET", joined)
+        self.assertIn("-k=<redacted>", joined)
+        self.assertEqual(redacted[-1], "plain")
+
+    def test_argument_text_redaction_covers_flags_and_invalid_quoting(self) -> None:
+        for message in (
+            "unrecognized arguments: --api-key=DUMMY_SECRET -p DUMMY_SECRET",
+            "unrecognized '--api-key=DUMMY_SECRET",
+        ):
+            with self.subTest(message=message):
+                redacted = redact_argument_text(text=message)
+                self.assertNotIn("DUMMY_SECRET", redacted)
+                self.assertIn("<redacted>", redacted)
 
     def test_start_event_redacts_secrets_in_the_record_file(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

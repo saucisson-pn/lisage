@@ -28,6 +28,7 @@ from collections.abc import Callable
 from pathlib import Path
 from types import FrameType
 from typing import NoReturn, TextIO
+from urllib.parse import unquote
 
 LOGGER = logging.getLogger(__name__)
 
@@ -68,9 +69,14 @@ SENSITIVE_FLAG_PATTERN = re.compile(
     r"^--?[a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth|sig|signature)[a-z0-9_-]*",
     re.IGNORECASE,
 )
+SHORT_SENSITIVE_FLAGS = frozenset({"-p", "-P", "-k", "-K", "-t", "-T"})
 URL_USERINFO_PATTERN = re.compile(r"://[^\s/]+@")
-URL_SENSITIVE_VALUE_PATTERN = re.compile(
-    r"(?P<prefix>[?&#][a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth|sig|signature)[a-z0-9_-]*=)[^&#\s]*",
+URL_PARAMETER_PATTERN = re.compile(
+    r"(?P<prefix>[?&#](?P<key>[a-z0-9_%+.-]+)=)[^&#\s]*",
+    re.IGNORECASE,
+)
+SENSITIVE_URL_PARAMETER_PATTERN = re.compile(
+    r"^[a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth|sig|signature)[a-z0-9_-]*$",
     re.IGNORECASE,
 )
 
@@ -112,7 +118,8 @@ class RunnerArgumentParser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
         """Exit with the runner-error code instead of argparse's code 2."""
         self.print_usage(sys.stderr)
-        self.exit(EXIT_RUNNER_ERROR, f"{self.prog}: error: {message}\n")
+        safe_message = redact_argument_text(text=message)
+        self.exit(EXIT_RUNNER_ERROR, f"{self.prog}: error: {safe_message}\n")
 
 
 def handle_cleanup_signal(signum: int, frame: FrameType | None, /) -> None:
@@ -123,9 +130,19 @@ def handle_cleanup_signal(signum: int, frame: FrameType | None, /) -> None:
 def redact_text(*, text: str) -> str:
     """Redact URL userinfo and sensitive query/fragment values from text."""
     redacted = URL_USERINFO_PATTERN.sub("://<redacted>@", text)
-    return URL_SENSITIVE_VALUE_PATTERN.sub(
-        lambda match: match.group("prefix") + "<redacted>", redacted
-    )
+
+    def redact_parameter(match: re.Match[str]) -> str:
+        key = match.group("key")
+        while True:
+            decoded = unquote(key)
+            if decoded == key:
+                break
+            key = decoded
+        if SENSITIVE_URL_PARAMETER_PATTERN.fullmatch(key):
+            return match.group("prefix") + "<redacted>"
+        return match.group(0)
+
+    return URL_PARAMETER_PATTERN.sub(redact_parameter, redacted)
 
 
 def redact_command(*, command: list[str]) -> list[str]:
@@ -138,7 +155,10 @@ def redact_command(*, command: list[str]) -> list[str]:
     redacted: list[str] = []
     hide_next = False
     for argument in command:
-        sensitive = SENSITIVE_FLAG_PATTERN.match(argument) is not None
+        short_sensitive = argument[:2] in SHORT_SENSITIVE_FLAGS
+        sensitive = (
+            SENSITIVE_FLAG_PATTERN.match(argument) is not None or short_sensitive
+        )
         if hide_next and not sensitive:
             redacted.append("<redacted>")
             hide_next = False
@@ -150,11 +170,20 @@ def redact_command(*, command: list[str]) -> list[str]:
                 hide_next = False
             else:
                 redacted.append("<redacted>")
-                hide_next = True
+                hide_next = not short_sensitive or len(argument) == 2
             continue
         redacted.append(redact_text(text=argument))
         hide_next = False
     return redacted
+
+
+def redact_argument_text(*, text: str) -> str:
+    """Redact sensitive arguments in argparse and command-parsing errors."""
+    try:
+        arguments = shlex.split(text)
+    except ValueError:
+        return "<redacted>: unparseable argument error"
+    return " ".join(redact_command(command=arguments))
 
 
 def redact_error_text(*, text: str, command: list[str]) -> str:
@@ -326,6 +355,16 @@ def process_group_rss_bytes(
             pgid=pgid, session_id=session_id, proc_root=proc_root
         )
     )
+
+
+def paths_alias(*, first: Path, second: Path) -> bool:
+    """Whether two paths resolve to one file, including existing hard links."""
+    if first.resolve() == second.resolve():
+        return True
+    try:
+        return os.path.samefile(first, second)
+    except FileNotFoundError:
+        return False
 
 
 def acquire_lock(*, lock_path: Path) -> TextIO | None:
@@ -524,10 +563,10 @@ def run_bounded(
         nonlocal oom_recorded, external_oom_observed
         external_oom_observed = True
         if not oom_recorded:
+            oom_recorded = True
             record_event(
                 "oom-suspected", {"peak_rss_mib": peak_mib, "cap_mib": cap_mib}
             )
-            oom_recorded = True
 
     def record_scope_oom() -> None:
         """Record visible SIGKILLs not targeted by our own cleanup."""
@@ -600,14 +639,7 @@ def run_bounded(
             pgid=pgid, session_id=pgid, proc_root=proc_root
         )
         if remaining:
-            record_event(
-                "orphan-cleanup",
-                {
-                    "pids": remaining,
-                    "peak_rss_mib": peak_mib,
-                    "cap_mib": cap_mib,
-                },
-            )
+            record_scope_oom()
             stop_group(
                 pgid=pgid,
                 grace_seconds=grace_seconds,
@@ -615,6 +647,14 @@ def run_bounded(
                 session_id=pgid,
                 observe_oom=record_scope_oom,
                 sigkill_targets=runner_sigkill_targets,
+            )
+            record_event(
+                "orphan-cleanup",
+                {
+                    "pids": remaining,
+                    "peak_rss_mib": peak_mib,
+                    "cap_mib": cap_mib,
+                },
             )
         # Decide attribution only after every cleanup observation. Our own
         # target zombies are excluded; a late external observation wins over
@@ -729,6 +769,8 @@ def main(*, arguments: list[str] | None = None) -> int:
         parser.error(str(error))
     if parsed.cap_mib <= 0:
         parser.error("--cap-mib must be positive")
+    if paths_alias(first=parsed.lock_file, second=parsed.record_file):
+        parser.error("--lock-file and --record-file must refer to different files")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
     record_path = parsed.record_file
@@ -790,7 +832,9 @@ def main(*, arguments: list[str] | None = None) -> int:
                     "lock-refused",
                     {"lock_file": str(parsed.lock_file), "cap_mib": parsed.cap_mib},
                 )
-            except (OSError, RunnerError) as recording_error:
+            except RunnerError:
+                raise
+            except OSError as recording_error:
                 safe_recording_error = redact_error_text(
                     text=str(recording_error), command=command
                 )

@@ -66,8 +66,11 @@ after any host configuration change):
 
 `tools/memory_runner.py` (stdlib only) implements the safeguards;
 `make run-bounded CAP_MIB=<n> CMD=<command>` wraps it. The Make target
-unexports both command-line values and passes their literal `$(value …)`
-forms with shell-safe quoting, so parent Make functions such as
+captures both command-line values with `$(value …)` into simply-expanded
+`LISAGE_CAP_MIB` and `LISAGE_CMD` variables, exports only those variables,
+and unexports `CMD` and `CAP_MIB` before any Make `shell` function. The
+recipe references only the environment variable names, so normal echo and
+`make -n` cannot print secret values, and parent Make functions such as
 `$(shell …)` are never evaluated. `CMD` is split with `shlex` and
 executed directly, never through a shell, so shell control operators
 cannot escape the runner. Invalid or
@@ -133,15 +136,22 @@ CI runners are separate and do not inherit this machine's numbers.
   checkouts cannot consume the budget together. A relative
   `XDG_CACHE_HOME` is anchored at the user's home, not at each checkout.
   `--lock-file` overrides it; `LISAGE_MEMORY_LOCK_FILE` and
-  `LISAGE_MEMORY_RECORD_FILE` isolate test runs.
+  `LISAGE_MEMORY_RECORD_FILE` isolate test runs. Lock and record paths
+  that resolve to the same file or inode are refused before either is
+  opened, so a second campaign cannot truncate the first campaign's
+  journal through an alias or hard link.
 - **OOM recording**: every run appends JSON-lines events to
   `.loop/memory-events.jsonl` (`start`, `completed`, `clean-stop`,
   `oom-suspected` when a leader or visible descendant dies by SIGKILL,
   `orphan-cleanup`, `lock-refused`, `error` with `signal_number` for a
   catchable signal). An observed external leader or descendant SIGKILL
-  is recorded exactly once, immediately and before orphan cleanup or
-  `completed`, so a later write failure cannot erase it; `wait()` is
-  checked as well as `poll()`, and zombie wait statuses are read from
+  is recorded exactly once before `orphan-cleanup` or `completed`;
+  `orphan-cleanup` is emitted after the group stop, so observations made
+  during that stop precede it. The recorded flag is set before calling
+  the sink, preventing a signal after an append from duplicating the
+  event; a failed write remains an explicit journal limitation rather
+  than an atomicity guarantee. `wait()` is checked as well as `poll()`,
+  and zombie wait statuses are read from
   `/proc` for descendants in the tracked group/session. The runner
   distinguishes its own cleanup SIGKILL from an external OOM by recording
   the target PIDs before each runner signal and excluding their later
@@ -160,11 +170,15 @@ CI runners are separate and do not inherit this machine's numbers.
   `/proc`; an external supervisor is required before claiming a literal
   guarantee for that unobservable case. The recorded command and error
   messages are redacted: URL userinfo and sensitive query/fragment values
-  never appear, `--flag=value` keeps only the flag name with a redacted
-  value, and any sensitive form without `=` is fully redacted together
-  with the following value. A journal write failure is printed without a
-  traceback and never replaces the primary lock-refusal, runner-error,
-  or signal exit code; if the journal itself is unwritable, the missing
+  never appear, parameter names are percent-decoded to a stable form
+  before matching, and `--flag=value` keeps only the flag name with a
+  redacted value. Sensitive long forms without `=` and the conventional
+  short flags `-p`, `-P`, `-k`, `-K`, `-t`, and `-T` are redacted in
+  separated and attached forms. Argparse and command-parsing errors use
+  the same redaction; unparseable quoting is fully masked. A journal write
+  failure is printed without a traceback and never replaces the primary
+  lock-refusal, runner-error, or signal exit code; if the journal itself is
+  unwritable, the missing
   event is an explicit stderr limitation rather than a false success.
 - **Hard-limit refusal is not an observed OOM kill**: an `RLIMIT_AS`
   allocation refusal, such as a Python `MemoryError`, reaches the parent
