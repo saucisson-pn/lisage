@@ -54,6 +54,8 @@ PLACEHOLDER_MARKERS = (
     "todo",
     "pending",
     "notyet",
+    "notspecified",
+    "unspecified",
     "notapplicable",
     "denotationchanges",
     "nopositivecase",
@@ -477,8 +479,7 @@ def check_matrices(
     for row in reduction_rows:
         family_field = clean_field_text(text=row.fields.get("Family or controller", ""))
         identifiers = CANONICAL_IDENTIFIER_PATTERN.findall(family_field)
-        status = clean_field_text(text=row.fields.get("Status", ""))
-        if not identifiers and status != "to-be-specified":
+        if not identifiers:
             errors.append(
                 f"{reduction_path}: row {row.identifier!r} has no canonical "
                 "family reference"

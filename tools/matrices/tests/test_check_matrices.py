@@ -58,6 +58,8 @@ TEST_REDUCTION_FIELDS = (
     "Status",
 )
 
+VALID_FAMILY_REFERENCE = "binary decision diagram (`bdd__reference_to_be_verified`)"
+
 VALID_COVERAGE = """# Structural coverage matrix
 
 Preamble prose, ignored by the parser.
@@ -74,12 +76,12 @@ Preamble prose, ignored by the parser.
 - **Status**: to-be-specified
 """
 
-VALID_REDUCTION = """# Reduction matrix
+VALID_REDUCTION = f"""# Reduction matrix
 
 ## Reduction: sharing
 
 - **Semantic condition**: denotation preserved.
-- **Family or controller**: binary decision diagram (`bdd__reference_to_be_verified`).
+- **Family or controller**: {VALID_FAMILY_REFERENCE}.
 - **Representation**: isomorphic subgraphs shared.
 - **Reconstruction**: recoverable.
 - **Canonicity**: sharing correctness in all contexts.
@@ -124,7 +126,12 @@ def reduction_document(
     for name in TEST_REDUCTION_FIELDS:
         if name == omit_field:
             continue
-        value = status if name == "Status" else f"value of {name}"
+        if name == "Status":
+            value = status
+        elif name == "Family or controller":
+            value = VALID_FAMILY_REFERENCE
+        else:
+            value = f"value of {name}"
         lines.append(f"- **{name}**: {value}")
     return "\n".join(lines) + "\n"
 
@@ -295,6 +302,25 @@ class MatrixControlTest(unittest.TestCase):
                     )
                 )
 
+    def test_rejects_compact_provisional_evidence_in_every_required_field(self) -> None:
+        for placeholder in ("not specified", "unspecified"):
+            with self.subTest(placeholder=placeholder):
+                document = coverage_document(status="covered")
+                for name in TEST_COVERAGE_FIELDS:
+                    if name != "Status":
+                        document = document.replace(f"value of {name}", placeholder)
+                self.write_pair(coverage=document, reduction=VALID_REDUCTION)
+                errors = self.errors()
+                for name in TEST_COVERAGE_FIELDS:
+                    if name != "Status":
+                        self.assertTrue(
+                            any(
+                                "placeholder" in error and name in error
+                                for error in errors
+                            ),
+                            name,
+                        )
+
     def test_rejects_explicit_missing_evidence_behind_evidence_status(self) -> None:
         replacements = (
             ("Semantic condition", "denotation changes"),
@@ -364,10 +390,7 @@ class MatrixControlTest(unittest.TestCase):
     ) -> None:
         for status in ("conditional", "not-covered"):
             with self.subTest(status=status):
-                document = reduction_document(status=status).replace(
-                    "value of Family or controller",
-                    "binary decision diagram (`bdd__reference_to_be_verified`)",
-                )
+                document = reduction_document(status=status)
                 document += (
                     "- **Justification**: named conditions and reopening "
                     "oracles are recorded here.\n"
@@ -446,7 +469,7 @@ class MatrixControlTest(unittest.TestCase):
 
     def test_rejects_a_family_reference_without_a_coverage_row(self) -> None:
         document = reduction_document().replace(
-            "value of Family or controller",
+            VALID_FAMILY_REFERENCE,
             "binary decision diagram (`missing__family`)",
         )
         self.write_pair(coverage=VALID_COVERAGE, reduction=document)
@@ -469,7 +492,7 @@ class MatrixControlTest(unittest.TestCase):
 
     def test_rejects_a_malformed_family_reference(self) -> None:
         document = reduction_document().replace(
-            "value of Family or controller",
+            VALID_FAMILY_REFERENCE,
             "binary decision diagram (`BDD__missing`)",
         )
         self.write_pair(coverage=VALID_COVERAGE, reduction=document)
@@ -479,7 +502,7 @@ class MatrixControlTest(unittest.TestCase):
 
     def test_rejects_a_bare_acronym_family_reference(self) -> None:
         document = reduction_document(status="validated").replace(
-            "value of Family or controller", "binary decision diagram (`bdd`)"
+            VALID_FAMILY_REFERENCE, "binary decision diagram (`bdd`)"
         )
         self.write_pair(coverage=VALID_COVERAGE, reduction=document)
         self.assertTrue(
@@ -494,6 +517,14 @@ class MatrixControlTest(unittest.TestCase):
         self.write_pair(coverage=VALID_COVERAGE, reduction=document)
         errors = self.errors()
         self.assertTrue(any("unquoted family reference" in error for error in errors))
+        self.assertTrue(
+            any("no canonical family reference" in error for error in errors)
+        )
+
+    def test_rejects_a_missing_family_reference_at_initial_status(self) -> None:
+        document = VALID_REDUCTION.replace(" (`bdd__reference_to_be_verified`)", "")
+        self.write_pair(coverage=VALID_COVERAGE, reduction=document)
+        errors = self.errors()
         self.assertTrue(
             any("no canonical family reference" in error for error in errors)
         )
