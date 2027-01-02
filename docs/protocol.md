@@ -155,8 +155,9 @@ budget). `make review-semantic PR=N` and `make review-experimental
 PR=N` run them; their verdicts are recorded under `.review/passes/`
 and parsed fail-closed (an unparseable verdict is inconclusive, never
 green). `make merge-pr` refuses before delegating to the driver unless
-every applicable pass holds a green record on the current head SHA -
-the semantic pass applies to every pull request, the experimental pass
+every applicable pass holds a green record on the current head and base
+SHAs, diff hash, and acceptance-specification hash - the semantic pass
+applies to every pull request, the experimental pass
 when the diff touches experimental claims. A pull request merges into
 `daily` only if CI and all applicable passes are green; the passes are
 isolated sessions, never additional human interactions. Bot pull

@@ -43,8 +43,8 @@ modified.
    headless `vibe` session per pass, JSON verdict parsed fail-closed,
    records under the ignored `.review/passes/`, and a wrapper that
    refuses `make merge-pr` before delegating to the pinned driver
-   unless every applicable pass record is green on the current head.
-   Chosen.
+   unless every applicable pass record is green on the current head,
+   base, diff, and acceptance specification. Chosen.
 
 ## Decision
 
@@ -53,28 +53,33 @@ modified.
   each ending in a JSON verdict block (`green` or `findings` with
   `file:line` evidence).
 - `tools/review_passes/src/review_passes.py` (stdlib only) builds a
-  frozen bundle per pass - the repository snapshot at the head SHA
-  (`git archive` of the pulled PR head), the base-to-head diff, the
-  commit headlines, the PR body and every closing issue in full, the
-  prompt plus a session manifest, and a canonical specification
-  artifact with its SHA-256 - and launches one isolated headless
+  frozen bundle per pass - the complete repository snapshot at the
+  head SHA (temporary-index `read-tree`/`checkout-index`, with an
+  exhaustive `ls-tree` file-set comparison so `export-ignore` cannot
+  omit tests), the base-to-head diff and its SHA-256, the commit
+  headlines, the PR body and every issue named by a GitHub closing
+  directive in full, the prompt plus a session manifest, and a
+  canonical specification artifact with its SHA-256 - and launches one
+  isolated headless
   `vibe` session over it
   (`make review-semantic PR=N`, `make review-experimental PR=N`).
 - Verdicts are parsed fail-closed: a missing, malformed, or
   contradictory verdict block is an **inconclusive** pass (exit 3),
   never a green one; a green verdict requires an empty findings list;
   a nonzero session exit is inconclusive regardless of its output.
-  Every JSON fence is parsed, including malformed non-object and
-  unclosed fences. Records land in
-  `.review/passes/<PR>-<pass>-<head-sha>.json` (ignored directory) and
-  count only when their content matches the expected PR, pass, head,
-  and current specification hash.
+  Exactly one final JSON fence is accepted, with only whitespace after
+  it; multiple fences, trailing content, malformed non-object or
+  unclosed fences, and duplicate keys at any depth are inconclusive.
+  Records land in `.review/passes/<PR>-<pass>-<head-sha>.json` (ignored
+  directory) and count only when their content matches the expected PR,
+  pass, head, base, diff hash, and current specification hash.
 - Applicability: the semantic pass applies to every pull request; the
   experimental pass applies when the diff touches experimental claims
   (benchmarks, witnesses, catalogs, matrices, memory budgets).
 - `make merge-pr` first runs the pass gate (`review_passes.py check`):
   every applicable pass must hold a green record for the current head
-  SHA; the wrapper refuses before delegating to the pinned
+  and base SHAs, diff hash, and specification hash; the wrapper refuses
+  before delegating to the pinned
   `gabarit merge-pr` driver otherwise. The driver is not modified.
   Bot pull requests (Dependabot, gabarit template updates) keep their
   review-free merge class (ADR-0005 amendment, owner directive of
@@ -105,8 +110,9 @@ modified.
   the applicability list is versioned in the runner.
 - Pass records live in the gitignored `.review/` directory, which is
   local trusted state: the gate verifies that a green record binds to
-  the frozen session manifest (PR, pass, head, and specification hash),
-  the specification artifact, the stdout verdict, the integer export
+  the frozen session manifest (PR, pass, head, base, diff hash, and
+  specification hash), the specification and diff artifacts, the stdout
+  verdict, the strict integer export
   exit code, and an empty findings list, but a determined
   local actor can fabricate a whole bundle. CI cannot verify local
   records; the gate stops accidental and casual forgery, not

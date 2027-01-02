@@ -11,7 +11,9 @@ under `.review/passes/`.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -26,12 +28,17 @@ from review_passes import (
     applicable_passes,
     bot_pull_request_reason,
     build_prompt,
+    closing_issue_numbers,
     evaluate_records,
     parse_verdict,
+    snapshot_head,
     specification_json,
     specification_sha256,
     write_record,
 )
+
+FIXTURE_DIFF = "diff --git a/fixture.txt b/fixture.txt\n"
+FIXTURE_DIFF_SHA256 = hashlib.sha256(FIXTURE_DIFF.encode("utf-8")).hexdigest()
 
 
 def make_pull_request(*, head_sha: str = "a" * 40) -> PullRequest:
@@ -137,21 +144,59 @@ class ParseVerdictTest(unittest.TestCase):
         verdict, _ = parse_verdict(output_text=output)
         self.assertEqual(verdict, "inconclusive")
 
-    def test_agreeing_findings_blocks_combine(self) -> None:
-        first = {"file": "a", "line": 1}
-        second = {"file": "b", "line": 2}
+    def test_inconclusive_when_multiple_findings_blocks_appear(self) -> None:
+        first = {"file": "a", "line": 1, "rule": "R8", "evidence": "first"}
+        second = {"file": "b", "line": 2, "rule": "R8", "evidence": "second"}
         output = verdict_block(verdict="findings", findings=[first])
         output += verdict_block(verdict="findings", findings=[second])
-        verdict, findings = parse_verdict(output_text=output)
-        self.assertEqual(verdict, "findings")
-        self.assertEqual(findings, [first, second])
+        verdict, _ = parse_verdict(output_text=output)
+        self.assertEqual(verdict, "inconclusive")
 
-    def test_agreeing_green_blocks_stay_green(self) -> None:
+    def test_inconclusive_when_multiple_green_blocks_appear(self) -> None:
         output = verdict_block(verdict="green", findings=[])
         output += verdict_block(verdict="green", findings=[])
-        verdict, findings = parse_verdict(output_text=output)
-        self.assertEqual(verdict, "green")
-        self.assertEqual(findings, [])
+        verdict, _ = parse_verdict(output_text=output)
+        self.assertEqual(verdict, "inconclusive")
+
+    def test_inconclusive_when_content_follows_the_final_block(self) -> None:
+        output = verdict_block(verdict="green", findings=[]) + "trailing prose\n"
+        verdict, _ = parse_verdict(output_text=output)
+        self.assertEqual(verdict, "inconclusive")
+
+    def test_inconclusive_when_json_contains_duplicate_keys(self) -> None:
+        output = (
+            '```json\n{"verdict":"findings","verdict":"green",'
+            '"findings":[{"file":"a"}],"findings":[]}\n```\n'
+        )
+        verdict, _ = parse_verdict(output_text=output)
+        self.assertEqual(verdict, "inconclusive")
+
+    def test_inconclusive_when_findings_verdict_has_no_findings(self) -> None:
+        verdict, _ = parse_verdict(
+            output_text=verdict_block(verdict="findings", findings=[])
+        )
+        self.assertEqual(verdict, "inconclusive")
+
+
+class ClosingDirectiveTest(unittest.TestCase):
+    """Every GitHub closing keyword and multiple directives are loaded."""
+
+    def test_extracts_all_keywords_case_insensitively_without_duplicates(self) -> None:
+        body = (
+            "Closes #1, closes #2\n"
+            "Fixes #3 and FIXED #4\n"
+            "Resolves #5; resolved #6\n"
+            "Close #7 and closed #8\n"
+            "fix #9 and resolve #10\n"
+            "Closes #1 again\n"
+        )
+        self.assertEqual(
+            closing_issue_numbers(body=body), (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+        )
+
+    def test_ignores_near_miss_words_and_non_directive_references(self) -> None:
+        body = "Encloses #1\nSee #2\nCloses#3\nCloses issue #4\n"
+        self.assertEqual(closing_issue_numbers(body=body), ())
 
 
 class ApplicablePassesTest(unittest.TestCase):
@@ -234,10 +279,13 @@ class BuildPromptTest(unittest.TestCase):
             prompt_text="# Semantic review pass\n",
             pull_request=pull_request,
             pass_name="semantic",
+            diff_sha256=FIXTURE_DIFF_SHA256,
         )
         self.assertTrue(prompt.startswith("# Semantic review pass\n"))
         self.assertIn("#7", prompt)
         self.assertIn("a" * 40, prompt)
+        self.assertIn("b" * 40, prompt)
+        self.assertIn(FIXTURE_DIFF_SHA256, prompt)
         self.assertIn("Pass: semantic", prompt)
         self.assertIn(specification_sha256(pull_request=pull_request), prompt)
         self.assertIn("pr-body.md", prompt)
@@ -252,6 +300,55 @@ class SpecificationTest(unittest.TestCase):
         payload = specification_json(pull_request=make_pull_request())
         self.assertIn("Independent acceptance criterion.", payload)
         self.assertIn("Fixture body with acceptance criteria.", payload)
+
+
+class SnapshotTest(unittest.TestCase):
+    """The frozen snapshot contains every head path, even export-ignore ones."""
+
+    def test_snapshot_ignores_export_ignore_and_verifies_the_file_set(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            repository = root / "repository"
+            repository.mkdir()
+
+            def run_git(*, arguments: list[str]) -> str:
+                completed = subprocess.run(
+                    ["git", *arguments],
+                    cwd=repository,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return completed.stdout.strip()
+
+            run_git(arguments=["init", "-b", "main"])
+            run_git(arguments=["config", "user.email", "tests@example.invalid"])
+            run_git(arguments=["config", "user.name", "Tests"])
+            (repository / ".gitattributes").write_text(
+                "tools/review_passes/tests/test_review_passes.py export-ignore\n",
+                encoding="utf-8",
+            )
+            test_path = repository / "tools/review_passes/tests/test_review_passes.py"
+            test_path.parent.mkdir(parents=True)
+            test_path.write_text("required test evidence\n", encoding="utf-8")
+            run_git(arguments=["add", "."])
+            run_git(arguments=["commit", "-m", "fixture"])
+            head_sha = run_git(arguments=["rev-parse", "HEAD"])
+            snapshot = root / "snapshot"
+            index_path = root / "snapshot-index"
+            snapshot_head(
+                repository_root=repository,
+                head_sha=head_sha,
+                snapshot=snapshot,
+                index_path=index_path,
+            )
+            self.assertEqual(
+                (
+                    snapshot / "tools/review_passes/tests/test_review_passes.py"
+                ).read_text(encoding="utf-8"),
+                "required test evidence\n",
+            )
+            self.assertFalse(index_path.exists())
 
 
 class EvaluateRecordsTest(unittest.TestCase):
@@ -296,9 +393,11 @@ class EvaluateRecordsTest(unittest.TestCase):
                     prompt_text="# Fixture review\n",
                     pull_request=pull_request,
                     pass_name=pass_name,
+                    diff_sha256=FIXTURE_DIFF_SHA256,
                 ),
                 encoding="utf-8",
             )
+            (bundle / "pr.diff").write_text(FIXTURE_DIFF, encoding="utf-8")
             (bundle / "specification.json").write_text(
                 specification_json(pull_request=pull_request), encoding="utf-8"
             )
@@ -316,18 +415,25 @@ class EvaluateRecordsTest(unittest.TestCase):
             verdict=verdict,
             findings=[],
             bundle_directory=bundle,
+            diff_sha256=FIXTURE_DIFF_SHA256,
         )
 
     def errors(
-        self, *, file_names: list[str], pull_request: PullRequest | None = None
+        self,
+        *,
+        file_names: list[str],
+        pull_request: PullRequest | None = None,
+        expected_diff_sha256: str = FIXTURE_DIFF_SHA256,
     ) -> list[str]:
         current = pull_request or make_pull_request(head_sha=self.head_sha)
         return evaluate_records(
             records_directory=self.records,
             pull_request_number=7,
             head_sha=self.head_sha,
+            base_sha=current.base_sha,
             file_names=file_names,
             expected_specification_sha256=specification_sha256(pull_request=current),
+            expected_diff_sha256=expected_diff_sha256,
         )
 
     def test_refuses_when_a_record_is_missing(self) -> None:
@@ -361,6 +467,29 @@ class EvaluateRecordsTest(unittest.TestCase):
         errors = self.errors(file_names=["src/kernel.rs"])
         self.assertEqual(len(errors), 1)
         self.assertIn("another head", errors[0])
+
+    def test_refuses_a_record_for_another_base(self) -> None:
+        self.write_fixture_record(pass_name="semantic", verdict="green")
+        changed = replace(make_pull_request(head_sha=self.head_sha), base_sha="c" * 40)
+        errors = self.errors(file_names=["src/kernel.rs"], pull_request=changed)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("another base", errors[0])
+
+    def test_refuses_a_record_for_another_diff(self) -> None:
+        self.write_fixture_record(pass_name="semantic", verdict="green")
+        errors = self.errors(
+            file_names=["src/kernel.rs"], expected_diff_sha256="d" * 64
+        )
+        self.assertEqual(len(errors), 1)
+        self.assertIn("another diff", errors[0])
+
+    def test_refuses_a_green_record_with_a_tampered_bundle_diff(self) -> None:
+        self.write_fixture_record(pass_name="semantic", verdict="green")
+        diff_path = self.records / "bundle-semantic-7" / "pr.diff"
+        diff_path.write_text("tampered diff\n", encoding="utf-8")
+        errors = self.errors(file_names=["src/kernel.rs"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("session diff mismatch", errors[0])
 
     def test_refuses_a_record_with_mismatched_identity(self) -> None:
         # A file named for this PR and pass but holding another PR
@@ -446,6 +575,14 @@ class EvaluateRecordsTest(unittest.TestCase):
                 self.assertEqual(len(errors), 1)
                 self.assertIn("malformed session export exit code", errors[0])
 
+    def test_refuses_a_green_record_with_duplicate_export_keys(self) -> None:
+        self.write_fixture_record(pass_name="semantic", verdict="green")
+        export_path = self.records / "bundle-semantic-7" / "out" / "export.json"
+        export_path.write_text('{"exit_code":1,"exit_code":0}', encoding="utf-8")
+        errors = self.errors(file_names=["src/kernel.rs"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("unreadable session export", errors[0])
+
     def test_refuses_a_green_record_from_another_session_manifest(self) -> None:
         self.write_fixture_record(pass_name="semantic", verdict="green")
         prompt_path = self.records / "bundle-semantic-7" / "PROMPT.md"
@@ -453,6 +590,8 @@ class EvaluateRecordsTest(unittest.TestCase):
         replacements = (
             ("#7 -", "#8 -"),
             (self.head_sha, "c" * 40),
+            ("b" * 40, "c" * 40),
+            (FIXTURE_DIFF_SHA256, "d" * 64),
             ("Pass: semantic", "Pass: experimental"),
         )
         for old, new in replacements:

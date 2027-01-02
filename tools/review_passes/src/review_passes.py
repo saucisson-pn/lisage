@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -33,7 +34,10 @@ BUNDLES_DIRECTORY = REPOSITORY_ROOT / ".review" / "bundles"
 PASS_NAMES = ("semantic", "experimental")
 JSON_FENCE_PATTERN = re.compile(r"```json\s*(.*?)```", re.DOTALL)
 JSON_FENCE_START_PATTERN = re.compile(r"```json\b")
-CLOSING_ISSUE_PATTERN = re.compile(r"^\s*Closes #(\d+)\s*$", re.MULTILINE)
+CLOSING_ISSUE_PATTERN = re.compile(
+    r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+#(\d+)\b",
+    re.IGNORECASE,
+)
 
 # The experimental pass applies when the diff touches experimental
 # claims: benchmarks, witnesses, catalogs, matrices, memory budgets.
@@ -72,6 +76,24 @@ class RunnerError(Exception):
     """The pass could not be run or evaluated."""
 
 
+def _reject_duplicate_keys(pairs: list[tuple[str, object]], /) -> dict[str, object]:
+    """Build a JSON object while refusing contradictory duplicate keys."""
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def parse_json_object(*, text: str) -> dict[str, object]:
+    """Parse one JSON object, rejecting duplicate keys at every depth."""
+    payload = json.loads(text, object_pairs_hook=_reject_duplicate_keys)
+    if not isinstance(payload, dict):
+        raise TypeError("JSON payload is not an object")
+    return payload
+
+
 @dataclass(frozen=True)
 class ClosingIssue:
     """The full acceptance specification of one closing issue."""
@@ -107,11 +129,22 @@ def run_command(*, arguments: list[str], cwd: Path | None = None) -> str:
     return completed.stdout
 
 
-def load_closing_issues(*, body: str) -> tuple[ClosingIssue, ...]:
-    """Read every issue named by a Closes directive, with its full body."""
-    issues: list[ClosingIssue] = []
+def closing_issue_numbers(*, body: str) -> tuple[int, ...]:
+    """Return every distinct issue named by a GitHub closing directive."""
+    numbers: list[int] = []
+    seen: set[int] = set()
     for match in CLOSING_ISSUE_PATTERN.finditer(body):
         number = int(match.group(1))
+        if number not in seen:
+            numbers.append(number)
+            seen.add(number)
+    return tuple(numbers)
+
+
+def load_closing_issues(*, body: str) -> tuple[ClosingIssue, ...]:
+    """Read every issue named by a GitHub closing directive, in full."""
+    issues: list[ClosingIssue] = []
+    for number in closing_issue_numbers(body=body):
         raw = run_command(
             arguments=[
                 "gh",
@@ -250,6 +283,13 @@ def local_diff(*, pull_request: PullRequest, name_only: bool = False) -> str:
     return run_command(arguments=arguments)
 
 
+def diff_sha256(*, pull_request: PullRequest) -> str:
+    """Hash the exact base-to-head diff reviewed by a pass."""
+    return hashlib.sha256(
+        local_diff(pull_request=pull_request).encode("utf-8")
+    ).hexdigest()
+
+
 def diff_file_names(*, pull_request: PullRequest) -> list[str]:
     """Return the changed file names of the pull request, computed locally."""
     raw = local_diff(pull_request=pull_request, name_only=True)
@@ -277,43 +317,40 @@ def applicable_passes(*, file_names: list[str]) -> list[str]:
 
 
 def parse_verdict(*, output_text: str) -> tuple[str, list[dict[str, object]]]:
-    """Parse the verdict blocks of a pass session; fail closed.
-
-    Returns (verdict, findings). Every fence block must be well-formed
-    (valid JSON, verdict in {green, findings}, findings a list) and all
-    blocks must agree; a green verdict is valid only with an empty
-    findings list. Any malformed, contradictory, or missing block is
-    inconclusive - never green.
-    """
-    blocks = JSON_FENCE_PATTERN.findall(output_text)
+    """Parse exactly one final verdict fence; fail closed on any deviation."""
+    blocks = list(JSON_FENCE_PATTERN.finditer(output_text))
     fence_starts = JSON_FENCE_START_PATTERN.findall(output_text)
-    if not blocks or len(blocks) != len(fence_starts):
+    if len(blocks) != 1 or len(fence_starts) != 1:
         return "inconclusive", []
-    verdicts: list[str] = []
-    all_findings: list[dict[str, object]] = []
-    for block in blocks:
-        try:
-            payload = json.loads(block)
-        except json.JSONDecodeError:
-            return "inconclusive", []
-        if not isinstance(payload, dict):
-            return "inconclusive", []
-        verdict = payload.get("verdict")
-        findings = payload.get("findings")
-        if verdict not in ("green", "findings") or not isinstance(findings, list):
-            return "inconclusive", []
-        if verdict == "green" and findings:
-            # A green verdict carrying findings violates the output
-            # contract: fail closed as inconclusive, never green.
-            return "inconclusive", []
-        verdicts.append(verdict)
-        all_findings.extend(findings)
-    if len(set(verdicts)) != 1:
+    block = blocks[0]
+    if output_text[block.end() :].strip():
         return "inconclusive", []
-    return verdicts[0], all_findings
+    try:
+        payload = parse_json_object(text=block.group(1))
+    except ValueError, TypeError:
+        return "inconclusive", []
+    verdict = payload.get("verdict")
+    findings = payload.get("findings")
+    if verdict not in ("green", "findings") or not isinstance(findings, list):
+        return "inconclusive", []
+    if (verdict == "green" and findings) or (verdict == "findings" and not findings):
+        return "inconclusive", []
+    for finding in findings:
+        if not isinstance(finding, dict):
+            return "inconclusive", []
+        if not isinstance(finding.get("file"), str) or not finding["file"]:
+            return "inconclusive", []
+        if type(finding.get("line")) is not int:
+            return "inconclusive", []
+        for name in ("rule", "evidence"):
+            if not isinstance(finding.get(name), str) or not finding[name]:
+                return "inconclusive", []
+    return verdict, findings
 
 
-def build_prompt(*, prompt_text: str, pull_request: PullRequest, pass_name: str) -> str:
+def build_prompt(
+    *, prompt_text: str, pull_request: PullRequest, pass_name: str, diff_sha256: str
+) -> str:
     """Assemble the session prompt: the pass prompt plus its manifest."""
     manifest = "\n".join(
         [
@@ -323,6 +360,7 @@ def build_prompt(*, prompt_text: str, pull_request: PullRequest, pass_name: str)
             f"- Pull request: #{pull_request.number} - {pull_request.title}",
             f"- Head SHA (frozen): {pull_request.head_sha}",
             f"- Base SHA: {pull_request.base_sha}",
+            f"- Diff SHA-256: {diff_sha256}",
             f"- Pass: {pass_name}",
             f"- Specification SHA-256: {specification_sha256(pull_request=pull_request)}",
             "- Bundle layout: `repo/` is the repository snapshot at the",
@@ -339,41 +377,89 @@ def build_prompt(*, prompt_text: str, pull_request: PullRequest, pass_name: str)
     return prompt_text + manifest
 
 
+def snapshot_head(
+    *, repository_root: Path, head_sha: str, snapshot: Path, index_path: Path
+) -> None:
+    """Write every head path, ignoring export-ignore, and verify the file set."""
+    snapshot.mkdir(parents=True)
+    environment = os.environ.copy()
+    environment["GIT_INDEX_FILE"] = str(index_path)
+    try:
+        read_tree = subprocess.run(
+            ["git", "read-tree", head_sha],
+            cwd=repository_root,
+            env=environment,
+            capture_output=True,
+            check=False,
+        )
+        if read_tree.returncode != 0:
+            raise RunnerError(
+                f"git read-tree failed: {read_tree.stderr.decode().strip()}"
+            )
+        checkout = subprocess.run(
+            [
+                "git",
+                "checkout-index",
+                "--all",
+                "--force",
+                "--prefix",
+                str(snapshot) + os.sep,
+            ],
+            cwd=repository_root,
+            env=environment,
+            capture_output=True,
+            check=False,
+        )
+        if checkout.returncode != 0:
+            raise RunnerError(
+                f"git checkout-index failed: {checkout.stderr.decode().strip()}"
+            )
+        listed = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", "-z", head_sha],
+            cwd=repository_root,
+            capture_output=True,
+            check=False,
+        )
+        if listed.returncode != 0:
+            raise RunnerError(f"git ls-tree failed: {listed.stderr.decode().strip()}")
+        expected = {
+            path.decode("utf-8", errors="surrogateescape")
+            for path in listed.stdout.split(b"\0")
+            if path
+        }
+        actual = {
+            path.relative_to(snapshot).as_posix()
+            for path in snapshot.rglob("*")
+            if path.is_file() or path.is_symlink()
+        }
+        if actual != expected:
+            missing = sorted(expected - actual)
+            extra = sorted(actual - expected)
+            raise RunnerError(
+                f"snapshot file set mismatch: missing={missing}, extra={extra}"
+            )
+    finally:
+        index_path.unlink(missing_ok=True)
+
+
 def build_bundle(
     *, pull_request: PullRequest, pass_name: str, bundle_directory: Path
-) -> Path:
-    """Freeze the pass inputs into a fresh bundle directory.
-
-    Every input derives from the frozen head SHA: the snapshot archives
-    that exact commit, the diff is computed locally from the frozen
-    SHAs, and the prompt is the snapshot's own copy - never the mutable
-    working checkout.
-    """
+) -> tuple[Path, str]:
+    """Freeze the complete head snapshot and base-to-head diff."""
     if bundle_directory.exists():
         shutil.rmtree(bundle_directory)
     fetch_head_sha(pull_request=pull_request)
     ensure_object(sha=pull_request.base_sha)
+    diff_text = local_diff(pull_request=pull_request)
+    digest = hashlib.sha256(diff_text.encode("utf-8")).hexdigest()
     snapshot = bundle_directory / "repo"
-    snapshot.mkdir(parents=True)
-    archive = subprocess.run(
-        ["git", "archive", pull_request.head_sha],
-        cwd=REPOSITORY_ROOT,
-        capture_output=True,
-        check=False,
+    snapshot_head(
+        repository_root=REPOSITORY_ROOT,
+        head_sha=pull_request.head_sha,
+        snapshot=snapshot,
+        index_path=bundle_directory / ".snapshot-index",
     )
-    if archive.returncode != 0:
-        raise RunnerError(f"git archive failed: {archive.stderr.decode().strip()}")
-    extracted = subprocess.run(
-        ["tar", "-x", "-C", str(snapshot)],
-        input=archive.stdout,
-        capture_output=True,
-        check=False,
-    )
-    if extracted.returncode != 0:
-        raise RunnerError("tar extraction of the snapshot failed")
-    (bundle_directory / "pr.diff").write_text(
-        local_diff(pull_request=pull_request), encoding="utf-8"
-    )
+    (bundle_directory / "pr.diff").write_text(diff_text, encoding="utf-8")
     (bundle_directory / "pr-body.md").write_text(pull_request.body, encoding="utf-8")
     (bundle_directory / "specification.json").write_text(
         specification_json(pull_request=pull_request), encoding="utf-8"
@@ -390,10 +476,11 @@ def build_bundle(
             prompt_text=prompt_snapshot.read_text(encoding="utf-8"),
             pull_request=pull_request,
             pass_name=pass_name,
+            diff_sha256=digest,
         ),
         encoding="utf-8",
     )
-    return prompt_path
+    return prompt_path, digest
 
 
 def write_record(
@@ -404,6 +491,7 @@ def write_record(
     verdict: str,
     findings: list[dict[str, object]],
     bundle_directory: Path,
+    diff_sha256: str,
 ) -> Path:
     """Write the pass record; return its path."""
     records_directory.mkdir(parents=True, exist_ok=True)
@@ -411,6 +499,8 @@ def write_record(
         "pr": pull_request.number,
         "pass": pass_name,
         "head_sha": pull_request.head_sha,
+        "base_sha": pull_request.base_sha,
+        "diff_sha256": diff_sha256,
         "specification_sha256": specification_sha256(pull_request=pull_request),
         "verdict": verdict,
         "findings": findings,
@@ -429,8 +519,10 @@ def verify_session_evidence(
     record: dict[str, object],
     pull_request_number: int,
     head_sha: str,
+    base_sha: str,
     pass_name: str,
     expected_specification_sha256: str,
+    expected_diff_sha256: str,
 ) -> str | None:
     """Bind a green record to its actual session output; return an error or None.
 
@@ -465,6 +557,10 @@ def verify_session_evidence(
         return f"pass {pass_name}: session manifest pull request mismatch"
     if f"- Head SHA (frozen): {head_sha}" not in prompt_lines:
         return f"pass {pass_name}: session manifest head mismatch"
+    if f"- Base SHA: {base_sha}" not in prompt_lines:
+        return f"pass {pass_name}: session manifest base mismatch"
+    if f"- Diff SHA-256: {expected_diff_sha256}" not in prompt_lines:
+        return f"pass {pass_name}: session manifest diff mismatch"
     if f"- Pass: {pass_name}" not in prompt_lines:
         return f"pass {pass_name}: session manifest pass mismatch"
     if f"- Specification SHA-256: {expected_specification_sha256}" not in prompt_lines:
@@ -477,15 +573,21 @@ def verify_session_evidence(
     ).hexdigest()
     if bundle_specification_sha256 != expected_specification_sha256:
         return f"pass {pass_name}: session specification mismatch"
+    diff_path = bundle_path / "pr.diff"
+    if not diff_path.is_file():
+        return f"pass {pass_name}: no diff artifact in {bundle_path}"
+    bundle_diff_sha256 = hashlib.sha256(diff_path.read_bytes()).hexdigest()
+    if bundle_diff_sha256 != expected_diff_sha256:
+        return f"pass {pass_name}: session diff mismatch"
     if record.get("verdict") == "green":
         export_path = bundle_path / "out" / "export.json"
         if not export_path.is_file():
             return f"pass {pass_name}: green record without a session export"
         try:
-            export = json.loads(export_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+            export = parse_json_object(text=export_path.read_text(encoding="utf-8"))
+        except ValueError, TypeError:
             return f"pass {pass_name}: unreadable session export"
-        if not isinstance(export, dict) or type(export.get("exit_code")) is not int:
+        if type(export.get("exit_code")) is not int:
             return f"pass {pass_name}: malformed session export exit code"
         if export["exit_code"] != 0:
             return f"pass {pass_name}: session export exit code {export['exit_code']!r}"
@@ -497,8 +599,10 @@ def evaluate_records(
     records_directory: Path,
     pull_request_number: int,
     head_sha: str,
+    base_sha: str,
     file_names: list[str],
     expected_specification_sha256: str,
+    expected_diff_sha256: str,
 ) -> list[str]:
     """Return every reason the merge gate would refuse (empty means green).
 
@@ -516,14 +620,18 @@ def evaluate_records(
             )
             continue
         try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+            record = parse_json_object(text=path.read_text(encoding="utf-8"))
+        except ValueError, TypeError:
             errors.append(f"pass {pass_name}: unreadable record {path}")
             continue
         if record.get("pr") != pull_request_number or record.get("pass") != pass_name:
             errors.append(f"pass {pass_name}: record identity mismatch")
         elif record.get("head_sha") != head_sha:
             errors.append(f"pass {pass_name}: record is for another head")
+        elif record.get("base_sha") != base_sha:
+            errors.append(f"pass {pass_name}: record is for another base")
+        elif record.get("diff_sha256") != expected_diff_sha256:
+            errors.append(f"pass {pass_name}: record is for another diff")
         elif record.get("specification_sha256") != expected_specification_sha256:
             errors.append(f"pass {pass_name}: record is for another specification")
         elif record.get("verdict") != "green":
@@ -540,8 +648,10 @@ def evaluate_records(
                 record=record,
                 pull_request_number=pull_request_number,
                 head_sha=head_sha,
+                base_sha=base_sha,
                 pass_name=pass_name,
                 expected_specification_sha256=expected_specification_sha256,
+                expected_diff_sha256=expected_diff_sha256,
             )
             if evidence_error is not None:
                 errors.append(evidence_error)
@@ -556,7 +666,7 @@ def run_pass(*, number: int, pass_name: str) -> int:
     bundle_directory = BUNDLES_DIRECTORY / (
         f"{number}-{pass_name}-{pull_request.head_sha[:12]}"
     )
-    prompt_path = build_bundle(
+    prompt_path, current_diff_sha256 = build_bundle(
         pull_request=pull_request,
         pass_name=pass_name,
         bundle_directory=bundle_directory,
@@ -603,6 +713,7 @@ def run_pass(*, number: int, pass_name: str) -> int:
         verdict=verdict,
         findings=findings,
         bundle_directory=bundle_directory,
+        diff_sha256=current_diff_sha256,
     )
     print(
         f"pass {pass_name} on PR #{number} head {pull_request.head_sha[:12]}: {verdict}"
@@ -643,8 +754,10 @@ def check_passes(*, number: int) -> int:
         records_directory=RECORDS_DIRECTORY,
         pull_request_number=number,
         head_sha=pull_request.head_sha,
+        base_sha=pull_request.base_sha,
         file_names=file_names,
         expected_specification_sha256=specification_sha256(pull_request=pull_request),
+        expected_diff_sha256=diff_sha256(pull_request=pull_request),
     )
     applicable = applicable_passes(file_names=file_names)
     print(f"applicable passes for PR #{number}: {', '.join(applicable)}")
