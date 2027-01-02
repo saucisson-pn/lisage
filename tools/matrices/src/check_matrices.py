@@ -58,9 +58,12 @@ PLACEHOLDER_MARKERS = (
     "denotationchanges",
     "nopositivecase",
     "nopositivetest",
+    "nocounterexample",
     "nomutationtest",
     "disabledrulemakenotestfail",
     "nofallback",
+    "nosafefallback",
+    "nocostbenefitrecord",
     "notmeasured",
     "notcovered",
     "notininitialscope",
@@ -252,6 +255,8 @@ def validate_rows(
                 f"{label}: malformed canonical identifier (expected "
                 "<acronym>__<bibliographic_key>)"
             )
+        if identifier_pattern is not None and not row.title.strip():
+            errors.append(f"{label}: missing full family name")
         for name in required_fields:
             value = clean_field_text(text=row.fields.get(name, ""))
             if not value:
@@ -282,7 +287,12 @@ def validate_rows(
                     f"{label}: {status} status requires a formal Justification field"
                 )
             if status in ORACLE_REQUIRED_STATUSES:
-                for name in ("Source", "Counterexample"):
+                oracle_fields = (
+                    ("Source", "Counterexample")
+                    if "Source" in required_fields
+                    else ("Counterexample",)
+                )
+                for name in oracle_fields:
                     if is_placeholder_text(text=row.fields.get(name, "")):
                         errors.append(
                             f"{label}: {status} status but field {name!r} "

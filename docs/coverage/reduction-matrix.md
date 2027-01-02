@@ -20,7 +20,10 @@ Status vocabulary: `to-be-specified`, `implemented`, `tested`,
 `traced`, `measured`, `validated`, `covered`, `conditional`,
 `not-covered`, `not-applicable`. `covered` requires real evidence in
 every required field; `conditional`, `not-covered`, and
-`not-applicable` require a formal `Justification` field.
+`not-applicable` require a formal `Justification` field. The reduction
+contract has no `Source` field: `Source` belongs to structural coverage
+rows, while a `conditional` or `not-covered` reduction must carry a real
+`Counterexample` oracle in addition to its justification.
 
 The initial rows are the candidate reductions of the roadmap section
 3.2 (sharing, collapse, generalized default, absorption, section,

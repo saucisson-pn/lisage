@@ -232,6 +232,9 @@ class MatrixControlTest(unittest.TestCase):
             ("Measurements", "not measured"),
             ("Representation", "not in the initial scope"),
             ("Positive test", "no positive test"),
+            ("Counterexample", "no counterexample"),
+            ("Reversibility", "no safe fallback"),
+            ("Measurements", "no cost/benefit record"),
             ("Mutation", "disabled rule makes no tests fail"),
         )
         for field, value in replacements:
@@ -272,6 +275,33 @@ class MatrixControlTest(unittest.TestCase):
                 )
                 self.write_pair(coverage=document, reduction=VALID_REDUCTION)
                 self.assertEqual(self.errors(), [])
+
+    def test_reduction_justified_statuses_do_not_require_a_coverage_source(
+        self,
+    ) -> None:
+        for status in ("conditional", "not-covered"):
+            with self.subTest(status=status):
+                document = reduction_document(status=status).replace(
+                    "value of Family or controller",
+                    "binary decision diagram (`bdd__reference_to_be_verified`)",
+                )
+                document += (
+                    "- **Justification**: named conditions and reopening "
+                    "oracles are recorded here.\n"
+                )
+                self.write_pair(coverage=VALID_COVERAGE, reduction=document)
+                self.assertEqual(self.errors(), [])
+                document = document.replace(
+                    "value of Counterexample", "no counterexample"
+                )
+                self.write_pair(coverage=VALID_COVERAGE, reduction=document)
+                self.assertTrue(
+                    any(
+                        "lacks a real source or oracle" in error
+                        and "Counterexample" in error
+                        for error in self.errors()
+                    )
+                )
 
     def test_not_covered_still_requires_a_real_source_and_oracle(self) -> None:
         document = (
@@ -358,6 +388,16 @@ class MatrixControlTest(unittest.TestCase):
             reduction=VALID_REDUCTION,
         )
         self.assertTrue(any("identifier" in error for error in self.errors()))
+
+    def test_rejects_a_family_header_without_a_full_name(self) -> None:
+        self.write_pair(
+            coverage=VALID_COVERAGE.replace(
+                "## Family: binary decision diagram (`bdd__reference_to_be_verified`)",
+                "## Family:   (`bdd__reference_to_be_verified`)",
+            ),
+            reduction=VALID_REDUCTION,
+        )
+        self.assertTrue(any("full family name" in error for error in self.errors()))
 
     def test_rejects_a_malformed_section_header(self) -> None:
         self.write_pair(
