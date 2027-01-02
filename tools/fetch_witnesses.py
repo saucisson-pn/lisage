@@ -38,7 +38,7 @@ URL_PARAMETER_PATTERN = re.compile(
     re.IGNORECASE,
 )
 SENSITIVE_URL_PARAMETER_PATTERN = re.compile(
-    r"^[a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth|sig|signature)[a-z0-9_-]*$",
+    r"^[a-z0-9_.-]*(?:api[-_.]?key|private[-_.]?key|key|token|secret|password|passwd|credential|auth|sig|signature)[a-z0-9_.-]*$",
     re.IGNORECASE,
 )
 
@@ -169,8 +169,8 @@ def run_git(*, arguments: list[str], cwd: Path | None = None) -> str:
 
 
 def checked_out_commit(*, repository: Path) -> str:
-    """Return the commit currently checked out in the repository."""
-    return run_git(arguments=["rev-parse", "HEAD"], cwd=repository)
+    """Return the checked-out commit only when its object actually exists."""
+    return run_git(arguments=["rev-parse", "--verify", "HEAD^{commit}"], cwd=repository)
 
 
 def verify_clone(*, witness: Witness, repository: Path) -> None:

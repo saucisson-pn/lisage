@@ -357,6 +357,27 @@ class FetchWitnessesTest(unittest.TestCase):
                 required_names=frozenset({"fixture"}),
             )
 
+    def test_rejects_a_pinned_commit_whose_object_is_missing(self) -> None:
+        self.write_manifest(commit=self.first_commit)
+        fetch_witnesses(
+            manifest_path=self.manifest,
+            target_directory=self.target,
+            required_names=frozenset({"fixture"}),
+        )
+        clone = self.target / "fixture"
+        objects = clone / ".git" / "objects"
+        objects.rename(self.root / "moved-objects")
+        objects.mkdir()
+        self.assertEqual(
+            run_git(arguments=["rev-parse", "HEAD"], cwd=clone), self.first_commit
+        )
+        witness = load_manifest(
+            manifest_path=self.manifest, required_names=frozenset({"fixture"})
+        )[0]
+        with self.assertRaises(WitnessError) as context:
+            verify_clone(witness=witness, repository=clone)
+        self.assertIn("rev-parse", str(context.exception))
+
     def test_rejects_a_pin_the_origin_does_not_have(self) -> None:
         self.write_manifest(commit="0" * 40)
         with self.assertRaises(WitnessError):
@@ -404,6 +425,8 @@ class RedactionTest(unittest.TestCase):
             "https://account.blob.core.windows.net/c?sv=2024-01-01&sig=DUMMY_SECRET",
             "https://example.invalid/repo?access%5Ftoken=DUMMY_SECRET",
             "https://example.invalid/repo?access%255Ftoken=DUMMY_SECRET",
+            "https://example.invalid/repo?api.key=DUMMY_SECRET",
+            "https://example.invalid/repo?root.password=DUMMY_SECRET",
         ):
             with self.subTest(url=url):
                 redacted = redact_url(url=url)
