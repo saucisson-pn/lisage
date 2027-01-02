@@ -24,12 +24,9 @@ class TrackingCheckError(Exception):
 
 
 def find_tracked_witness_paths(*, tracked_paths: Iterable[str]) -> list[str]:
-    """Return the tracked paths that sit under the witness directory."""
-    prefix = WITNESS_DIRECTORY + "/"
+    """Return tracked paths with a witness-directory component at any depth."""
     return sorted(
-        path
-        for path in tracked_paths
-        if path == WITNESS_DIRECTORY or path.startswith(prefix)
+        path for path in tracked_paths if WITNESS_DIRECTORY in path.split("/")
     )
 
 

@@ -59,10 +59,18 @@ class FindTrackedWitnessPathsTest(unittest.TestCase):
                 "docs/witnesses.md",
                 ".witnesses/libsdd/src/sdd.c",
                 ".witnesses",
+                "tools/witnesses/.witnesses/libsdd/sdd.c",
                 "tools/witnesses/src/fetch_witnesses.py",
             ]
         )
-        self.assertEqual(offenders, [".witnesses", ".witnesses/libsdd/src/sdd.c"])
+        self.assertEqual(
+            offenders,
+            [
+                ".witnesses",
+                ".witnesses/libsdd/src/sdd.c",
+                "tools/witnesses/.witnesses/libsdd/sdd.c",
+            ],
+        )
 
     def test_accepts_a_clean_tracked_list(self) -> None:
         self.assertEqual(
@@ -104,6 +112,20 @@ class MainTest(unittest.TestCase):
         self.assertEqual(exit_code, 1)
         self.assertIn("tracked paths under .witnesses/", stderr)
         self.assertIn(".witnesses/libsdd/sdd.c", stderr)
+
+    def test_fails_when_a_nested_witness_directory_is_tracked(self) -> None:
+        repository = self.root / "nested-offender"
+        make_repository(directory=repository, gitignore="/.witnesses/\n")
+        witness_file = repository / "tools/witnesses/.witnesses/libsdd/sdd.c"
+        witness_file.parent.mkdir(parents=True)
+        witness_file.write_text("third-party source\n", encoding="utf-8")
+        run_git(
+            arguments=["add", "-f", "tools/witnesses/.witnesses/libsdd/sdd.c"],
+            cwd=repository,
+        )
+        exit_code, _, stderr = self.run_main(repository=repository)
+        self.assertEqual(exit_code, 1)
+        self.assertIn("tools/witnesses/.witnesses/libsdd/sdd.c", stderr)
 
     def test_passes_on_a_clean_repository(self) -> None:
         repository = self.root / "clean"

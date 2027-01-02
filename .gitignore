@@ -34,7 +34,7 @@ htmlcov/
 
 # Local witness clones (roadmap amendment 2.2.7, docs/witnesses.md) -
 # third-party sources, builds and local modifications, never tracked.
-.witnesses/
+/.witnesses/
 
 # uv lock is COMMITTED (ADR-0001) - never ignore it.
 

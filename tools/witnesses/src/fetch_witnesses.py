@@ -154,7 +154,11 @@ def verify_clone(*, witness: Witness, repository: Path) -> None:
 
 
 def verify_target_directory(*, target_directory: Path) -> None:
-    """Refuse a target root or parent that resolves through a symlink."""
+    """Refuse parent traversal and any target root resolving through a symlink."""
+    if ".." in target_directory.parts:
+        raise WitnessError(
+            f"witness target directory {target_directory} must not contain '..'"
+        )
     absolute = Path(os.path.abspath(target_directory))
     if target_directory.is_symlink() or absolute.resolve() != absolute:
         raise WitnessError(

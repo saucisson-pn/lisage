@@ -10,7 +10,7 @@ policy; the tools that enforce it live in `tools/witnesses/`.
 incorporated into its tracked sources.** The performance witnesses -
 libsdd, Sylvan, OxiDD, and pnmc for the common application - are
 cloned into `.witnesses/` at the repository root, a directory excluded
-by `.gitignore`. Clones, builds, and local modifications there remain
+by the anchored `/.witnesses/` rule in `.gitignore`. Clones, builds, and local modifications there remain
 outside Git tracking, always.
 
 ## What lisage versions
@@ -32,8 +32,8 @@ it clones each manifest entry into `.witnesses/<name>`, checks out the
 pinned commit, and verifies that the path is the clone's own root, that
 its `origin` URL and checked-out commit match the manifest. Re-running
 it over an existing clone re-verifies all three instead of re-cloning;
-parent-repository discovery, symbolic-link roots or target parents, and
-duplicate manifest names are refused. Manifest validation requires all
+parent-repository discovery, symbolic-link roots or target parents,
+`..` target components, and duplicate manifest names are refused. Manifest validation requires all
 four identities - libsdd, Sylvan, OxiDD, and pnmc - so deleting a pin is
 a hard error.
 A mismatch is a hard error, never a silent update: pins change only
@@ -68,8 +68,9 @@ Any result that depends on a local patch not replayable that way is
 ## Controls
 
 - CI runs `tools/witnesses/src/check_witness_tracking.py`, which fails
-  if any path under `.witnesses/` appears in `git ls-files` and probes
-  the `.witnesses/` directory itself with `git check-ignore --no-index`;
+  if any path with a `.witnesses` component at any depth appears in
+  `git ls-files` and probes the root `.witnesses/` directory itself
+  with `git check-ignore --no-index`;
   file-specific ignore rules cannot satisfy that directory probe
   (fail-closed: the control errors when it cannot run or the directory
   is not ignored).
