@@ -66,6 +66,12 @@ PLACEHOLDER_MARKERS = (
     "nosafefallback",
     "nocostbenefitrecord",
     "notmeasured",
+    "notprovided",
+    "notdocumented",
+    "nooracle",
+    "noproof",
+    "noevidence",
+    "nosource",
     "notcovered",
     "notininitialscope",
     "notintheinitialscope",
@@ -87,6 +93,13 @@ COVERAGE_DISCLAIMER_MARKERS = frozenset(
     }
 )
 MARKDOWN_COMMENT_PATTERN = re.compile(r"<!--.*?-->", re.DOTALL)
+MISSING_EVIDENCE_PATTERN = re.compile(
+    r"\b(?:no|missing|without|not\s+provided|not\s+documented)\b"
+    r"(?:\s+[a-z0-9]+){0,3}?"
+    r"\s+\b(?:oracle|proof|evidence|source|citation|witness|test|case|"
+    r"measurement|trace|mutation)s?\b",
+    re.IGNORECASE,
+)
 CANONICAL_IDENTIFIER_PATTERN = re.compile(r"`([^`]+)`")
 INVISIBLE_CHARACTERS = ("\u200b", "\u200c", "\u200d", "\ufeff")
 TOKEN_LEMMAS = {
@@ -124,6 +137,8 @@ def is_placeholder_text(*, text: str, allow_coverage_disclaimer: bool = False) -
     if not normalized or normalized in PLACEHOLDER_EXACT_VALUES:
         return True
     if normalized in COVERAGE_DISCLAIMER_MARKERS:
+        return True
+    if MISSING_EVIDENCE_PATTERN.search(cleaned):
         return True
     return any(
         marker in normalized

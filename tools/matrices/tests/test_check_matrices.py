@@ -296,6 +296,12 @@ class MatrixControlTest(unittest.TestCase):
             ("Measurements", "no cost/benefit record"),
             ("Mutation", "disabled rule makes no tests fail"),
             ("Mutation", "no test fails when the rule is disabled"),
+            ("Counterexample", "no oracle"),
+            ("Canonicity", "no proof"),
+            ("Positive test", "without a recorded test"),
+            ("Trace", "not documented evidence"),
+            ("Counterexample", "no-oracle"),
+            ("Canonicity", "proof not provided"),
         )
         for field, value in replacements:
             with self.subTest(field=field):
@@ -385,6 +391,23 @@ class MatrixControlTest(unittest.TestCase):
         )
         self.write_pair(coverage=document, reduction=VALID_REDUCTION)
         self.assertTrue(any("placeholder" in error for error in self.errors()))
+
+    def test_covered_status_rejects_explicit_missing_proof_and_source(self) -> None:
+        for field, value in (
+            ("Canonicity", "no proof"),
+            ("Source", "missing primary source"),
+        ):
+            with self.subTest(field=field):
+                document = coverage_document(status="covered").replace(
+                    f"value of {field}", value
+                )
+                self.write_pair(coverage=document, reduction=VALID_REDUCTION)
+                self.assertTrue(
+                    any(
+                        "placeholder" in error and field in error
+                        for error in self.errors()
+                    )
+                )
 
     def test_rejects_a_markdown_comment_only_field(self) -> None:
         document = VALID_COVERAGE.replace(
@@ -515,6 +538,40 @@ class MatrixControlTest(unittest.TestCase):
         self.coverage.write_text("# only a title\n", encoding="utf-8")
         with self.assertRaises(MatrixError):
             parse_matrix(path=self.coverage, header_pattern=FAMILY_HEADER_PATTERN)
+
+    def test_real_sdd_row_rejects_an_explicitly_missing_oracle(self) -> None:
+        repository = Path(__file__).resolve().parents[3]
+        real_coverage = repository / "docs/coverage/structural-coverage-matrix.md"
+        real_reduction = repository / "docs/coverage/reduction-matrix.md"
+        original = real_coverage.read_text(encoding="utf-8")
+        header = "## Family: sentential decision diagram (`sdd__darwiche2011`)"
+        start = original.index(header)
+        end = original.index("\n## Family:", start + len(header))
+        lines = original[start:end].splitlines(keepends=True)
+        for index, line in enumerate(lines):
+            if line.startswith("- **Counterexample**:"):
+                lines[index] = "- **Counterexample**: no oracle\n"
+                break
+        else:
+            self.fail("real SDD row has no Counterexample field")
+        mutated = original[:start] + "".join(lines) + original[end:]
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            coverage = root / "coverage.md"
+            reduction = root / "reduction.md"
+            coverage.write_text(mutated, encoding="utf-8")
+            reduction.write_text(
+                real_reduction.read_text(encoding="utf-8"), encoding="utf-8"
+            )
+            errors = check_matrices(coverage_path=coverage, reduction_path=reduction)
+        self.assertTrue(
+            any(
+                "lacks a real source or oracle" in error
+                and "Counterexample" in error
+                and "sdd__darwiche2011" in error
+                for error in errors
+            )
+        )
 
     def test_real_matrix_requires_every_initial_family_and_counterexample(self) -> None:
         repository = Path(__file__).resolve().parents[3]
