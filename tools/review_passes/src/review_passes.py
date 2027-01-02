@@ -162,14 +162,13 @@ def run_command(
         cwd=cwd,
         env=environment,
         capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="surrogateescape",
         check=False,
     )
+    stdout = completed.stdout.decode("utf-8", errors="surrogateescape")
+    stderr = completed.stderr.decode("utf-8", errors="surrogateescape")
     if completed.returncode != 0:
-        raise RunnerError(f"{' '.join(arguments)} failed: {completed.stderr.strip()}")
-    return completed.stdout
+        raise RunnerError(f"{' '.join(arguments)} failed: {stderr.strip()}")
+    return stdout
 
 
 def git_output_bytes(*, text: str) -> bytes:
@@ -374,6 +373,8 @@ def frozen_diff(
         "-c",
         "diff.context=3",
         "-c",
+        "diff.interHunkContext=0",
+        "-c",
         f"diff.orderFile={os.devnull}",
         "-c",
         "diff.relative=false",
@@ -390,6 +391,7 @@ def frozen_diff(
         "--no-color",
         "--default-prefix",
         "--unified=3",
+        "--inter-hunk-context=0",
     ]
     if name_only:
         arguments.extend(["--name-only", "-z"])

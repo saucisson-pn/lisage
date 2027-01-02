@@ -43,6 +43,7 @@ from review_passes import (
     git_output_bytes,
     merge_pull_request,
     parse_verdict,
+    run_command,
     run_pass,
     snapshot_head,
     specification_json,
@@ -476,6 +477,17 @@ class SnapshotTest(unittest.TestCase):
 class FrozenDiffTest(unittest.TestCase):
     """Diff bytes do not depend on caller Git configuration."""
 
+    def test_command_output_preserves_arbitrary_bytes_and_newlines(self) -> None:
+        payload = b"first\r\nsecond\rthird\n\xff"
+        output = run_command(
+            arguments=[
+                sys.executable,
+                "-c",
+                f"import os; os.write(1, {payload!r})",
+            ]
+        )
+        self.assertEqual(git_output_bytes(text=output), payload)
+
     def test_rename_with_edits_is_identical_under_opposite_configs(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             repository = Path(temporary_directory)
@@ -591,6 +603,55 @@ class FrozenDiffTest(unittest.TestCase):
                 ["semantic", "experimental"],
             )
 
+    def test_local_inter_hunk_context_cannot_fuse_frozen_hunks(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repository = Path(temporary_directory)
+
+            def run_git(*, arguments: list[str]) -> str:
+                completed = subprocess.run(
+                    ["git", *arguments],
+                    cwd=repository,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return completed.stdout.strip()
+
+            run_git(arguments=["init", "-b", "main"])
+            run_git(arguments=["config", "user.email", "tests@example.invalid"])
+            run_git(arguments=["config", "user.name", "Tests"])
+            path = repository / "lines.txt"
+            original_lines = [f"line {number}\n" for number in range(80)]
+            path.write_text("".join(original_lines), encoding="utf-8")
+            run_git(arguments=["add", "."])
+            run_git(arguments=["commit", "-m", "base"])
+            base_sha = run_git(arguments=["rev-parse", "HEAD"])
+            changed_lines = original_lines.copy()
+            changed_lines[5] = "first change\n"
+            changed_lines[25] = "second change\n"
+            path.write_text("".join(changed_lines), encoding="utf-8")
+            run_git(arguments=["add", "."])
+            run_git(arguments=["commit", "-m", "head"])
+            head_sha = run_git(arguments=["rev-parse", "HEAD"])
+            outputs: list[str] = []
+            for inter_hunk_context in ("0", "100"):
+                run_git(
+                    arguments=[
+                        "config",
+                        "diff.interHunkContext",
+                        inter_hunk_context,
+                    ]
+                )
+                outputs.append(
+                    frozen_diff(
+                        repository_root=repository,
+                        base_sha=base_sha,
+                        head_sha=head_sha,
+                    )
+                )
+            self.assertEqual(outputs[0], outputs[1])
+            self.assertEqual(outputs[0].count("@@ -"), 2)
+
     def test_non_utf8_blob_bytes_round_trip_through_diff_hash_and_bundle(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
@@ -611,11 +672,11 @@ class FrozenDiffTest(unittest.TestCase):
             run_git(arguments=["config", "user.email", "tests@example.invalid"])
             run_git(arguments=["config", "user.name", "Tests"])
             path = repository / "blob.bin"
-            path.write_bytes(b"one\ntwo\n")
+            path.write_bytes(b"one\r\ntwo\rthree\n")
             run_git(arguments=["add", "."])
             run_git(arguments=["commit", "-m", "base"])
             base_sha = run_git(arguments=["rev-parse", "HEAD"])
-            path.write_bytes(b"one\n\xff\n")
+            path.write_bytes(b"one\r\n\xff\rthree\n")
             run_git(arguments=["add", "."])
             run_git(arguments=["commit", "-m", "head"])
             head_sha = run_git(arguments=["rev-parse", "HEAD"])
@@ -624,6 +685,8 @@ class FrozenDiffTest(unittest.TestCase):
             )
             raw_diff = git_output_bytes(text=diff_text)
             self.assertIn(b"\xff", raw_diff)
+            self.assertIn(b"\r\n", raw_diff)
+            self.assertIn(b"\xff\rthree", raw_diff)
             pull_request = make_pull_request(head_sha=head_sha, base_sha=base_sha)
             with mock.patch("review_passes.local_diff", return_value=diff_text):
                 self.assertEqual(
