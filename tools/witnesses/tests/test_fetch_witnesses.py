@@ -89,6 +89,17 @@ class LoadManifestTest(unittest.TestCase):
         self.assertEqual(witnesses[0].commit, first)
         self.assertEqual(witnesses[1].url, "https://example.invalid/sylvan")
 
+    def test_rejects_duplicate_witness_names(self) -> None:
+        commit = "a" * 40
+        self.write_manifest(
+            content=(
+                f"libsdd https://example.invalid/first {commit}\n"
+                f"libsdd https://example.invalid/second {commit}\n"
+            )
+        )
+        with self.assertRaisesRegex(WitnessError, "duplicate witness name"):
+            load_manifest(manifest_path=self.manifest)
+
     def test_rejects_a_line_with_wrong_field_count(self) -> None:
         self.write_manifest(content="libsdd https://example.invalid/libsdd\n")
         with self.assertRaises(WitnessError):

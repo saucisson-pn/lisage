@@ -53,6 +53,7 @@ def redact_url(*, url: str) -> str:
 def load_manifest(*, manifest_path: Path) -> list[Witness]:
     """Parse the manifest; raise WitnessError on a malformed line."""
     witnesses: list[Witness] = []
+    names: set[str] = set()
     lines = manifest_path.read_text(encoding="utf-8").splitlines()
     for line_number, raw_line in enumerate(lines, start=1):
         line = raw_line.strip()
@@ -75,6 +76,11 @@ def load_manifest(*, manifest_path: Path) -> list[Witness]:
                 f"{manifest_path}:{line_number}: commit must be "
                 f"{COMMIT_LENGTH} lowercase hex characters, got {commit!r}"
             )
+        if name in names:
+            raise WitnessError(
+                f"{manifest_path}:{line_number}: duplicate witness name {name!r}"
+            )
+        names.add(name)
         witnesses.append(Witness(name=name, url=url, commit=commit))
     if not witnesses:
         raise WitnessError(f"{manifest_path}: no witness entry found")
