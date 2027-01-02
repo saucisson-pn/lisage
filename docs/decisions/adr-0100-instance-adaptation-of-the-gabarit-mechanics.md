@@ -74,7 +74,9 @@ issue.
 
 - The seed's CI is the protocol-only subset and goes green from day
   one; the product chain extends it with the first product issue,
-  before any product code lands.
+  before any product code lands. ADR-0104 refines this for the generic
+  tooling: mypy strict and import-linter-tooling activate for `tools`,
+  while the product-flavored gates remain inert until that issue.
 - No copy of the drivers ever lives in this repository (ADR-0018); a
   driver fix is a Dependabot version bump of the pinned package.
 - The product toolchain choice (language, linter, type checker, test

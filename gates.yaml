@@ -30,17 +30,19 @@ gates:
     enabled: true
   - id: mypy-strict
     flavor: python
-    enabled: false
-    reason: No Python product code yet; the catalog command targets the
-      template's tools/gabarit paths. Activates with the first product
-      issue, with the command overridden to the instance's product
-      paths (ADR-0012).
+    enabled: true
+    command: uv run mypy
   - id: import-linter-onion
     flavor: python
     enabled: false
-    reason: No Python product code yet; the onion contract applies to
-      the product sources. Activates with the first product issue
-      (ADR-0012).
+    reason: The product onion contract starts with the product sources;
+      generic tool roots use import-linter-tooling instead (ADR-0104).
+  - id: import-linter-tooling
+    flavor: python
+    enabled: true
+    command: uv run lint-imports
+    requires: uv
+    tier: fast
   - id: pytest-coverage-floor
     flavor: python
     enabled: false

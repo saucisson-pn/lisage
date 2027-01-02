@@ -14,10 +14,11 @@ DAY_TAG := daily-$(shell date +%F)
 PARENT ?= ..
 
 .DEFAULT_GOAL := help
-.PHONY: help install english-only adr-sequence audit-cards labels gates check-fast check \
-        security day-start review review-commit pipeline merge-pr sync-main verify-protection \
-        probe-merge loop loop-pool fetch-witnesses tools-test run-bounded matrices-check \
-        witnesses-check review-semantic review-experimental clean
+.PHONY: help install lint typecheck imports english-only adr-sequence audit-cards \
+        labels gates check-fast check security day-start review review-commit pipeline \
+        merge-pr sync-main verify-protection probe-merge loop loop-pool fetch-witnesses \
+        tools-test run-bounded matrices-check witnesses-check review-semantic \
+        review-experimental clean
 
 help: ## List available targets with their description.
 	@grep --extended-regexp '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -27,6 +28,15 @@ install: ## Install the environment and the pre-commit hooks.
 	$(UV) sync --locked
 	$(UV) run pre-commit install --hook-type pre-commit --hook-type commit-msg \
 		--hook-type pre-push
+
+lint: ## Lint the generic Python tooling (Ruff).
+	$(UV) run ruff check .
+
+typecheck: ## Strict-type the generic Python tooling (mypy).
+	$(UV) run mypy
+
+imports: ## Check generic Python tool independence (import-linter).
+	$(UV) run lint-imports
 
 english-only: ## Fail on French artifacts over the repository (ADR-0008 G4/N4).
 	$(GABARIT) english-only

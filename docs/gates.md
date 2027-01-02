@@ -24,7 +24,8 @@ reason exists to split them.
 | ruff-lint | agnostic | fast | Lint (python ecosystem, CI step) |
 | ruff-format | agnostic | fast | Format check (python ecosystem) |
 | mypy-strict | python | fast | Strict static typing of the package and tools |
-| import-linter-onion | python | fast | The onion import contract |
+| import-linter-onion | python | fast | The product onion import contract |
+| import-linter-tooling | python | fast | Independence between generic Python tool roots |
 | gitleaks | agnostic | full | No secrets in history |
 | pip-audit | python | full | Lockfile dependency audit (OSV) |
 | n2-license | python | full | N2: dependency licenses are all allowed |
@@ -45,9 +46,9 @@ rust instance, which owns their ADR (>= 0100).
 
 The catalog rows declare a tier. The fast tier gathers the
 seconds-cheap gates (english-only, adr-sequence, ruff-lint,
-ruff-format, mypy-strict, import-linter-onion, root-inventory,
-conflict-markers); the full tier is every activated gate, the
-slow ones included (pytest-coverage-floor, gitleaks, pip-audit,
+ruff-format, mypy-strict, import-linter-onion, import-linter-tooling,
+root-inventory, conflict-markers); the full tier is every activated
+gate, the slow ones included (pytest-coverage-floor, gitleaks, pip-audit,
 the license gates). A disabled gate has no tier: it never runs.
 
 `gabarit gates` runs the catalog on the machine the session works
