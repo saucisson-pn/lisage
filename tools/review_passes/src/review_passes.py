@@ -43,7 +43,7 @@ JSON_FENCE_START_PATTERN = re.compile(
 )
 CLOSING_DIRECTIVE_PATTERN = re.compile(
     r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+"
-    r"(?P<references>#\d+(?:(?:\s*,\s*|\s+and\s+|\s*&\s*)#\d+)*)",
+    r"(?P<references>#\d+(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*)#\d+)*)",
     re.IGNORECASE,
 )
 ISSUE_REFERENCE_PATTERN = re.compile(r"#(\d+)\b")
@@ -80,9 +80,7 @@ DEPENDABOT_AUTHOR_LOGIN = "dependabot[bot]"
 DEPENDABOT_BRANCH_PREFIX = "dependabot/"
 GABARIT_AUTHOR_LOGIN = "saucisson"
 GABARIT_UPDATE_BRANCH_PREFIXES = ("gabarit/", "gabarit-sync/", "sync/gabarit/")
-DEPENDABOT_MECHANICAL_PATHS = frozenset(
-    {"pyproject.toml", "uv.lock", ".python-version"}
-)
+DEPENDABOT_MECHANICAL_PATHS = frozenset({"uv.lock", ".python-version"})
 # Template updates are exempt only for the owner-authorized identity and
 # actual pin/lock artifacts. Quality policy (gates.yaml), build config,
 # source, and unknown paths always receive the full review.
@@ -165,11 +163,18 @@ def run_command(
         env=environment,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="surrogateescape",
         check=False,
     )
     if completed.returncode != 0:
         raise RunnerError(f"{' '.join(arguments)} failed: {completed.stderr.strip()}")
     return completed.stdout
+
+
+def git_output_bytes(*, text: str) -> bytes:
+    """Round-trip Git output bytes, including non-UTF-8 tracked content."""
+    return text.encode("utf-8", errors="surrogateescape")
 
 
 def deterministic_git_environment() -> dict[str, str]:
@@ -367,6 +372,8 @@ def frozen_diff(
         "-c",
         "diff.algorithm=myers",
         "-c",
+        "diff.context=3",
+        "-c",
         f"diff.orderFile={os.devnull}",
         "-c",
         "diff.relative=false",
@@ -382,6 +389,7 @@ def frozen_diff(
         "--full-index",
         "--no-color",
         "--default-prefix",
+        "--unified=3",
     ]
     if name_only:
         arguments.extend(["--name-only", "-z"])
@@ -408,7 +416,7 @@ def local_diff(*, pull_request: PullRequest, name_only: bool = False) -> str:
 def diff_sha256(*, pull_request: PullRequest) -> str:
     """Hash the exact base-to-head diff reviewed by a pass."""
     return hashlib.sha256(
-        local_diff(pull_request=pull_request).encode("utf-8")
+        git_output_bytes(text=local_diff(pull_request=pull_request))
     ).hexdigest()
 
 
@@ -639,14 +647,16 @@ def build_bundle(
     fetch_head_sha(pull_request=pull_request)
     ensure_object(sha=pull_request.base_sha)
     diff_text = local_diff(pull_request=pull_request)
-    digest = hashlib.sha256(diff_text.encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(git_output_bytes(text=diff_text)).hexdigest()
     snapshot = bundle_directory / "repo"
     snapshot_head(
         repository_root=REPOSITORY_ROOT,
         head_sha=pull_request.head_sha,
         snapshot=snapshot,
     )
-    (bundle_directory / "pr.diff").write_text(diff_text, encoding="utf-8")
+    (bundle_directory / "pr.diff").write_text(
+        diff_text, encoding="utf-8", errors="surrogateescape"
+    )
     (bundle_directory / "pr-body.md").write_text(pull_request.body, encoding="utf-8")
     (bundle_directory / "specification.json").write_text(
         specification_json(pull_request=pull_request), encoding="utf-8"
@@ -1081,7 +1091,9 @@ def merge_pull_request(*, number: int) -> int:
         return payload
 
     def verified_push(*, head_sha: str) -> None:
-        verify_current()
+        current = verify_current()
+        if head_sha != current.head_sha:
+            raise RunnerError("driver push head differs from the reviewed head")
         original_push(head_sha=head_sha)
 
     driver.fetch_pull_request = verified_fetch

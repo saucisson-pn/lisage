@@ -33,11 +33,14 @@ from review_passes import (
     RunnerError,
     applicable_passes,
     bot_pull_request_reason,
+    build_bundle,
     build_prompt,
     closing_issue_numbers,
     diff_file_names,
+    diff_sha256,
     evaluate_records,
     frozen_diff,
+    git_output_bytes,
     merge_pull_request,
     parse_verdict,
     run_pass,
@@ -237,6 +240,11 @@ class ClosingDirectiveTest(unittest.TestCase):
         body = "Closes #1, #2 and #3\nFixes #4, #5\nResolves #6 & #7\nSee #8\n"
         self.assertEqual(closing_issue_numbers(body=body), (1, 2, 3, 4, 5, 6, 7))
 
+    def test_extracts_an_oxford_comma_list_from_one_directive(self) -> None:
+        self.assertEqual(
+            closing_issue_numbers(body="Closes #1, #2, and #3\n"), (1, 2, 3)
+        )
+
     def test_ignores_near_miss_words_and_non_directive_references(self) -> None:
         body = "Encloses #1\nSee #2\nCloses#3\nCloses issue #4\n"
         self.assertEqual(closing_issue_numbers(body=body), ())
@@ -286,10 +294,21 @@ class BotPullRequestTest(unittest.TestCase):
         reason = bot_pull_request_reason(
             author_login="dependabot[bot]",
             head_ref="dependabot/uv/daily/deps",
-            file_names=["pyproject.toml", "uv.lock"],
+            file_names=["uv.lock"],
         )
         self.assertIsNotNone(reason)
         self.assertIn("Dependabot", reason or "")
+
+    def test_rejects_dependabot_build_configuration_without_diff_inspection(
+        self,
+    ) -> None:
+        self.assertIsNone(
+            bot_pull_request_reason(
+                author_login="dependabot[bot]",
+                head_ref="dependabot/uv/daily/build",
+                file_names=["pyproject.toml"],
+            )
+        )
 
     def test_rejects_dependabot_with_a_code_payload(self) -> None:
         self.assertIsNone(
@@ -539,12 +558,13 @@ class FrozenDiffTest(unittest.TestCase):
             head_sha = run_git(arguments=["rev-parse", "HEAD"])
             outputs: list[str] = []
             name_outputs: list[str] = []
-            for quote_path, algorithm in (
-                ("true", "patience"),
-                ("false", "histogram"),
+            for quote_path, algorithm, context in (
+                ("true", "patience", "0"),
+                ("false", "histogram", "7"),
             ):
                 run_git(arguments=["config", "core.quotePath", quote_path])
                 run_git(arguments=["config", "diff.algorithm", algorithm])
+                run_git(arguments=["config", "diff.context", context])
                 outputs.append(
                     frozen_diff(
                         repository_root=repository,
@@ -570,6 +590,67 @@ class FrozenDiffTest(unittest.TestCase):
                 applicable_passes(file_names=names),
                 ["semantic", "experimental"],
             )
+
+    def test_non_utf8_blob_bytes_round_trip_through_diff_hash_and_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            repository = root / "repository"
+            repository.mkdir()
+
+            def run_git(*, arguments: list[str]) -> str:
+                completed = subprocess.run(
+                    ["git", *arguments],
+                    cwd=repository,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return completed.stdout.strip()
+
+            run_git(arguments=["init", "-b", "main"])
+            run_git(arguments=["config", "user.email", "tests@example.invalid"])
+            run_git(arguments=["config", "user.name", "Tests"])
+            path = repository / "blob.bin"
+            path.write_bytes(b"one\ntwo\n")
+            run_git(arguments=["add", "."])
+            run_git(arguments=["commit", "-m", "base"])
+            base_sha = run_git(arguments=["rev-parse", "HEAD"])
+            path.write_bytes(b"one\n\xff\n")
+            run_git(arguments=["add", "."])
+            run_git(arguments=["commit", "-m", "head"])
+            head_sha = run_git(arguments=["rev-parse", "HEAD"])
+            diff_text = frozen_diff(
+                repository_root=repository, base_sha=base_sha, head_sha=head_sha
+            )
+            raw_diff = git_output_bytes(text=diff_text)
+            self.assertIn(b"\xff", raw_diff)
+            pull_request = make_pull_request(head_sha=head_sha, base_sha=base_sha)
+            with mock.patch("review_passes.local_diff", return_value=diff_text):
+                self.assertEqual(
+                    diff_sha256(pull_request=pull_request),
+                    hashlib.sha256(raw_diff).hexdigest(),
+                )
+
+            def fake_snapshot(*, snapshot: Path, **kwargs: object) -> None:
+                del kwargs
+                prompt = snapshot / ".vibe" / "prompts" / "semantic-review.md"
+                prompt.parent.mkdir(parents=True)
+                prompt.write_text("# Fixture review\n", encoding="utf-8")
+
+            bundle = root / "bundle"
+            with (
+                mock.patch("review_passes.fetch_head_sha"),
+                mock.patch("review_passes.ensure_object"),
+                mock.patch("review_passes.snapshot_head", side_effect=fake_snapshot),
+                mock.patch("review_passes.local_diff", return_value=diff_text),
+            ):
+                _, digest = build_bundle(
+                    pull_request=pull_request,
+                    pass_name="semantic",
+                    bundle_directory=bundle,
+                )
+            self.assertEqual((bundle / "pr.diff").read_bytes(), raw_diff)
+            self.assertEqual(digest, hashlib.sha256(raw_diff).hexdigest())
 
 
 class EvaluateRecordsTest(unittest.TestCase):
@@ -1043,6 +1124,26 @@ class MergeDriverTest(unittest.TestCase):
         fetch.assert_called_once()
         push.assert_called_once_with(head_sha=current.head_sha)
         run.assert_called_once()
+
+    def test_driver_push_of_an_unreviewed_head_aborts_the_merge(self) -> None:
+        from gabarit import merge as driver
+
+        current = make_pull_request()
+
+        def run_driver(*, arguments: object) -> int:
+            del arguments
+            driver.push_head_onto_daily(head_sha="c" * 40)
+            return 0
+
+        with (
+            mock.patch("review_passes.load_pull_request", return_value=current),
+            mock.patch("review_passes.check_passes", return_value=0),
+            mock.patch.object(driver, "push_head_onto_daily") as push,
+            mock.patch.object(driver, "run", side_effect=run_driver),
+            self.assertRaisesRegex(RunnerError, "differs from the reviewed head"),
+        ):
+            merge_pull_request(number=7)
+        push.assert_not_called()
 
     def test_specification_change_before_push_aborts_the_merge(self) -> None:
         from gabarit import merge as driver
