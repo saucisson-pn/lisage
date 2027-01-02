@@ -66,20 +66,22 @@ works" and "the product is updated".
    appears), freezes merges, then tests, runs `make audit-cards` (it
    lists every commit on `daily` since the morning restore point that
    is neither covered by a merged pull request nor carrying its
-   worklog card, issue #22), audits the day's cards in
-   `docs/worklog/` and their pull requests (one card per pull request
-   or direct commit, none missing), runs `make verify-protection`
-   (the GitHub settings and branch protections match the merge
-   protocol, ADR-0016), runs `make sync-main PR=N` (the coverage
-   gate: every commit on `main..daily` covered by a posted review
-   walk or its worklog card, the record posted on the daily-to-main
-   pull request, ADR-0016), and merges `daily` into `main` - by the
-   GitHub merge button, or by an explicit order to the agent
-   (`make sync-main PR=N MERGE=1`) - at milestone and release
-   boundaries under the grouped cadence ("How `main` moves" below);
-   on ordinary days the audit and the freeze happen without a `main`
-   merge (owner directive of 2027-01-01, roadmap amendment 2.2.6,
-   ADR-0101).
+   worklog card, issue #22), and verifies the day's cards in
+   `docs/worklog/` and their pull requests are complete (one card per
+   pull request or direct commit, none missing). This daily audit is
+   mechanical completeness, not a semantic review of every daily
+   merge. The human then runs `make verify-protection` (the GitHub
+   settings and branch protections match the merge protocol, ADR-0016)
+   and `make sync-main PR=N` (the coverage gate: every commit on
+   `main..daily` covered by a posted review walk or its worklog card,
+   the record posted on the daily-to-main pull request, ADR-0016). At
+   milestone and release boundaries the human audits the **grouped
+   evidence package** and merges `daily` into `main` - by the GitHub
+   merge button, or by an explicit order to the agent
+   (`make sync-main PR=N MERGE=1`) - under the grouped cadence ("How
+   `main` moves" below); on ordinary days the mechanical audit and
+   freeze happen without a grouped package audit or a `main` merge
+   (owner directive of 2027-01-01, roadmap amendment 2.2.6, ADR-0101).
 5. **Mutation testing** runs on `daily` at EOD (`make mutate`,
    workflow `mutation.yml`) - surviving mutants become issues.
 
@@ -131,12 +133,14 @@ applicable pass record documented below):
 1. CI is green on the PR head,
 2. the review report contains **zero BLOCKING findings** and was
    written for THIS pull request and its CURRENT head,
-3. the change is not on the escalation list - with the sanctioned
-   exception of a new draft ADR numbered by repository role
-   (`docs/rules.md`), drafted inside the pull request (see the review
-   preconditions above): it is not an escalation violation and merges
-   in `draft` status, the feature behind a flag, default off
-   (engineering-rules N1).
+3. the change is not on the strict escalation list - with two explicit
+   exceptions: a change within a declared versioned interface follows
+   the no-prior-approval carve-out in "Versioned interface records"
+   (structural changes carry a draft ADR inside the pull request), and
+   a new draft ADR numbered by repository role (`docs/rules.md`),
+   drafted inside the pull request (see the review preconditions
+   above), is not an escalation violation and merges in `draft` status,
+   the feature behind a flag, default off (engineering-rules N1).
 
 The reviewer session never merges: it writes the report; the merge
 driver reads it. If any criterion is unmet, the PR waits: stalled PRs
@@ -561,11 +565,14 @@ presentation does not freeze the interface; the human may request a
 correction or a revert (owner directive of 2027-01-01, roadmap
 amendment 2.2.1, ADR-0101).
 
-Structural changes still carry a draft ADR inside the pull request
-(the sanctioned exception of the review preconditions). The carve-out
-never covers security, secrets, constitutional files, schema or data
-migrations, architecture changes, or new dependencies: those remain
-prior escalations under the list below.
+Structural changes within the declared interface still carry a draft
+ADR inside the pull request (the sanctioned exception of the review
+preconditions), including a change to a port or layer boundary declared
+by that record; they do not require a separate prior escalation.
+Architecture changes outside the declared record remain prior
+escalations. The carve-out never covers security, secrets,
+constitutional files, schema or data migrations, or new dependencies:
+those remain prior escalations under the list below.
 
 ## Escalation and human contact
 
@@ -597,11 +604,13 @@ are `needs-human` escalations at minimum, before any code is written:
 
 **Declared-interface exception (outside the strict list).** Changes
 within a declared versioned interface need no prior approval and are
-presented after the fact per "Versioned interface records" above. This
-carve-out never covers security, secrets, constitutional files, schema
-or data migrations, architecture changes, or new dependencies; those
-remain prior escalations under the strict list (owner directive of
-2027-01-01, roadmap amendment 2.2.1, ADR-0101).
+presented after the fact per "Versioned interface records" above.
+Structural changes within that record carry their draft ADR inside the
+pull request; architecture changes outside the record remain on the
+strict list. This carve-out never covers security, secrets,
+constitutional files, schema or data migrations, or new dependencies;
+those remain prior escalations under the strict list (owner directive
+of 2027-01-01, roadmap amendment 2.2.1, ADR-0101).
 
 ### Making a request
 

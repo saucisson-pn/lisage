@@ -110,8 +110,9 @@ ports-and-adapters ceremony.
   on it requires the human before work starts. The declared
   versioned-interface carve-out in `docs/protocol.md` is an explicit
   exception outside this list; every excluded boundary still requires
-  prior escalation. Dependencies are not
-  on it: N2 owns the dependency loop end to end. Shared-platform
+  prior escalation. A new dependency is on the list and requires prior
+  escalation under N2; upgrading an existing dependency follows N2's
+  mechanical gates as normal agent work. Shared-platform
   freeze (ADR-0010): a domain listed as shared in the platform
   registry is frozen in every instance. While its status is pending,
   the only admissible change is an adapter boundary behind an

@@ -92,12 +92,15 @@ If you are unsure which role this session assigns you, stop and ask.
   under the incremental fix contract (ADR-0021).
 - The morning directive (issue list) is set by the human and is **never
   edited by agents**.
-- End of day: the human stops referencing, freezes merges, tests,
-  audits the day's cards in `docs/worklog/` and their pull requests,
-  and merges `daily` into `main` at milestone and release boundaries
-  (grouped cadence, owner directive of 2027-01-01, roadmap amendment
-  2.2.6, ADR-0101); on ordinary days the audit and the freeze happen
-  without a `main` merge.
+- End of day: the human stops referencing, freezes merges, tests, runs
+  `make audit-cards`, and verifies that every daily card and pull
+  request is present (the mechanical completeness audit), then runs
+  `make verify-protection` and the coverage-proven `make sync-main`
+  record. At milestone and release boundaries the human audits the
+  grouped evidence package and merges `daily` into `main` (grouped
+  cadence, owner directive of 2027-01-01, roadmap amendment 2.2.6,
+  ADR-0101); on ordinary days the mechanical audit and freeze happen
+  without a grouped package audit or a `main` merge.
 
 ## How a session ends
 
@@ -127,14 +130,18 @@ Merging a pull request into `daily` (the merge driver only, via
 1. CI green on the PR head,
 2. the review report contains **zero BLOCKING findings**,
 3. every applicable semantic and experimental pass holds a green
-   record bound to the PR, pass, and current head SHA,
-4. the change is not on the escalation list - with the one sanctioned
-   exception stated where it applies: a new draft ADR numbered from
-   0100, drafted inside the pull request with its index entry, is not
-   an escalation violation. It merges in `draft` status, the feature
-   behind a flag, default off (engineering-rules N1); the backing
-   issue carries `needs-human` to track acceptance, which is the
-   separate driver step of ADR-0011 and never a merge precondition.
+   record bound to the PR, pass, current head and base SHAs, diff, and
+   acceptance specification,
+4. the change is not on the strict escalation list, with two explicit
+   exceptions: a change within a declared versioned interface follows
+   the no-prior-approval carve-out below (structural changes carry a
+   draft ADR inside the pull request), and a new draft ADR numbered
+   from 0100, drafted inside the pull request with its index entry, is
+   not an escalation violation. A feature behind a new draft ADR merges
+   in `draft` status, behind a flag, default off (engineering-rules N1);
+   the backing issue carries `needs-human` to track acceptance, which
+   is the separate driver step of ADR-0011 and never a merge
+   precondition.
 
 Bot pull requests (Dependabot, gabarit template updates) are exempt
 from criteria 2 and 3 per the ADR-0005 amendment of 2026-12-11: green
@@ -204,15 +211,19 @@ and label `needs-human` first:
   0100 - the 0001-0099 range belongs to the template; the human
   accepts it, per the admission rule of ADR-0011: state date-opened
   and the reversal cost, and expect acceptance to require the
-  seven-day draft window and a respected-in-code reviewer verdict);
-- changes within a declared versioned interface (`docs/protocol.md`,
-  "Versioned interface records"): no prior approval - they land on
-  green CI and applicable reviews and are presented after the fact in
-  the next human package with diff, evidence, and revert cost;
-  structural changes still carry a draft ADR inside the pull request.
-  This carve-out never covers security, secrets, constitutional files,
-  schema or data migrations, architecture changes, or new dependencies
-  (owner directive of 2027-01-01, roadmap amendment 2.2.1, ADR-0101).
+  seven-day draft window and a respected-in-code reviewer verdict).
+
+**Declared-interface exception (outside the strict list).** Changes
+within a declared versioned interface (`docs/protocol.md`, "Versioned
+interface records") need no prior approval: they land on green CI and
+applicable reviews and are presented after the fact in the next human
+package with diff, evidence, and revert cost. Structural changes within
+that declared interface, including a declared port or layer boundary,
+still carry a draft ADR inside the pull request; architecture changes
+outside the declared record remain on the strict list. This carve-out
+never covers security, secrets, constitutional files, schema or data
+migrations, or new dependencies (owner directive of 2027-01-01, roadmap
+amendment 2.2.1, ADR-0101).
 
 ## Honesty rules
 
