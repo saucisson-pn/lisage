@@ -62,6 +62,9 @@ class InterfaceRecordsTest(unittest.TestCase):
             self.assertIn("CHANGELOG.md", section)
 
     def test_commit_batch_and_composition_builders_append_records(self) -> None:
+        reviewed_head = official_review.driver.CommitWalkEntry(
+            sha="reviewed-head", subject="head", message="head"
+        )
         with (
             mock.patch.object(
                 official_review, "ORIGINAL_BUILD_COMMIT_BUNDLE", return_value="commit"
@@ -80,7 +83,9 @@ class InterfaceRecordsTest(unittest.TestCase):
                 side_effect=lambda *, commit_sha: f"<{commit_sha}>",
             ),
             mock.patch.object(
-                official_review, "run_git_bytes", return_value=b"head-sha\n"
+                official_review,
+                "run_git_bytes",
+                side_effect=AssertionError("checkout Git state must not be read"),
             ),
         ):
             commit = official_review.build_commit_bundle(
@@ -100,19 +105,53 @@ class InterfaceRecordsTest(unittest.TestCase):
             )
             composition = official_review.build_composition_bundle(
                 goal_text="goal",
-                walk=[],
+                walk=[reviewed_head],
                 commit_reviews=[],
                 full_diff_text="full diff",
                 decisions=[],
             )
         self.assertEqual(commit, "commit<one>")
         self.assertEqual(batch, "batch<one><two>")
-        self.assertEqual(composition, "composition<head-sha>")
+        self.assertEqual(composition, "composition<reviewed-head>")
 
-    def test_main_restores_the_pinned_builders(self) -> None:
+    def test_composition_rejects_a_walk_without_a_reviewed_head(self) -> None:
+        with (
+            mock.patch.object(
+                official_review,
+                "ORIGINAL_BUILD_COMPOSITION_BUNDLE",
+                return_value="composition",
+            ),
+            self.assertRaises(official_review.OfficialReviewError),
+        ):
+            official_review.build_composition_bundle(
+                goal_text="goal",
+                walk=[],
+                commit_reviews=[],
+                full_diff_text="full diff",
+                decisions=[],
+            )
+
+    def test_main_enriches_then_restores_the_pinned_builders(self) -> None:
         original = official_review.ORIGINAL_BUILD_COMMIT_BUNDLE
+
+        def assert_enriched(*, command_line_arguments: list[str]) -> int:
+            self.assertEqual(command_line_arguments, ["review", "--pr-number", "7"])
+            self.assertIs(
+                official_review.driver.build_commit_bundle,
+                official_review.build_commit_bundle,
+            )
+            self.assertIs(
+                official_review.driver.build_batch_bundle,
+                official_review.build_batch_bundle,
+            )
+            self.assertIs(
+                official_review.driver.build_composition_bundle,
+                official_review.build_composition_bundle,
+            )
+            return 0
+
         with mock.patch.object(
-            official_review.driver_cli, "main", return_value=0
+            official_review.driver_cli, "main", side_effect=assert_enriched
         ) as run:
             self.assertEqual(
                 official_review.main(arguments=["review", "--pr-number", "7"]),

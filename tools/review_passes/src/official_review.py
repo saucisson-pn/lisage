@@ -164,7 +164,9 @@ def build_composition_bundle(
         full_diff_text=full_diff_text,
         decisions=decisions,
     )
-    head_sha = run_git_bytes(arguments=["rev-parse", "HEAD"]).decode("ascii").strip()
+    if not walk:
+        raise OfficialReviewError("composition review has no reviewed head in its walk")
+    head_sha = walk[-1].sha
     return bundle + interface_records_section(commit_sha=head_sha)
 
 
