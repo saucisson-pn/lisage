@@ -37,20 +37,25 @@ STATUS_VOCABULARY = frozenset(
 EVIDENCE_STATUSES = frozenset(
     {"implemented", "tested", "traced", "measured", "validated"}
 )
-# Placeholder wordings, matched after normalization (case, hyphens and
-# underscores become spaces) so trivial rewording cannot bypass the
-# control.
-PLACEHOLDER_MARKERS = (
-    "to be specified",
-    "to be established",
-    "to be determined",
-    "tbd",
-)
+# Placeholder stems, matched after removing case and every non-alphanumeric
+# character: punctuation, hyphenation, and spacing cannot disguise them.
+# The generic future-tense stem covers "to be proved", "to be verified",
+# and their rewordings instead of enumerating only a few exact phrases.
+PLACEHOLDER_MARKERS = ("tobe", "tbd", "todo", "pending", "notyet", "notapplicable")
+PLACEHOLDER_EXACT_VALUES = frozenset({"na", "none", "null"})
 
 
 def normalize_marker_text(*, text: str) -> str:
-    """Normalize text for placeholder detection."""
-    return " ".join(text.lower().replace("-", " ").replace("_", " ").split())
+    """Return lowercase alphanumeric text for placeholder detection."""
+    return "".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def is_placeholder_text(*, text: str) -> bool:
+    """Whether a field still reads as provisional behind an evidence status."""
+    normalized = normalize_marker_text(text=text)
+    return normalized in PLACEHOLDER_EXACT_VALUES or any(
+        marker in normalized for marker in PLACEHOLDER_MARKERS
+    )
 
 
 COVERAGE_REQUIRED_FIELDS = (
@@ -180,8 +185,7 @@ def validate_rows(
             for name in required_fields:
                 if name == "Status":
                     continue
-                normalized = normalize_marker_text(text=row.fields.get(name, ""))
-                if any(marker in normalized for marker in PLACEHOLDER_MARKERS):
+                if is_placeholder_text(text=row.fields.get(name, "")):
                     errors.append(
                         f"{label}: status {status!r} but field {name!r} "
                         "still reads as a placeholder"

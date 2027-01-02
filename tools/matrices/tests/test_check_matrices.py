@@ -183,6 +183,29 @@ class MatrixControlTest(unittest.TestCase):
         self.write_pair(coverage=document, reduction=VALID_REDUCTION)
         self.assertTrue(any("placeholder" in error for error in self.errors()))
 
+    def test_rejects_reworded_placeholders_behind_evidence_status(self) -> None:
+        for placeholder in (
+            "T.B.D.",
+            "TODO",
+            "N/A",
+            "to be proved in M1",
+            "to be verified in M0",
+            "pending M1",
+            "not applicable",
+        ):
+            with self.subTest(placeholder=placeholder):
+                document = coverage_document(status="implemented").replace(
+                    "value of Counterexample", placeholder
+                )
+                self.write_pair(coverage=document, reduction=VALID_REDUCTION)
+                errors = self.errors()
+                self.assertTrue(
+                    any(
+                        "placeholder" in error and "Counterexample" in error
+                        for error in errors
+                    )
+                )
+
     def test_rejects_a_duplicate_identifier(self) -> None:
         self.write_pair(
             coverage=VALID_COVERAGE + "\n" + VALID_COVERAGE.split("\n\n", 1)[1],
