@@ -18,6 +18,7 @@ WITNESS_DIRECTORY = ".witnesses"
 # directory pattern (trailing slash) against the bare directory name
 # when the directory does not exist yet, but it matches any path below.
 IGNORE_PROBE = f"{WITNESS_DIRECTORY}/.ignore-probe"
+NESTED_IGNORE_PROBE = f"{WITNESS_DIRECTORY}/libsdd/sdd.c"
 
 
 class TrackingCheckError(Exception):
@@ -60,18 +61,19 @@ def list_tracked_paths(*, repository: Path) -> list[str]:
 
 
 def require_witness_directory_ignored(*, repository: Path) -> None:
-    """Raise TrackingCheckError unless `.witnesses/` is gitignored."""
-    completed = subprocess.run(
-        ["git", "check-ignore", IGNORE_PROBE],
-        cwd=repository,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if completed.returncode != 0:
-        raise TrackingCheckError(
-            f"the {WITNESS_DIRECTORY}/ directory is not gitignored"
+    """Raise TrackingCheckError unless real witness clone paths are ignored."""
+    for probe in (IGNORE_PROBE, NESTED_IGNORE_PROBE):
+        completed = subprocess.run(
+            ["git", "check-ignore", "--no-index", probe],
+            cwd=repository,
+            capture_output=True,
+            text=True,
+            check=False,
         )
+        if completed.returncode != 0:
+            raise TrackingCheckError(
+                f"the {WITNESS_DIRECTORY}/ directory is not gitignored (probe {probe})"
+            )
 
 
 def main(*, arguments: list[str] | None = None) -> int:

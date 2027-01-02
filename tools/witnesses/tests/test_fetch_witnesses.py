@@ -105,6 +105,18 @@ class LoadManifestTest(unittest.TestCase):
         with self.assertRaises(WitnessError):
             load_manifest(manifest_path=self.manifest)
 
+    def test_manifest_errors_redact_url_credentials(self) -> None:
+        self.write_manifest(
+            content=(
+                "libsdd https://user:DUMMY_SECRET@example.invalid/repo extra field\n"
+            )
+        )
+        with self.assertRaises(WitnessError) as context:
+            load_manifest(manifest_path=self.manifest)
+        message = str(context.exception)
+        self.assertNotIn("DUMMY_SECRET", message)
+        self.assertIn("<redacted>", message)
+
     def test_rejects_a_malformed_commit(self) -> None:
         self.write_manifest(content="libsdd https://example.invalid/libsdd abc123\n")
         with self.assertRaises(WitnessError):
@@ -163,6 +175,17 @@ class FetchWitnessesTest(unittest.TestCase):
         outer_commit = make_origin(directory=self.target)
         (self.target / "fixture").mkdir()
         self.write_manifest(commit=outer_commit)
+        with self.assertRaisesRegex(WitnessError, "not the root of its own clone"):
+            fetch_witnesses(manifest_path=self.manifest, target_directory=self.target)
+
+    def test_rejects_a_symlinked_clone_root(self) -> None:
+        self.write_manifest(commit=self.first_commit)
+        outside_target = self.root / "outside"
+        paths = fetch_witnesses(
+            manifest_path=self.manifest, target_directory=outside_target
+        )
+        self.target.mkdir()
+        (self.target / "fixture").symlink_to(paths[0], target_is_directory=True)
         with self.assertRaisesRegex(WitnessError, "not the root of its own clone"):
             fetch_witnesses(manifest_path=self.manifest, target_directory=self.target)
 

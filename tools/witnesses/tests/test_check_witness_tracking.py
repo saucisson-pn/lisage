@@ -122,6 +122,14 @@ class MainTest(unittest.TestCase):
         self.assertEqual(exit_code, 1)
         self.assertIn("not gitignored", stderr)
 
+    def test_fails_closed_when_only_the_probe_path_is_ignored(self) -> None:
+        repository = self.root / "narrow-ignore"
+        make_repository(directory=repository, gitignore=".witnesses/.ignore-probe\n")
+        exit_code, _, stderr = self.run_main(repository=repository)
+        self.assertEqual(exit_code, 1)
+        self.assertIn("not gitignored", stderr)
+        self.assertIn("libsdd/sdd.c", stderr)
+
     def test_detects_quoted_tracked_paths(self) -> None:
         # Regression: line-oriented `git ls-files` quotes unusual paths
         # (core.quotePath), which bypassed the prefix check; the

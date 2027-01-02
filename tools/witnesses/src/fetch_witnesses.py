@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -63,7 +64,7 @@ def load_manifest(*, manifest_path: Path) -> list[Witness]:
         if len(fields) != 3:
             raise WitnessError(
                 f"{manifest_path}:{line_number}: expected "
-                f"'<name> <url> <commit>', got {raw_line!r}"
+                f"'<name> <url> <commit>', got {redact_url(url=raw_line)!r}"
             )
         name, url, commit = fields
         if not NAME_PATTERN.match(name):
@@ -120,9 +121,12 @@ def checked_out_commit(*, repository: Path) -> str:
 def verify_clone(*, witness: Witness, repository: Path) -> None:
     """Verify the clone root, origin URL, and checked-out commit."""
     top_level = Path(
-        run_git(arguments=["rev-parse", "--show-toplevel"], cwd=repository)
-    ).resolve()
-    if top_level != repository.resolve():
+        os.path.abspath(
+            run_git(arguments=["rev-parse", "--show-toplevel"], cwd=repository)
+        )
+    )
+    repository_path = Path(os.path.abspath(repository))
+    if repository.is_symlink() or top_level != repository_path:
         raise WitnessError(
             f"witness {witness.name}: {repository} is not the root of its own clone"
         )
