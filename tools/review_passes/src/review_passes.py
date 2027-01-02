@@ -41,10 +41,12 @@ JSON_FENCE_START_PATTERN = re.compile(
     r"^[ ]{0,3}(?:`{3,}|~{3,})[ \t]*json[ \t]*\r?$",
     re.MULTILINE | re.IGNORECASE,
 )
-CLOSING_ISSUE_PATTERN = re.compile(
-    r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+#(\d+)\b",
+CLOSING_DIRECTIVE_PATTERN = re.compile(
+    r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+"
+    r"(?P<references>#\d+(?:(?:\s*,\s*|\s+and\s+|\s*&\s*)#\d+)*)",
     re.IGNORECASE,
 )
+ISSUE_REFERENCE_PATTERN = re.compile(r"#(\d+)\b")
 
 # The experimental pass applies when the diff touches experimental
 # claims: benchmarks, witnesses, catalogs, matrices, memory budgets.
@@ -75,17 +77,20 @@ EXIT_INCONCLUSIVE = 3
 # check (engineering rule A2): identity and an explicit mechanical
 # lockfile/pin payload are both required. Unknown payloads get review.
 DEPENDABOT_AUTHOR_LOGIN = "dependabot[bot]"
+DEPENDABOT_BRANCH_PREFIX = "dependabot/"
+GABARIT_AUTHOR_LOGIN = "saucisson"
 GABARIT_UPDATE_BRANCH_PREFIXES = ("gabarit/", "gabarit-sync/", "sync/gabarit/")
 DEPENDABOT_MECHANICAL_PATHS = frozenset(
     {"pyproject.toml", "uv.lock", ".python-version"}
 )
+# Template updates are exempt only for the owner-authorized identity and
+# actual pin/lock artifacts. Quality policy (gates.yaml), build config,
+# source, and unknown paths always receive the full review.
 GABARIT_MECHANICAL_PATHS = frozenset(
     {
-        "pyproject.toml",
         "uv.lock",
         ".python-version",
         "platform-lock.txt",
-        "gates.yaml",
         "tools/witnesses/witnesses-manifest.txt",
     }
 )
@@ -192,11 +197,14 @@ def closing_issue_numbers(*, body: str) -> tuple[int, ...]:
     """Return every distinct issue named by a GitHub closing directive."""
     numbers: list[int] = []
     seen: set[int] = set()
-    for match in CLOSING_ISSUE_PATTERN.finditer(body):
-        number = int(match.group(1))
-        if number not in seen:
-            numbers.append(number)
-            seen.add(number)
+    for directive in CLOSING_DIRECTIVE_PATTERN.finditer(body):
+        for reference in ISSUE_REFERENCE_PATTERN.finditer(
+            directive.group("references")
+        ):
+            number = int(reference.group(1))
+            if number not in seen:
+                numbers.append(number)
+                seen.add(number)
     return tuple(numbers)
 
 
@@ -290,16 +298,21 @@ def bot_pull_request_reason(
     changed_paths = set(file_names)
     if (
         author_login == DEPENDABOT_AUTHOR_LOGIN
+        and head_ref.startswith(DEPENDABOT_BRANCH_PREFIX)
         and changed_paths
         and changed_paths <= DEPENDABOT_MECHANICAL_PATHS
     ):
         return f"authored by {author_login} (Dependabot dependency-only changes)"
     if (
-        head_ref.startswith(GABARIT_UPDATE_BRANCH_PREFIXES)
+        author_login == GABARIT_AUTHOR_LOGIN
+        and head_ref.startswith(GABARIT_UPDATE_BRANCH_PREFIXES)
         and changed_paths
         and changed_paths <= GABARIT_MECHANICAL_PATHS
     ):
-        return f"head branch {head_ref!r} carries only template pin/lock changes"
+        return (
+            f"owner-authorized head branch {head_ref!r} carries only "
+            "template pin/lock changes"
+        )
     return None
 
 
@@ -348,7 +361,15 @@ def frozen_diff(
         "-c",
         "core.eol=native",
         "-c",
+        "core.quotePath=false",
+        "-c",
         f"core.attributesFile={os.devnull}",
+        "-c",
+        "diff.algorithm=myers",
+        "-c",
+        f"diff.orderFile={os.devnull}",
+        "-c",
+        "diff.relative=false",
         "-c",
         "diff.renames=false",
         "-c",
@@ -363,7 +384,7 @@ def frozen_diff(
         "--default-prefix",
     ]
     if name_only:
-        arguments.append("--name-only")
+        arguments.extend(["--name-only", "-z"])
     arguments.append(f"{base_sha}...{head_sha}")
     return run_command(
         arguments=arguments,
@@ -394,7 +415,7 @@ def diff_sha256(*, pull_request: PullRequest) -> str:
 def diff_file_names(*, pull_request: PullRequest) -> list[str]:
     """Return the changed file names of the pull request, computed locally."""
     raw = local_diff(pull_request=pull_request, name_only=True)
-    return [line for line in raw.splitlines() if line]
+    return [name for name in raw.split("\0") if name]
 
 
 def applicable_passes(*, file_names: list[str]) -> list[str]:
@@ -680,6 +701,22 @@ def write_record(
     return path
 
 
+def session_export_error(*, bundle_directory: Path, pass_name: str) -> str | None:
+    """Return why a session export is missing, malformed, or unsuccessful."""
+    export_path = bundle_directory / "out" / "export.json"
+    if not export_path.is_file():
+        return f"pass {pass_name}: green record without a session export"
+    try:
+        export = parse_json_object(text=export_path.read_text(encoding="utf-8"))
+    except OSError, UnicodeError, ValueError, TypeError:
+        return f"pass {pass_name}: unreadable session export"
+    if type(export.get("exit_code")) is not int:
+        return f"pass {pass_name}: malformed session export exit code"
+    if export["exit_code"] != 0:
+        return f"pass {pass_name}: session export exit code {export['exit_code']!r}"
+    return None
+
+
 def verify_session_evidence(
     *,
     record: dict[str, object],
@@ -780,17 +817,7 @@ def verify_session_evidence(
     if prompt_path.read_text(encoding="utf-8") != expected_prompt:
         return f"pass {pass_name}: session prompt mismatch"
     if record.get("verdict") == "green":
-        export_path = bundle_path / "out" / "export.json"
-        if not export_path.is_file():
-            return f"pass {pass_name}: green record without a session export"
-        try:
-            export = parse_json_object(text=export_path.read_text(encoding="utf-8"))
-        except ValueError, TypeError:
-            return f"pass {pass_name}: unreadable session export"
-        if type(export.get("exit_code")) is not int:
-            return f"pass {pass_name}: malformed session export exit code"
-        if export["exit_code"] != 0:
-            return f"pass {pass_name}: session export exit code {export['exit_code']!r}"
+        return session_export_error(bundle_directory=bundle_path, pass_name=pass_name)
     return None
 
 
@@ -910,12 +937,19 @@ def run_pass(*, number: int, pass_name: str) -> int:
     (bundle_directory / "vibe-stderr.txt").write_text(
         completed.stderr, encoding="utf-8"
     )
+    export_error: str | None = None
     if completed.returncode != 0:
         # A failed session is inconclusive regardless of its output:
         # fail closed, never write a green record from a failed run.
         verdict, findings = "inconclusive", []
     else:
-        verdict, findings = parse_verdict(output_text=completed.stdout)
+        export_error = session_export_error(
+            bundle_directory=bundle_directory, pass_name=pass_name
+        )
+        if export_error is not None:
+            verdict, findings = "inconclusive", []
+        else:
+            verdict, findings = parse_verdict(output_text=completed.stdout)
     record_path = write_record(
         records_directory=RECORDS_DIRECTORY,
         pull_request=pull_request,
@@ -933,9 +967,11 @@ def run_pass(*, number: int, pass_name: str) -> int:
         return EXIT_GREEN
     if verdict == "findings":
         return EXIT_FINDINGS
+    reason = export_error or (
+        f"no consistent well-formed verdict block (vibe exit {completed.returncode})"
+    )
     print(
-        "inconclusive pass: no consistent well-formed verdict block "
-        f"(vibe exit {completed.returncode}); see {output_directory} and "
+        f"inconclusive pass: {reason}; see {output_directory} and "
         f"{bundle_directory / 'vibe-stdout.txt'}",
         file=sys.stderr,
     )

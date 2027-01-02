@@ -26,6 +26,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from review_passes import (
+    EXIT_GREEN,
+    EXIT_INCONCLUSIVE,
     ClosingIssue,
     PullRequest,
     RunnerError,
@@ -33,10 +35,12 @@ from review_passes import (
     bot_pull_request_reason,
     build_prompt,
     closing_issue_numbers,
+    diff_file_names,
     evaluate_records,
     frozen_diff,
     merge_pull_request,
     parse_verdict,
+    run_pass,
     snapshot_head,
     specification_json,
     specification_sha256,
@@ -229,6 +233,10 @@ class ClosingDirectiveTest(unittest.TestCase):
             closing_issue_numbers(body=body), (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
         )
 
+    def test_extracts_comma_and_and_lists_from_one_directive(self) -> None:
+        body = "Closes #1, #2 and #3\nFixes #4, #5\nResolves #6 & #7\nSee #8\n"
+        self.assertEqual(closing_issue_numbers(body=body), (1, 2, 3, 4, 5, 6, 7))
+
     def test_ignores_near_miss_words_and_non_directive_references(self) -> None:
         body = "Encloses #1\nSee #2\nCloses#3\nCloses issue #4\n"
         self.assertEqual(closing_issue_numbers(body=body), ())
@@ -298,7 +306,10 @@ class BotPullRequestTest(unittest.TestCase):
                 reason = bot_pull_request_reason(
                     author_login="saucisson",
                     head_ref=head_ref,
-                    file_names=["platform-lock.txt", "gates.yaml"],
+                    file_names=[
+                        "platform-lock.txt",
+                        "tools/witnesses/witnesses-manifest.txt",
+                    ],
                 )
                 self.assertIsNotNone(reason)
                 self.assertIn("pin/lock", reason or "")
@@ -309,6 +320,31 @@ class BotPullRequestTest(unittest.TestCase):
                 author_login="saucisson",
                 head_ref="gabarit-sync/update",
                 file_names=["gates.yaml", "tools/product.py"],
+            )
+        )
+
+    def test_rejects_quality_policy_and_unsanctioned_gabarit_authors(self) -> None:
+        for author_login, file_names in (
+            ("saucisson", ["gates.yaml"]),
+            ("saucisson", ["pyproject.toml"]),
+            ("github-actions[bot]", ["platform-lock.txt"]),
+            ("another-human", ["platform-lock.txt"]),
+        ):
+            with self.subTest(author_login=author_login, file_names=file_names):
+                self.assertIsNone(
+                    bot_pull_request_reason(
+                        author_login=author_login,
+                        head_ref="gabarit-sync/update",
+                        file_names=file_names,
+                    )
+                )
+
+    def test_rejects_dependabot_outside_its_branch_namespace(self) -> None:
+        self.assertIsNone(
+            bot_pull_request_reason(
+                author_login="dependabot[bot]",
+                head_ref="feat/not-dependabot",
+                file_names=["uv.lock"],
             )
         )
 
@@ -470,6 +506,70 @@ class FrozenDiffTest(unittest.TestCase):
             self.assertNotIn("rename from", outputs[0])
             self.assertIn("deleted file mode", outputs[0])
             self.assertIn("new file mode", outputs[0])
+
+    def test_local_config_and_non_ascii_names_cannot_change_the_frozen_diff(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repository = Path(temporary_directory)
+
+            def run_git(*, arguments: list[str]) -> str:
+                completed = subprocess.run(
+                    ["git", *arguments],
+                    cwd=repository,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return completed.stdout.strip()
+
+            run_git(arguments=["init", "-b", "main"])
+            run_git(arguments=["config", "user.email", "tests@example.invalid"])
+            run_git(arguments=["config", "user.name", "Tests"])
+            non_ascii_name = "docs/coverage/\u00e9.md"
+            path = repository / non_ascii_name
+            path.parent.mkdir(parents=True)
+            path.write_text("one\ntwo\nthree\nfour\n", encoding="utf-8")
+            run_git(arguments=["add", "."])
+            run_git(arguments=["commit", "-m", "base"])
+            base_sha = run_git(arguments=["rev-parse", "HEAD"])
+            path.write_text("one\nchanged\nthree\nfour\nfive\n", encoding="utf-8")
+            run_git(arguments=["add", "."])
+            run_git(arguments=["commit", "-m", "head"])
+            head_sha = run_git(arguments=["rev-parse", "HEAD"])
+            outputs: list[str] = []
+            name_outputs: list[str] = []
+            for quote_path, algorithm in (
+                ("true", "patience"),
+                ("false", "histogram"),
+            ):
+                run_git(arguments=["config", "core.quotePath", quote_path])
+                run_git(arguments=["config", "diff.algorithm", algorithm])
+                outputs.append(
+                    frozen_diff(
+                        repository_root=repository,
+                        base_sha=base_sha,
+                        head_sha=head_sha,
+                    )
+                )
+                name_outputs.append(
+                    frozen_diff(
+                        repository_root=repository,
+                        base_sha=base_sha,
+                        head_sha=head_sha,
+                        name_only=True,
+                    )
+                )
+            self.assertEqual(outputs[0], outputs[1])
+            self.assertEqual(name_outputs[0], name_outputs[1])
+            self.assertEqual(name_outputs[0], non_ascii_name + "\0")
+            with mock.patch("review_passes.local_diff", return_value=name_outputs[0]):
+                names = diff_file_names(pull_request=make_pull_request())
+            self.assertEqual(names, [non_ascii_name])
+            self.assertEqual(
+                applicable_passes(file_names=names),
+                ["semantic", "experimental"],
+            )
 
 
 class EvaluateRecordsTest(unittest.TestCase):
@@ -814,6 +914,78 @@ class EvaluateRecordsTest(unittest.TestCase):
         self.assertIn("experimental", errors[0])
         self.write_fixture_record(pass_name="experimental", verdict="green")
         self.assertEqual(self.errors(file_names=["docs/witnesses.md"]), [])
+
+
+class RunPassTest(unittest.TestCase):
+    """A session is green only after its own export proves exit zero."""
+
+    def run_with_export(
+        self, *, export_text: str | None, process_returncode: int = 0
+    ) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            pull_request = make_pull_request()
+
+            def fake_build_bundle(
+                *, bundle_directory: Path, **kwargs: object
+            ) -> tuple[Path, str]:
+                del kwargs
+                bundle_directory.mkdir(parents=True)
+                return bundle_directory / "PROMPT.md", FIXTURE_DIFF_SHA256
+
+            with (
+                mock.patch(
+                    "review_passes.load_pull_request", return_value=pull_request
+                ),
+                mock.patch("review_passes.BUNDLES_DIRECTORY", root / "bundles"),
+                mock.patch("review_passes.build_bundle", side_effect=fake_build_bundle),
+                mock.patch(
+                    "review_passes.write_record", return_value=root / "record"
+                ) as write,
+            ):
+                bundle = root / "bundles" / f"7-semantic-{pull_request.head_sha[:12]}"
+
+                def fake_run(
+                    *arguments: object, **kwargs: object
+                ) -> subprocess.CompletedProcess:
+                    del arguments, kwargs
+                    if export_text is not None:
+                        (bundle / "out").mkdir(exist_ok=True)
+                        (bundle / "out" / "export.json").write_text(
+                            export_text, encoding="utf-8"
+                        )
+                    return subprocess.CompletedProcess(
+                        args=[],
+                        returncode=process_returncode,
+                        stdout=verdict_block(verdict="green", findings=[]),
+                        stderr="",
+                    )
+
+                with mock.patch("review_passes.subprocess.run", side_effect=fake_run):
+                    exit_code = run_pass(number=7, pass_name="semantic")
+                verdict = write.call_args.kwargs["verdict"]
+                return exit_code, verdict
+
+    def test_valid_zero_export_allows_a_green_verdict(self) -> None:
+        exit_code, verdict = self.run_with_export(export_text='{"exit_code":0}')
+        self.assertEqual(exit_code, EXIT_GREEN)
+        self.assertEqual(verdict, "green")
+
+    def test_missing_failed_or_malformed_export_is_immediately_inconclusive(
+        self,
+    ) -> None:
+        for export_text in (None, '{"exit_code":1}', '{"exit_code":true}', "{bad"):
+            with self.subTest(export_text=export_text):
+                exit_code, verdict = self.run_with_export(export_text=export_text)
+                self.assertEqual(exit_code, EXIT_INCONCLUSIVE)
+                self.assertEqual(verdict, "inconclusive")
+
+    def test_nonzero_process_is_inconclusive_even_with_a_green_fence(self) -> None:
+        exit_code, verdict = self.run_with_export(
+            export_text='{"exit_code":0}', process_returncode=1
+        )
+        self.assertEqual(exit_code, EXIT_INCONCLUSIVE)
+        self.assertEqual(verdict, "inconclusive")
 
 
 class MergeIdentityTest(unittest.TestCase):
