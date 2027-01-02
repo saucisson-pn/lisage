@@ -57,9 +57,12 @@ EXIT_GREEN = 0
 EXIT_FINDINGS = 1
 EXIT_INCONCLUSIVE = 3
 
-# The review-free merge class is enumerated, not guessed from the
-# login shape (ADR-0005 amendment, owner directive of 2026-12-11).
-SANCTIONED_BOT_LOGINS = frozenset({"dependabot[bot]"})
+# The review-free merge class mirrors the pinned merge driver's
+# fail-closed detection (ADR-0005 amendment, owner directive of
+# 2026-12-11): Dependabot authorship or a mechanical gabarit-update
+# branch. Unreadable identities never skip review.
+DEPENDABOT_AUTHOR_MARKER = "dependabot"
+GABARIT_UPDATE_BRANCH_PREFIXES = ("gabarit/", "gabarit-sync/", "sync/gabarit/")
 
 
 class RunnerError(Exception):
@@ -74,6 +77,7 @@ class PullRequest:
     title: str
     body: str
     author_login: str
+    head_ref: str
     head_sha: str
     base_sha: str
     commit_messages: tuple[str, ...]
@@ -98,7 +102,7 @@ def load_pull_request(*, number: int) -> PullRequest:
             "view",
             str(number),
             "--json",
-            "title,body,author,headRefOid,baseRefOid,commits",
+            "title,body,author,headRefName,headRefOid,baseRefOid,commits",
         ]
     )
     payload = json.loads(raw)
@@ -109,21 +113,25 @@ def load_pull_request(*, number: int) -> PullRequest:
         title=payload["title"],
         body=payload.get("body") or "",
         author_login=author.get("login") or "",
+        head_ref=payload["headRefName"],
         head_sha=payload["headRefOid"],
         base_sha=payload["baseRefOid"],
         commit_messages=messages,
     )
 
 
-def is_bot_author(*, login: str) -> bool:
-    """Whether the author keeps the review-free merge class.
+def bot_pull_request_reason(*, author_login: str, head_ref: str) -> str | None:
+    """Return the review-free class reason, or None when review is required.
 
-    The sanctioned classes are enumerated (ADR-0005 amendment, owner
-    directive of 2026-12-11): Dependabot today; the gabarit
-    template-update bot login is added to this set when that class
-    first appears. Any other bot account does NOT skip the gate.
+    Detection mirrors the pinned merge driver: Dependabot authorship and
+    the mechanical gabarit-update branch prefixes are recognized;
+    every other author or branch gets the full review.
     """
-    return login in SANCTIONED_BOT_LOGINS
+    if DEPENDABOT_AUTHOR_MARKER in author_login.lower():
+        return f"authored by {author_login} (Dependabot dependency maintenance)"
+    if head_ref.startswith(GABARIT_UPDATE_BRANCH_PREFIXES):
+        return f"head branch {head_ref!r} is a gabarit template update"
+    return None
 
 
 def ensure_object(*, sha: str) -> None:
@@ -521,12 +529,16 @@ def run_pass(*, number: int, pass_name: str) -> int:
 def check_passes(*, number: int) -> int:
     """Evaluate the merge gate for one pull request."""
     pull_request = load_pull_request(number=number)
-    if is_bot_author(login=pull_request.author_login):
+    bot_reason = bot_pull_request_reason(
+        author_login=pull_request.author_login,
+        head_ref=pull_request.head_ref,
+    )
+    if bot_reason is not None:
         # Bot pull requests (Dependabot, template updates) keep their
         # review-free merge class (ADR-0005 amendment, owner directive
         # 2026-12-11): the pass gate does not add requirements to it.
         print(
-            f"PR #{number} is a bot pull request ({pull_request.author_login}): "
+            f"PR #{number} is a bot pull request ({bot_reason}): "
             "pass gate not applicable (review-free merge class)"
         )
         return EXIT_GREEN

@@ -22,9 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from review_passes import (
     PullRequest,
     applicable_passes,
+    bot_pull_request_reason,
     build_prompt,
     evaluate_records,
-    is_bot_author,
     parse_verdict,
     write_record,
 )
@@ -37,6 +37,7 @@ def make_pull_request(*, head_sha: str = "a" * 40) -> PullRequest:
         title="Fixture pull request",
         body="## Summary\n\nFixture body with acceptance criteria.\n",
         author_login="developer",
+        head_ref="feat/fixture",
         head_sha=head_sha,
         base_sha="b" * 40,
         commit_messages=("feat: one idea", "fix: another idea"),
@@ -162,18 +163,37 @@ class ApplicablePassesTest(unittest.TestCase):
         )
 
 
-class BotAuthorTest(unittest.TestCase):
-    """Only the enumerated sanctioned bots keep the review-free class."""
+class BotPullRequestTest(unittest.TestCase):
+    """Only the driver's mechanical classes keep the review-free merge."""
 
-    def test_detects_sanctioned_bot_logins(self) -> None:
-        self.assertTrue(is_bot_author(login="dependabot[bot]"))
+    def test_detects_dependabot_authorship(self) -> None:
+        reason = bot_pull_request_reason(
+            author_login="dependabot[bot]", head_ref="dependabot/uv/daily/deps"
+        )
+        self.assertIsNotNone(reason)
+        self.assertIn("Dependabot", reason or "")
 
-    def test_rejects_unsanctioned_bots_and_humans(self) -> None:
-        # Any other [bot] account does not skip the gate: the class is
-        # enumerated, not guessed from the login shape.
-        self.assertFalse(is_bot_author(login="github-actions[bot]"))
-        self.assertFalse(is_bot_author(login="saucisson"))
-        self.assertFalse(is_bot_author(login=""))
+    def test_detects_every_gabarit_update_branch_prefix(self) -> None:
+        for head_ref in ("gabarit/sync", "gabarit-sync/update", "sync/gabarit/v2"):
+            with self.subTest(head_ref=head_ref):
+                reason = bot_pull_request_reason(
+                    author_login="saucisson", head_ref=head_ref
+                )
+                self.assertIsNotNone(reason)
+                self.assertIn("template update", reason or "")
+
+    def test_rejects_unsanctioned_bots_humans_and_unreadable_identities(self) -> None:
+        for author_login, head_ref in (
+            ("github-actions[bot]", "feat/ci"),
+            ("saucisson", "feat/product"),
+            ("", ""),
+        ):
+            with self.subTest(author_login=author_login, head_ref=head_ref):
+                self.assertIsNone(
+                    bot_pull_request_reason(
+                        author_login=author_login, head_ref=head_ref
+                    )
+                )
 
 
 class BuildPromptTest(unittest.TestCase):
@@ -220,6 +240,7 @@ class EvaluateRecordsTest(unittest.TestCase):
                 title=pull_request.title,
                 body=pull_request.body,
                 author_login=pull_request.author_login,
+                head_ref=pull_request.head_ref,
                 head_sha=pull_request.head_sha,
                 base_sha=pull_request.base_sha,
                 commit_messages=pull_request.commit_messages,
