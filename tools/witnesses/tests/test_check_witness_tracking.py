@@ -8,11 +8,14 @@ fail closed).
 
 from __future__ import annotations
 
+import contextlib
+import io
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -78,6 +81,17 @@ class MainTest(unittest.TestCase):
         self.addCleanup(self.temporary_directory.cleanup)
         self.root = Path(self.temporary_directory.name)
 
+    def run_main(self, *, repository: Path) -> tuple[int, str, str]:
+        """Run the entry point and capture its exit code and output streams."""
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with (
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
+            exit_code = main(arguments=["--repository", str(repository)])
+        return exit_code, stdout.getvalue(), stderr.getvalue()
+
     def test_fails_when_a_witness_path_is_tracked(self) -> None:
         repository = self.root / "offending"
         make_repository(directory=repository, gitignore=".witnesses/\n")
@@ -86,7 +100,10 @@ class MainTest(unittest.TestCase):
         witness_file.write_text("third-party source\n", encoding="utf-8")
         run_git(arguments=["add", "-f", ".witnesses/libsdd/sdd.c"], cwd=repository)
         run_git(arguments=["commit", "-m", "smuggled source"], cwd=repository)
-        self.assertEqual(main(arguments=["--repository", str(repository)]), 1)
+        exit_code, _, stderr = self.run_main(repository=repository)
+        self.assertEqual(exit_code, 1)
+        self.assertIn("tracked paths under .witnesses/", stderr)
+        self.assertIn(".witnesses/libsdd/sdd.c", stderr)
 
     def test_passes_on_a_clean_repository(self) -> None:
         repository = self.root / "clean"
@@ -94,12 +111,16 @@ class MainTest(unittest.TestCase):
         (repository / "notes.md").write_text("original notes\n", encoding="utf-8")
         run_git(arguments=["add", "notes.md"], cwd=repository)
         run_git(arguments=["commit", "-m", "notes"], cwd=repository)
-        self.assertEqual(main(arguments=["--repository", str(repository)]), 0)
+        exit_code, stdout, _ = self.run_main(repository=repository)
+        self.assertEqual(exit_code, 0)
+        self.assertIn("no tracked path under .witnesses/", stdout)
 
     def test_fails_closed_when_the_directory_is_not_gitignored(self) -> None:
         repository = self.root / "unignored"
         make_repository(directory=repository, gitignore=None)
-        self.assertEqual(main(arguments=["--repository", str(repository)]), 1)
+        exit_code, _, stderr = self.run_main(repository=repository)
+        self.assertEqual(exit_code, 1)
+        self.assertIn("not gitignored", stderr)
 
     def test_detects_quoted_tracked_paths(self) -> None:
         # Regression: line-oriented `git ls-files` quotes unusual paths
@@ -114,7 +135,45 @@ class MainTest(unittest.TestCase):
         witness_file.write_text("third-party source\n", encoding="utf-8")
         run_git(arguments=["add", "-f", '.witnesses/quoted"name.py'], cwd=repository)
         run_git(arguments=["commit", "-m", "smuggled source"], cwd=repository)
-        self.assertEqual(main(arguments=["--repository", str(repository)]), 1)
+        exit_code, _, stderr = self.run_main(repository=repository)
+        self.assertEqual(exit_code, 1)
+        self.assertIn('.witnesses/quoted"name.py', stderr)
+
+    def test_fails_closed_when_git_ls_files_cannot_run(self) -> None:
+        repository = self.root / "broken-git"
+        make_repository(directory=repository, gitignore=".witnesses/\n")
+        real_run = subprocess.run
+
+        def fail_ls_files(
+            arguments: list[str],
+            *,
+            cwd: Path,
+            capture_output: bool,
+            check: bool,
+            text: bool = False,
+        ) -> subprocess.CompletedProcess:
+            if arguments == ["git", "ls-files", "-z"]:
+                return subprocess.CompletedProcess(
+                    arguments,
+                    128,
+                    stdout=b"",
+                    stderr=b"simulated ls-files failure",
+                )
+            return real_run(
+                arguments,
+                cwd=cwd,
+                capture_output=capture_output,
+                check=check,
+                text=text,
+            )
+
+        with mock.patch(
+            "check_witness_tracking.subprocess.run", side_effect=fail_ls_files
+        ):
+            exit_code, _, stderr = self.run_main(repository=repository)
+        self.assertEqual(exit_code, 1)
+        self.assertIn("git ls-files failed", stderr)
+        self.assertIn("simulated ls-files failure", stderr)
 
 
 if __name__ == "__main__":
