@@ -57,8 +57,10 @@ modified.
   head SHA (raw `ls-tree`/`cat-file` blobs, with path, mode, symlink
   target, and blob-hash verification so `export-ignore` and filters
   cannot omit or alter tests), the base-to-head diff and its SHA-256,
-  computed with renames/external diff/textconv disabled and a sanitized
-  Git environment, the commit
+  computed with renames/external diff/textconv disabled, command-scoped
+  algorithm/quoting/order overrides that also defeat repository-local
+  Git config, a sanitized Git environment, and NUL-delimited path names,
+  the commit
   headlines, the PR body and every issue named by a GitHub closing
   directive in full, the prompt plus a session manifest, and a
   canonical specification artifact with its SHA-256 - and launches one
@@ -68,7 +70,9 @@ modified.
 - Verdicts are parsed fail-closed: a missing, malformed, or
   contradictory verdict block is an **inconclusive** pass (exit 3),
   never a green one; a green verdict requires an empty findings list;
-  a nonzero session exit is inconclusive regardless of its output.
+  a nonzero session exit is inconclusive regardless of its output; a
+  missing, malformed, non-integer, or nonzero session export is also
+  inconclusive immediately, before any green record can be written.
   Exactly one final backtick or tilde JSON fence is accepted, with only
   whitespace after it; multiple fences, trailing content, malformed
   non-object or unclosed fences, duplicate keys, unknown verdict keys,
@@ -84,11 +88,14 @@ modified.
   SHAs, diff hash, and specification hash. The instance-local wrapper
   invokes the pinned driver without modifying it, rewrapping its fetch
   and fast-forward functions to recheck identity and the complete pass
-  gate at both boundaries. Bot pull requests (Dependabot, gabarit
-  template updates) keep their review-free merge class (ADR-0005
-  amendment, owner directive of 2026-12-11) only when their diff is an
-  explicit mechanical lockfile/pin payload; empty or unknown payloads
-  receive the full review.
+  gate at both boundaries. Bot pull requests keep their review-free
+  merge class (ADR-0005 amendment, owner directive of 2026-12-11) only
+  with both a sanctioned identity and an explicit mechanical payload:
+  exact `dependabot[bot]` authorship on a `dependabot/` branch for
+  dependency manifests/locks, or the owner-authorized `saucisson`
+  identity on a gabarit prefix for pin/lock artifacts only. Quality
+  policy (`gates.yaml`), build configuration, source, empty payloads,
+  near-miss identities, and unknown paths receive the full review.
 - The R8 bundle exclusion (engineering rules) binds the per-commit code
   review walk only; the semantic pass reads tests by design - a
   separate pass with its own frozen bundle, not an enlargement of the

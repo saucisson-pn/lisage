@@ -336,8 +336,10 @@ two specialized passes run as isolated headless sessions over a frozen
 bundle of the head (`make review-semantic PR=N`,
 `make review-experimental PR=N`), record their verdicts under
 `.review/passes/`, and gate `make merge-pr` together with CI. Bot pull
-requests keep their review-free merge class (ADR-0005 amendment); the
-pass gate skips them with a recorded reason.
+requests keep their review-free merge class (ADR-0005 amendment) only
+with a sanctioned identity and mechanical lockfile/pin payload; the
+pass gate skips them with a recorded reason, while near-miss identities,
+quality-policy changes, and unknown payloads receive full review.
 
 ### Context isolation
 

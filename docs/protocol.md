@@ -391,8 +391,11 @@ cannot finish is the honest blocked state, never a count.
   inside your PR, never accept one; number it by repository role,
   `docs/rules.md`), lint/type/coverage configuration, branch
   protections.
-- Add a dependency, change architecture, or touch security-relevant
-  code without an approved escalation.
+- Add a dependency, touch security-relevant code, or change architecture
+  outside the declared-interface carve-out below without an approved
+  escalation. Architecture changes within a declared record follow that
+  carve-out (structural changes carry a draft ADR); new dependencies and
+  security-relevant changes are never carved out.
 - Weaken a test, a rule, or a threshold to make a check pass.
 
 ## Research prototypes

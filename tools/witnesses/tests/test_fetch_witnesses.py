@@ -249,6 +249,20 @@ class FetchWitnessesTest(unittest.TestCase):
             )
         self.assertFalse((outside / "fixture").exists())
 
+    def test_rejects_a_direct_parent_symlink_without_parent_traversal(self) -> None:
+        self.write_manifest(commit=self.first_commit)
+        outside = self.root / "outside"
+        outside.mkdir()
+        (self.root / "link").symlink_to(outside, target_is_directory=True)
+        target = self.root / "link" / ".witnesses"
+        with self.assertRaisesRegex(WitnessError, "must not contain symlinks"):
+            fetch_witnesses(
+                manifest_path=self.manifest,
+                target_directory=target,
+                required_names=frozenset({"fixture"}),
+            )
+        self.assertFalse((outside / ".witnesses" / "fixture").exists())
+
     def test_rejects_parent_traversal_through_a_symlink_before_cloning(self) -> None:
         self.write_manifest(commit=self.first_commit)
         outside = self.root / "outside"
