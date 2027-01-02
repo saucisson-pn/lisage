@@ -128,6 +128,25 @@ class MainTest(unittest.TestCase):
         self.assertEqual(exit_code, 1)
         self.assertIn(".witnesses/libsdd/sdd.c", stderr)
 
+    def test_fails_for_a_detached_linked_worktree_after_branch_deletion(self) -> None:
+        repository = self.root / "main-worktree"
+        make_repository(directory=repository, gitignore="/.witnesses/\n")
+        linked = self.root / "linked-worktree"
+        run_git(
+            arguments=["worktree", "add", "-b", "temporary", str(linked)],
+            cwd=repository,
+        )
+        witness_file = linked / ".witnesses" / "libsdd" / "sdd.c"
+        witness_file.parent.mkdir(parents=True)
+        witness_file.write_text("third-party source\n", encoding="utf-8")
+        run_git(arguments=["add", "-f", ".witnesses/libsdd/sdd.c"], cwd=linked)
+        run_git(arguments=["commit", "-m", "smuggled source"], cwd=linked)
+        run_git(arguments=["checkout", "--detach"], cwd=linked)
+        run_git(arguments=["branch", "-D", "temporary"], cwd=repository)
+        exit_code, _, stderr = self.run_main(repository=repository)
+        self.assertEqual(exit_code, 1)
+        self.assertIn(".witnesses/libsdd/sdd.c", stderr)
+
     def test_fails_when_a_nested_witness_directory_is_tracked(self) -> None:
         repository = self.root / "nested-offender"
         make_repository(directory=repository, gitignore="/.witnesses/\n")

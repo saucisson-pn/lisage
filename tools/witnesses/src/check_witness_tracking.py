@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 WITNESS_DIRECTORY = ".witnesses"
@@ -50,8 +51,72 @@ def find_tracked_witness_paths(*, tracked_paths: Iterable[str]) -> list[str]:
     )
 
 
+@dataclass(frozen=True)
+class RegisteredWorktree:
+    """One worktree registered in the repository's common Git directory."""
+
+    path: Path
+    head_sha: str | None
+    prunable: bool
+
+
+def list_registered_worktrees(
+    *, repository: Path, environment: dict[str, str]
+) -> list[RegisteredWorktree]:
+    """Read every registered worktree HEAD and index location, NUL-safe."""
+    completed = subprocess.run(
+        ["git", "worktree", "list", "--porcelain", "-z"],
+        cwd=repository,
+        env=environment,
+        capture_output=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise TrackingCheckError(
+            f"git worktree list failed: {completed.stderr.decode().strip()}"
+        )
+    records: list[list[bytes]] = []
+    record: list[bytes] = []
+    for token in completed.stdout.split(b"\0"):
+        if token:
+            record.append(token)
+        elif record:
+            records.append(record)
+            record = []
+    if record:
+        records.append(record)
+    if not records:
+        raise TrackingCheckError("git worktree list returned no worktree")
+    worktrees: list[RegisteredWorktree] = []
+    for fields in records:
+        if not fields[0].startswith(b"worktree "):
+            raise TrackingCheckError("malformed git worktree record")
+        head_fields = [field for field in fields if field.startswith(b"HEAD ")]
+        if len(head_fields) != 1:
+            raise TrackingCheckError("worktree record must carry exactly one HEAD")
+        try:
+            path = Path(
+                fields[0][len(b"worktree ") :].decode("utf-8", errors="surrogateescape")
+            )
+            head_sha = head_fields[0][len(b"HEAD ") :].decode("ascii")
+        except UnicodeError as error:
+            raise TrackingCheckError("undecodable git worktree record") from error
+        if len(head_sha) not in (40, 64) or any(
+            character not in "0123456789abcdef" for character in head_sha
+        ):
+            raise TrackingCheckError(f"malformed worktree HEAD {head_sha!r}")
+        worktrees.append(
+            RegisteredWorktree(
+                path=path,
+                head_sha=None if int(head_sha, 16) == 0 else head_sha,
+                prunable=any(field.startswith(b"prunable ") for field in fields),
+            )
+        )
+    return worktrees
+
+
 def list_tracked_paths(*, repository: Path) -> list[str]:
-    """Return index paths and paths from every reachable commit, NUL-safe."""
+    """Return every worktree index and reachable commit path, NUL-safe."""
     environment = deterministic_git_environment()
     index = subprocess.run(
         ["git", "ls-files", "-z"],
@@ -64,59 +129,63 @@ def list_tracked_paths(*, repository: Path) -> list[str]:
         raise TrackingCheckError(
             f"git ls-files failed: {index.stderr.decode().strip()}"
         )
-    references = subprocess.run(
-        ["git", "show-ref", "--head"],
+    raw_paths = index.stdout
+    worktrees = list_registered_worktrees(
+        repository=repository, environment=environment
+    )
+    repository_path = repository.resolve()
+    for worktree in worktrees:
+        if worktree.path.resolve() == repository_path:
+            continue
+        if not worktree.path.exists():
+            if worktree.prunable:
+                continue
+            raise TrackingCheckError(f"registered worktree is missing: {worktree.path}")
+        if not worktree.path.is_dir():
+            raise TrackingCheckError(
+                f"registered worktree is not a directory: {worktree.path}"
+            )
+        worktree_index = subprocess.run(
+            ["git", "ls-files", "-z"],
+            cwd=worktree.path,
+            env=environment,
+            capture_output=True,
+            check=False,
+        )
+        if worktree_index.returncode != 0:
+            raise TrackingCheckError(
+                f"git ls-files failed for {worktree.path}: "
+                f"{worktree_index.stderr.decode().strip()}"
+            )
+        raw_paths += b"\0" + worktree_index.stdout
+    head_shas = sorted(
+        {worktree.head_sha for worktree in worktrees if worktree.head_sha is not None}
+    )
+    revisions = subprocess.run(
+        ["git", "rev-list", "--all", *head_shas],
         cwd=repository,
         env=environment,
         capture_output=True,
         check=False,
     )
-    if references.returncode not in (0, 1):
+    if revisions.returncode != 0:
         raise TrackingCheckError(
-            f"git show-ref failed: {references.stderr.decode().strip()}"
+            f"git rev-list failed: {revisions.stderr.decode().strip()}"
         )
-    raw_paths = index.stdout
-    if references.returncode == 0:
-        revisions = subprocess.run(
-            ["git", "rev-list", "--all"],
+    commit_shas = {line.decode("ascii") for line in revisions.stdout.splitlines()}
+    for commit_sha in sorted(commit_shas):
+        tree = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", "-z", commit_sha],
             cwd=repository,
             env=environment,
             capture_output=True,
             check=False,
         )
-        if revisions.returncode != 0:
+        if tree.returncode != 0:
             raise TrackingCheckError(
-                f"git rev-list failed: {revisions.stderr.decode().strip()}"
+                f"git ls-tree failed: {tree.stderr.decode().strip()}"
             )
-        commit_shas = {line.decode("ascii") for line in revisions.stdout.splitlines()}
-        if any(line.endswith(b" HEAD") for line in references.stdout.splitlines()):
-            head = subprocess.run(
-                ["git", "rev-list", "HEAD"],
-                cwd=repository,
-                env=environment,
-                capture_output=True,
-                check=False,
-            )
-            if head.returncode != 0:
-                raise TrackingCheckError(
-                    f"git rev-list HEAD failed: {head.stderr.decode().strip()}"
-                )
-            commit_shas.update(
-                line.decode("ascii") for line in head.stdout.splitlines()
-            )
-        for commit_sha in sorted(commit_shas):
-            tree = subprocess.run(
-                ["git", "ls-tree", "-r", "--name-only", "-z", commit_sha],
-                cwd=repository,
-                env=environment,
-                capture_output=True,
-                check=False,
-            )
-            if tree.returncode != 0:
-                raise TrackingCheckError(
-                    f"git ls-tree failed: {tree.stderr.decode().strip()}"
-                )
-            raw_paths += b"\0" + tree.stdout
+        raw_paths += b"\0" + tree.stdout
     return sorted(
         {
             path.decode("utf-8", errors="surrogateescape")
