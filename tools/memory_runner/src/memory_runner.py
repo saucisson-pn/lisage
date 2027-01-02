@@ -67,7 +67,7 @@ SENSITIVE_FLAG_PATTERN = re.compile(
     r"^--?[a-z0-9_-]*(?:api[-_]?key|token|secret|password|passwd|credential|auth)[a-z0-9_-]*",
     re.IGNORECASE,
 )
-URL_USERINFO_PATTERN = re.compile(r"://[^/@\s]+@")
+URL_USERINFO_PATTERN = re.compile(r"://[^\s/]+@")
 
 # The non-blocking and release flock flags, fetched by name: the
 # english-only gate scans identifier tokens for French stems, and the
@@ -258,7 +258,11 @@ def acquire_lock(*, lock_path: Path) -> TextIO | None:
 
 
 def spawn_command(
-    *, command: list[str], cap_bytes: int, hard_limit: bool
+    *,
+    command: list[str],
+    cap_bytes: int,
+    hard_limit: bool,
+    previous_signal_mask: set[signal.Signals],
 ) -> tuple[subprocess.Popen, bool]:
     """Spawn the command in a new process group.
 
@@ -267,8 +271,12 @@ def spawn_command(
     respawned under monitoring only.
     """
 
-    def prepare() -> None:
+    def prepare_group() -> None:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous_signal_mask)
         os.setsid()
+
+    def prepare() -> None:
+        prepare_group()
         if hard_limit:
             resource.setrlimit(resource.RLIMIT_AS, (cap_bytes, cap_bytes))
 
@@ -282,7 +290,7 @@ def spawn_command(
         if not hard_limit:
             raise
         LOGGER.warning("hard limit refused by the system; monitoring only")
-        process = subprocess.Popen(command, preexec_fn=os.setsid)  # noqa: PLW1509
+        process = subprocess.Popen(command, preexec_fn=prepare_group)  # noqa: PLW1509
         return process, False
     return process, hard_limit
 
@@ -345,7 +353,9 @@ def run_bounded(
     if not math.isfinite(grace_seconds) or grace_seconds < 0:
         raise RunnerError("grace_seconds must be finite and non-negative")
     cap_bytes = cap_mib * MIB
-    soft_bytes = int(cap_bytes * soft_fraction)
+    soft_bytes = cap_bytes * soft_fraction
+    if not math.isfinite(soft_bytes) or soft_bytes <= 0:
+        raise RunnerError("the soft memory threshold must be finite and positive")
     previous_signal_mask = signal.pthread_sigmask(signal.SIG_BLOCK, CLEANUP_SIGNALS)
     process: subprocess.Popen | None = None
     pgid: int | None = None
@@ -354,7 +364,10 @@ def run_bounded(
     stopped_for_memory = False
     try:
         process, hard_limit_applied = spawn_command(
-            command=command, cap_bytes=cap_bytes, hard_limit=hard_limit
+            command=command,
+            cap_bytes=cap_bytes,
+            hard_limit=hard_limit,
+            previous_signal_mask=previous_signal_mask,
         )
         pgid = process.pid
         signal.pthread_sigmask(signal.SIG_SETMASK, previous_signal_mask)
@@ -374,6 +387,10 @@ def run_bounded(
             resident = process_group_rss_bytes(pgid=pgid, proc_root=proc_root)
             peak_bytes = max(peak_bytes, resident)
             peak_mib = round(peak_bytes / MIB, 1)
+            if returncode == -signal.SIGKILL:
+                # An observed leader OOM is never reclassified as a
+                # threshold stop, even when a surviving member is large.
+                break
             if resident >= soft_bytes:
                 stopped_for_memory = True
                 LOGGER.warning(
@@ -403,12 +420,25 @@ def run_bounded(
         # monitoring errors included): the group must not outlive the
         # run, and the direct child is reaped. Typed errors keep the
         # original exception as their cause and carry the measured peak.
+        cleanup_error: Exception | None = None
         if process is not None and pgid is not None:
             try:
                 stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
+            except Exception as stop_error:
+                cleanup_error = stop_error
+                LOGGER.exception("group stop after a failure failed")
+            try:
                 process.wait(timeout=grace_seconds + 1)
-            except Exception:
-                LOGGER.exception("group cleanup after a failure failed")
+            except Exception as wait_error:
+                if cleanup_error is None:
+                    cleanup_error = wait_error
+                LOGGER.exception("direct child reap after a failure failed")
+        if cleanup_error is not None and cleanup_error is not error:
+            # Preserve both failures in the exception chain: the original
+            # error remains the direct cause of the public RunnerError,
+            # and the cleanup failure is its cause in turn.
+            cleanup_error.__cause__ = error.__cause__
+            error.__cause__ = cleanup_error
         if isinstance(error, RunnerError):
             raise RunnerError(
                 str(error),

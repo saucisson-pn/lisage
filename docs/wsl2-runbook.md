@@ -85,23 +85,36 @@ CI runners are separate and do not inherit this machine's numbers.
   independently to each process before exec; it is not an aggregate
   group-RSS limit. When the system refuses it, the run continues under
   monitoring only and a `hard-limit-unavailable` event is recorded.
+  `RLIMIT_AS` limits virtual address space, not just RSS: a runtime
+  with a large virtual cage reservation (observed with Vibe/Oilpan's
+  CagedHeap) can abort under a 4 GiB limit while its RSS is below
+  100 MiB. Such workloads use the runner's `--no-hard-limit` mode and
+  remain under RSS monitoring; no hard-cap claim is made for them.
 - **Monitoring and clean stop**: the runner polls the group's resident
   memory; at the soft threshold (90% of the cap by default) it stops
   the group cleanly - SIGTERM, grace period, then SIGKILL - and exits
   with the distinct code 3, even when the group leader has just exited.
-  Polling is best-effort and can miss a short-lived spike between two
-  samples, including aggregate RSS across processes that each remain
-  below their own `RLIMIT_AS`; no strict aggregate cap is claimed.
-- **Child cleanup**: no process of the group may outlive a handled exit
-  - including recording or monitoring failures, where the group is
-  stopped best-effort and the direct child reaped before the error
-  propagates; survivors on the normal path are killed and an
-  `orphan-cleanup` event is recorded. `SIGTERM`, `SIGHUP`, and `SIGINT`
-  enter the same cleanup path and exit with `128 + signal number`.
-  `SIGKILL` cannot be caught in user space: an external supervisor must
-  kill the recorded process group after such a kill. The runner waits
-  for active members after `SIGKILL` and raises an error if any survive;
-  zombies are distinguished from live processes.
+  The threshold remains a finite positive float, so a tiny valid
+  fraction is never truncated to zero. Polling is best-effort and can
+  miss a short-lived spike between two samples, including aggregate RSS
+  across processes that each remain below their own `RLIMIT_AS`; no
+  strict aggregate cap is claimed.
+- **Child cleanup**: on a handled exit the runner signals the group,
+  waits for active members, and reaps the direct child even when group
+  cleanup itself fails. Survivors on the normal path are killed and an
+  `orphan-cleanup` event is recorded. If members survive or the direct
+  child cannot be reaped, the runner raises a typed error and preserves
+  both the original and cleanup failures in the exception chain; an
+  external supervisor is then required, so no unconditional
+  no-survivor claim is made after a cleanup failure. The child restores
+  the parent's original signal mask before exec, allowing its SIGTERM
+  handler to run during the grace period. `SIGTERM`, `SIGHUP`, and
+  `SIGINT` enter the same cleanup path and exit with
+  `128 + signal number`. `SIGKILL` cannot be caught in user space: an
+  external supervisor must kill the recorded process group after such
+  a kill. The runner waits for active members after `SIGKILL` and
+  raises an error if any survive; zombies are distinguished from live
+  processes.
 - **Campaign lock**: an exclusive `flock` on the default lock file
   (`$XDG_CACHE_HOME/lisage/memory-campaign.lock`, or
   `~/.cache/lisage/memory-campaign.lock`) refuses a second concurrent
@@ -115,7 +128,10 @@ CI runners are separate and do not inherit this machine's numbers.
   `.loop/memory-events.jsonl` (`start`, `completed`, `clean-stop`,
   `oom-suspected` when the group leader dies by SIGKILL,
   `orphan-cleanup`, `lock-refused`, `error` with `signal_number` for a
-  catchable signal). Every entry carries `schema_version: 1`; the
+  catchable signal). An observed leader SIGKILL takes precedence over
+  the memory-threshold branch, so a simultaneous high RSS sample cannot
+  hide the OOM event behind `clean-stop`. Every entry carries
+  `schema_version: 1`; the
   versioned reader rejects missing, boolean, and unknown versions.
   Every event carries the cap (`cap_mib`); events emitted once sampling
   has begun also carry the peak RSS (`peak_rss_mib`). A descendant OOM

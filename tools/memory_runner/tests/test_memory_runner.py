@@ -24,11 +24,13 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from memory_runner import (
+    CLEANUP_SIGNALS,
     DEFAULT_LOCK_FILE,
     EVENT_SCHEMA_VERSION,
     EXIT_LOCK_REFUSED,
     EXIT_MEMORY_STOP,
     EXIT_RUNNER_ERROR,
+    MIB,
     RunnerError,
     acquire_lock,
     default_cache_home,
@@ -40,6 +42,8 @@ from memory_runner import (
     read_events,
     redact_command,
     run_bounded,
+    spawn_command,
+    stop_group,
 )
 
 HOG_WITH_GRANDCHILD = (
@@ -141,6 +145,26 @@ class RunBoundedTest(unittest.TestCase):
         self.assertEqual(self.capture.fields_of("completed")["exit_code"], 0)
         self.assertTrue(self.capture.fields_of("start")["hard_limit"])
 
+    def test_tiny_positive_soft_fraction_does_not_stop_at_zero_rss(self) -> None:
+        process = mock.Mock()
+        process.pid = 4242
+        process.poll.return_value = 0
+        process.wait.return_value = 0
+        with (
+            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
+            mock.patch("memory_runner.process_group_rss_bytes", return_value=0),
+            mock.patch("memory_runner.process_group_members", return_value=[]),
+        ):
+            exit_code = run_bounded(
+                command=["fixture"],
+                cap_mib=256,
+                soft_fraction=1e-300,
+                hard_limit=False,
+                record_event=self.capture.record,
+            )
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(self.capture.names(), ["start", "completed"])
+
     def test_hard_limit_refuses_an_allocation_above_the_cap(self) -> None:
         exit_code = run_bounded(
             command=[sys.executable, "-c", FIXED_ALLOCATION],
@@ -193,6 +217,29 @@ class RunBoundedTest(unittest.TestCase):
         pgid = int(self.capture.fields_of("start")["pgid"])
         self.assert_group_empty(pgid=pgid)
 
+    def test_observed_leader_sigkill_records_oom_before_memory_threshold(self) -> None:
+        process = mock.Mock()
+        process.pid = 4242
+        process.poll.return_value = -signal.SIGKILL
+        process.wait.return_value = -signal.SIGKILL
+        with (
+            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
+            mock.patch("memory_runner.process_group_rss_bytes", return_value=64 * MIB),
+            mock.patch("memory_runner.process_group_members", return_value=[]),
+            mock.patch("memory_runner.stop_group") as stop,
+        ):
+            exit_code = run_bounded(
+                command=["fixture"],
+                cap_mib=64,
+                soft_fraction=0.5,
+                hard_limit=False,
+                record_event=self.capture.record,
+            )
+        self.assertEqual(exit_code, 128 + signal.SIGKILL)
+        self.assertIn("oom-suspected", self.capture.names())
+        self.assertNotIn("clean-stop", self.capture.names())
+        stop.assert_not_called()
+
     def test_orphan_cleanup_event_carries_the_measured_peak(self) -> None:
         exit_code = run_bounded(
             command=[sys.executable, "-c", PARENT_EXITS_WITH_SLEEP],
@@ -209,6 +256,49 @@ class RunBoundedTest(unittest.TestCase):
         self.assertGreaterEqual(cleanup["peak_rss_mib"], 0.0)
         pgid = int(self.capture.fields_of("start")["pgid"])
         self.assert_group_empty(pgid=pgid)
+
+
+class SpawnSignalMaskTest(unittest.TestCase):
+    """The exec'd workload receives the parent's original signal mask."""
+
+    def test_sigterm_runs_the_child_handler_instead_of_sigkill(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            workload = (
+                "import os, pathlib, signal, time\n"
+                f"root = pathlib.Path({str(root)!r})\n"
+                "def terminate(signum, frame):\n"
+                "    (root / 'terminated').write_text('yes')\n"
+                "    os._exit(0)\n"
+                "signal.signal(signal.SIGTERM, terminate)\n"
+                "(root / 'ready').write_text('yes')\n"
+                "time.sleep(30)\n"
+            )
+            previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, CLEANUP_SIGNALS)
+            process: subprocess.Popen | None = None
+            try:
+                process, _ = spawn_command(
+                    command=[sys.executable, "-c", workload],
+                    cap_bytes=256 * MIB,
+                    hard_limit=False,
+                    previous_signal_mask=previous_mask,
+                )
+                signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
+                deadline = time.monotonic() + 5.0
+                while not (root / "ready").exists() and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue((root / "ready").exists())
+                stop_group(pgid=process.pid, grace_seconds=0.2)
+                self.assertEqual(process.wait(timeout=5), 0)
+                self.assertTrue((root / "terminated").exists())
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
+                if process is not None and process.poll() is None:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait()
 
 
 class MainTest(unittest.TestCase):
@@ -532,6 +622,13 @@ class RedactionTest(unittest.TestCase):
         self.assertIn("plain", joined)
         self.assertEqual(redacted[1], "<redacted>")
 
+    def test_redact_command_hides_multi_at_url_userinfo(self) -> None:
+        redacted = redact_command(
+            command=["https://user@example:DUMMY_SECRET@example.invalid/repo"]
+        )
+        self.assertEqual(redacted, ["https://<redacted>@example.invalid/repo"])
+        self.assertNotIn("DUMMY_SECRET", " ".join(redacted))
+
     def test_redact_command_hides_equals_and_attached_flag_values(self) -> None:
         redacted = redact_command(
             command=[
@@ -600,6 +697,34 @@ class CleanupOnFailureTest(unittest.TestCase):
         self.assertIsNotNone(context.exception.peak_rss_mib)
         self.assertEqual(len(pgids), 1)
         self.assertTrue(group_is_empty_eventually(pgid=pgids[0]))
+
+    def test_cleanup_failure_still_reaps_and_preserves_both_causes(self) -> None:
+        process = mock.Mock()
+        process.pid = 4242
+        process.wait.return_value = 0
+
+        def failing_sink(event: str, fields: dict[str, object]) -> None:
+            raise OSError("record sink failed")
+
+        with (
+            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
+            mock.patch(
+                "memory_runner.stop_group",
+                side_effect=RunnerError("active processes survived"),
+            ),
+            self.assertRaises(RunnerError) as context,
+        ):
+            run_bounded(
+                command=["fixture"],
+                cap_mib=256,
+                hard_limit=False,
+                record_event=failing_sink,
+            )
+        process.wait.assert_called_once()
+        original = context.exception.__cause__
+        self.assertIsInstance(original, OSError)
+        self.assertIsInstance(original.__cause__, RunnerError)
+        self.assertEqual(str(original.__cause__), "active processes survived")
 
 
 class InputValidationTest(unittest.TestCase):
