@@ -28,6 +28,9 @@ STATUS_VOCABULARY = frozenset(
         "traced",
         "measured",
         "validated",
+        "covered",
+        "conditional",
+        "not-covered",
         "not-applicable",
     }
 )
@@ -35,8 +38,11 @@ STATUS_VOCABULARY = frozenset(
 # Statuses that claim completed work; their rows must carry real
 # evidence, not placeholder text.
 EVIDENCE_STATUSES = frozenset(
-    {"implemented", "tested", "traced", "measured", "validated"}
+    {"implemented", "tested", "traced", "measured", "validated", "covered"}
 )
+# Statuses that disclaim unconditional coverage must state their formal
+# justification and, for conditional/not-covered rows, its conditions.
+JUSTIFIED_STATUSES = frozenset({"conditional", "not-covered", "not-applicable"})
 # Placeholder stems, matched after removing case and every non-alphanumeric
 # character: punctuation, hyphenation, and spacing cannot disguise them.
 # The generic future-tense stem covers "to be proved", "to be verified",
@@ -54,11 +60,25 @@ PLACEHOLDER_MARKERS = (
     "nofallback",
     "notmeasured",
     "notcovered",
+    "notininitialscope",
+    "notintheinitialscope",
+    "outsideinitialscope",
+    "outsidetheinitialscope",
     "notimplemented",
     "notdone",
     "unknown",
 )
 PLACEHOLDER_EXACT_VALUES = frozenset({"na", "none", "null"})
+COVERAGE_DISCLAIMER_MARKERS = frozenset(
+    {
+        "notapplicable",
+        "notcovered",
+        "notininitialscope",
+        "notintheinitialscope",
+        "outsideinitialscope",
+        "outsidetheinitialscope",
+    }
+)
 MARKDOWN_COMMENT_PATTERN = re.compile(r"<!--.*?-->", re.DOTALL)
 CANONICAL_IDENTIFIER_PATTERN = re.compile(r"`([^`]+)`")
 INVISIBLE_CHARACTERS = ("\u200b", "\u200c", "\u200d", "\ufeff")
@@ -77,15 +97,18 @@ def clean_field_text(*, text: str) -> str:
     return cleaned.strip()
 
 
-def is_placeholder_text(*, text: str, allow_not_applicable: bool = False) -> bool:
-    """Whether a field still reads as provisional behind an evidence status."""
-    normalized = normalize_marker_text(text=text)
+def is_placeholder_text(*, text: str, allow_coverage_disclaimer: bool = False) -> bool:
+    """Whether a cleaned field still reads as provisional or negative evidence."""
+    cleaned = clean_field_text(text=text)
+    normalized = normalize_marker_text(text=cleaned)
     if not normalized or normalized in PLACEHOLDER_EXACT_VALUES:
+        return True
+    if normalized in COVERAGE_DISCLAIMER_MARKERS:
         return True
     return any(
         marker in normalized
         for marker in PLACEHOLDER_MARKERS
-        if not allow_not_applicable or marker != "notapplicable"
+        if not (allow_coverage_disclaimer and marker in COVERAGE_DISCLAIMER_MARKERS)
     )
 
 
@@ -150,7 +173,7 @@ def parse_matrix(*, path: Path, header_pattern: re.Pattern) -> list[MatrixRow]:
         path.read_text(encoding="utf-8").splitlines(), start=1
     ):
         header = header_pattern.match(line)
-        if line.startswith("## ") and header is None:
+        if line.lstrip().startswith("## ") and header is None:
             raise MatrixError(
                 f"{path}:{line_number}: malformed section header: {line!r}"
             )
@@ -224,14 +247,13 @@ def validate_rows(
                         f"{label}: status {status!r} but field {name!r} "
                         "still reads as a placeholder"
                     )
-        elif status == "not-applicable":
+        elif status in JUSTIFIED_STATUSES:
             justification = clean_field_text(text=row.fields.get("Justification", ""))
             if not justification or is_placeholder_text(
-                text=justification, allow_not_applicable=True
+                text=justification, allow_coverage_disclaimer=True
             ):
                 errors.append(
-                    f"{label}: not-applicable status requires a formal "
-                    "Justification field"
+                    f"{label}: {status} status requires a formal Justification field"
                 )
     return errors
 
@@ -273,10 +295,12 @@ def check_matrices(*, coverage_path: Path, reduction_path: Path) -> list[str]:
     for row in reduction_rows:
         family_field = row.fields.get("Family or controller", "")
         for identifier in CANONICAL_IDENTIFIER_PATTERN.findall(family_field):
-            if (
-                FAMILY_IDENTIFIER_PATTERN.match(identifier)
-                and identifier not in coverage_identifiers
-            ):
+            if not FAMILY_IDENTIFIER_PATTERN.match(identifier):
+                errors.append(
+                    f"{reduction_path}: row {row.identifier!r} carries "
+                    f"malformed family reference {identifier!r}"
+                )
+            elif identifier not in coverage_identifiers:
                 errors.append(
                     f"{reduction_path}: row {row.identifier!r} references "
                     f"{identifier!r} without a structural coverage row"
