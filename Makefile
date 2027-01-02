@@ -100,7 +100,7 @@ witnesses-check: ## Refuse any tracked path under .witnesses/ (docs/witnesses.md
 	$(UV) run python tools/witnesses/src/check_witness_tracking.py
 
 run-bounded: ## Run CMD under the bounded-memory runner: make run-bounded CAP_MIB=4096 CMD="..." (docs/wsl2-runbook.md).
-	$(UV) run python tools/memory_runner/src/memory_runner.py --cap-mib $(CAP_MIB) -- $(CMD)
+	$(UV) run python tools/memory_runner/src/memory_runner.py --cap-mib "$$CAP_MIB" --command-string "$$CMD"
 
 clean: ## Remove caches, build outputs and gate run records.
 	rm -rf .pytest_cache .mypy_cache .ruff_cache .mutmut-cache htmlcov \

@@ -29,6 +29,7 @@ from memory_runner import (
     RunnerError,
     acquire_lock,
     main,
+    parse_command,
     process_group_members,
     process_group_rss_bytes,
     redact_command,
@@ -244,6 +245,23 @@ class MainTest(unittest.TestCase):
         ]
         self.assertEqual([entry["event"] for entry in recorded], ["start", "completed"])
 
+    def test_command_string_does_not_execute_shell_operators(self) -> None:
+        escaped = self.root / "escaped"
+        exit_code = main(
+            arguments=[
+                "--cap-mib",
+                "256",
+                "--lock-file",
+                str(self.lock_file),
+                "--record-file",
+                str(self.record_file),
+                "--command-string",
+                f"sleep 0.01; touch {escaped}",
+            ]
+        )
+        self.assertNotEqual(exit_code, 0)
+        self.assertFalse(escaped.exists())
+
     def test_refuses_a_second_concurrent_process(self) -> None:
         # The lock is held by another PROCESS, not just another handle:
         # a live bounded run of a slow command, then a second invocation.
@@ -366,6 +384,32 @@ class ContractTest(unittest.TestCase):
 
     def test_default_lock_file_is_machine_wide(self) -> None:
         self.assertTrue(DEFAULT_LOCK_FILE.is_absolute())
+
+    def test_usage_errors_use_the_runner_error_exit_code(self) -> None:
+        for arguments in (
+            [],
+            ["--cap-mib", "256 --no-hard-limit", "--", "pass"],
+            ["--cap-mib", "256"],
+        ):
+            with self.subTest(arguments=arguments):
+                with self.assertRaises(SystemExit) as context:
+                    main(arguments=arguments)
+                self.assertEqual(context.exception.code, EXIT_RUNNER_ERROR)
+
+    def test_command_string_preserves_quoted_arguments(self) -> None:
+        command = parse_command(arguments=[], command_string="prog 'two words' plain")
+        self.assertEqual(command, ["prog", "two words", "plain"])
+
+    def test_command_string_rejects_mixed_or_empty_commands(self) -> None:
+        for arguments, command_string in (
+            (["--", "prog"], "other"),
+            ([], "  "),
+        ):
+            with (
+                self.subTest(arguments=arguments, command_string=command_string),
+                self.assertRaises(RunnerError),
+            ):
+                parse_command(arguments=arguments, command_string=command_string)
 
 
 class RedactionTest(unittest.TestCase):

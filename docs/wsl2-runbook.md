@@ -62,7 +62,15 @@ after any host configuration change):
 ## The bounded runner
 
 `tools/memory_runner/src/memory_runner.py` (stdlib only) implements the
-safeguards; `make run-bounded CAP_MIB=<n> CMD=<command>` wraps it.
+safeguards; `make run-bounded CAP_MIB=<n> CMD=<command>` wraps it. The
+Make target passes both values as quoted environment-backed arguments;
+`CMD` is split with `shlex` and executed directly, never through a
+shell, so shell control operators cannot escape the runner. Invalid or
+missing invocation values make the runner exit with code 4, distinct
+from lock refusal (code 2) and memory stop (code 3). These are runner
+codes: GNU make maps every recipe failure to its own generic status 2
+and prints the runner code in its diagnostic, so make consumers use the
+event record, not make's status, to distinguish failure classes.
 
 - **Process group**: the command runs in its own process group; memory
   is summed over the whole group (children included) from `/proc`.

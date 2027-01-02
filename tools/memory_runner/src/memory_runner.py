@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import resource
+import shlex
 import signal
 import subprocess
 import sys
@@ -24,7 +25,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from types import FrameType
-from typing import TextIO
+from typing import NoReturn, TextIO
 
 LOGGER = logging.getLogger(__name__)
 
@@ -85,6 +86,15 @@ class RunnerError(Exception):
         self.signal_number = signal_number
 
 
+class RunnerArgumentParser(argparse.ArgumentParser):
+    """Keep command-line usage errors distinct from lock refusal."""
+
+    def error(self, message: str) -> NoReturn:
+        """Exit with the runner-error code instead of argparse's code 2."""
+        self.print_usage(sys.stderr)
+        self.exit(EXIT_RUNNER_ERROR, f"{self.prog}: error: {message}\n")
+
+
 def handle_cleanup_signal(signum: int, frame: FrameType | None, /) -> None:
     """Raise a typed error from a signal callback invoked positionally."""
     raise RunnerError(f"received signal {signum}", signal_number=signum)
@@ -120,6 +130,24 @@ def redact_command(*, command: list[str]) -> list[str]:
         else:
             redacted.append(redact_text(text=argument))
     return redacted
+
+
+def parse_command(*, arguments: list[str], command_string: str | None) -> list[str]:
+    """Parse direct argv or one Make CMD string without invoking a shell."""
+    if command_string is not None:
+        if arguments:
+            raise RunnerError("use either --command-string or positional arguments")
+        try:
+            command = shlex.split(command_string)
+        except ValueError as error:
+            raise RunnerError(f"invalid command string: {error}") from error
+    else:
+        command = list(arguments)
+        if command and command[0] == "--":
+            command = command[1:]
+    if not command:
+        raise RunnerError("no command given (use -- <command> or --command-string)")
+    return command
 
 
 def process_group_members(*, pgid: int, proc_root: Path = Path("/proc")) -> list[int]:
@@ -337,7 +365,7 @@ def run_bounded(
 
 def main(*, arguments: list[str] | None = None) -> int:
     """Entry point: run one command under the bounded-memory contract."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = RunnerArgumentParser(description=__doc__)
     parser.add_argument("--cap-mib", type=int, required=True)
     parser.add_argument("--lock-file", type=Path, default=DEFAULT_LOCK_FILE)
     parser.add_argument("--record-file", type=Path, default=DEFAULT_RECORD_FILE)
@@ -347,13 +375,16 @@ def main(*, arguments: list[str] | None = None) -> int:
     parser.add_argument("--soft-fraction", type=float, default=DEFAULT_SOFT_FRACTION)
     parser.add_argument("--grace-seconds", type=float, default=DEFAULT_GRACE_SECONDS)
     parser.add_argument("--no-hard-limit", action="store_true")
+    parser.add_argument("--command-string")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     parsed = parser.parse_args(arguments)
-    command = list(parsed.command)
-    if command and command[0] == "--":
-        command = command[1:]
-    if not command:
-        parser.error("no command given (use -- <command>)")
+    try:
+        command = parse_command(
+            arguments=list(parsed.command),
+            command_string=parsed.command_string,
+        )
+    except RunnerError as error:
+        parser.error(str(error))
     if parsed.cap_mib <= 0:
         parser.error("--cap-mib must be positive")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
