@@ -17,7 +17,10 @@ are presented to the human in the G1 package (after M1, without
 blocking M2).
 
 Status vocabulary: `to-be-specified`, `implemented`, `tested`,
-`traced`, `measured`, `validated`, `not-applicable`.
+`traced`, `measured`, `validated`, `covered`, `conditional`,
+`not-covered`, `not-applicable`. `covered` requires real evidence in
+every required field; `conditional`, `not-covered`, and
+`not-applicable` require a formal `Justification` field.
 
 The initial rows are the candidate reductions of the roadmap section
 3.2 (sharing, collapse, generalized default, absorption, section,

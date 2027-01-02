@@ -13,11 +13,21 @@ the requirement. In prose, every family mention pairs its full name
 with its canonical identifier; code uses the canonical identifier.
 
 Status vocabulary: `to-be-specified`, `implemented`, `tested`,
-`traced`, `measured`, `validated`, `not-applicable`.
+`traced`, `measured`, `validated`, `covered`, `conditional`,
+`not-covered`, `not-applicable`. `covered` claims completed coverage
+and requires real evidence in every required field. `conditional`,
+`not-covered`, and `not-applicable` require a formal `Justification`
+field; for the six sourced extension counterexamples, `not-covered`
+records their current coverage state and the justification names the
+precise extension and proof that would reopen them.
 
 The rows and their evidence are presented to the human in the G1
 package (after M1, without blocking M2); a family claimed as covered
 without its four properties blocks that claim, not independent merges.
+Each sourced counterexample names its primary source, its structural
+and semantic oracles, and its covered/conditional/not-covered state;
+the roadmap section 4.4 case is the initial oracle, not a claim that
+the extension is implemented.
 
 ## Family: binary decision diagram (`bdd__reference_to_be_verified`)
 
@@ -127,9 +137,16 @@ without its four properties blocks that claim, not independent merges.
 - **Contexts**: not in the initial scope - edge labels.
 - **Source**: verified founding reference - Babar et al., TACAS 2019,
   https://par.nsf.gov/servlets/purl/10128966
-- **Counterexample**: sourced counterexample catalog entry (roadmap
-  section 3.3); the M5 replay covers the q_H0/q_L0 node creation.
-- **Status**: to-be-specified
+- **Counterexample**: roadmap section 4.4.1 and Babar et al., algorithm
+  1 and figure 3. Structural oracle: eliminating q must create q_H0 and
+  q_L0 with the specified successors and preserve every incoming-arc
+  rule; direct deletion is the negative case. Semantic oracle: the
+  skipped-level denotation before and after reduction is identical.
+- **Status**: not-covered
+- **Justification**: outside the initial scope by owner ruling; reopen
+  in the M0/M5 bounded feasibility record only with node creation,
+  incoming-arc context, reconstruction, termination, confluence, and
+  canonicity evidence for this exact case.
 
 ## Family: tagged binary decision diagram (`tbdd__vandijk2017`)
 
@@ -143,9 +160,16 @@ without its four properties blocks that claim, not independent merges.
 - **Contexts**: not in the initial scope - node tags.
 - **Source**: verified founding reference - van Dijk et al., FMCAD
   2017, https://www.cda.cit.tum.de/files/eda/2017_fmcad_tagged_bdds.pdf
-- **Counterexample**: sourced counterexample catalog entry (roadmap
-  section 3.3); the M5 replay covers the marker.
-- **Status**: to-be-specified
+- **Counterexample**: roadmap section 4.4.2 and van Dijk et al.,
+  algorithm 1. Structural oracle: FoaNode(x1,L,0,x2) finds or inserts
+  the marker at x2 whose two children are both L when tag(L) differs
+  from x2; deleting that marker is the negative case. Semantic oracle:
+  the tag and skipped-variable interpretation are preserved.
+- **Status**: not-covered
+- **Justification**: outside the initial scope by owner ruling; reopen
+  in the M0/M5 bounded feasibility record only with tagged bottom-up
+  construction, exact marker preservation, reconstruction, and
+  canonicity evidence for this exact case.
 
 ## Family: chain-reduced ordered binary decision diagram (`cbdd__bryant2018`)
 
@@ -160,9 +184,17 @@ without its four properties blocks that claim, not independent merges.
 - **Contexts**: not in the initial scope - chains and intervals.
 - **Source**: verified founding reference - Bryant, TACAS 2018,
   https://www.cs.cmu.edu/~bryant/pubdir/tacas18.pdf
-- **Counterexample**: sourced counterexample catalog entry (roadmap
-  section 3.3); the M5 replay covers the pair-to-interval conversion.
-- **Status**: to-be-specified
+- **Counterexample**: roadmap section 4.4.3 and Bryant's TACAS 2018
+  reduction rule. Structural oracle: the OR-chain pair
+  <1:2 -> g,v> and <3:3 -> g,f> becomes the new interval node
+  <1:3 -> g,f>; neither R-transparent nor R-share can construct it.
+  Semantic oracle: the reconstructed chain has the identical
+  denotation.
+- **Status**: not-covered
+- **Justification**: outside the initial scope by owner ruling; reopen
+  in the M0/M5 bounded feasibility record only with an explicit
+  multi-node rewrite, interval descriptors, reconstruction, and
+  semantic-preservation evidence for this exact case.
 
 ## Family: chain-reduced zero-suppressed binary decision diagram (`czdd__bryant2018`)
 
@@ -178,9 +210,17 @@ without its four properties blocks that claim, not independent merges.
   zero-suppressed terminals.
 - **Source**: verified founding reference - Bryant, TACAS 2018,
   https://www.cs.cmu.edu/~bryant/pubdir/tacas18.pdf
-- **Counterexample**: sourced counterexample catalog entry (roadmap
-  section 3.3); the M5 replay covers the pair-to-interval conversion.
-- **Status**: to-be-specified
+- **Counterexample**: roadmap section 4.4.4 and Bryant's TACAS 2018
+  reduction rule. Structural oracle: the DON'T-CARE-chain pair
+  <1:2 -> v,v> and <3:3 -> g,f> becomes <1:3 -> g,f>; deleting the
+  unanimous first node alone never constructs that interval node.
+  Semantic oracle: zero-chain skipped-level semantics and
+  reconstructibility are preserved.
+- **Status**: not-covered
+- **Justification**: outside the initial scope by owner ruling; reopen
+  in the M0/M5 bounded feasibility record only with a DON'T-CARE-chain
+  rewrite, interval descriptors, zero-chain context, and
+  reconstructibility evidence for this exact case.
 
 ## Family: sentential decision diagram (`sdd__darwiche2011`)
 
@@ -196,9 +236,16 @@ without its four properties blocks that claim, not independent merges.
 - **Contexts**: not in the initial scope - vtree.
 - **Source**: verified founding reference - Darwiche, IJCAI 2011,
   https://www.ijcai.org/Proceedings/11/Papers/143.pdf
-- **Counterexample**: sourced counterexample catalog entry (roadmap
-  section 3.3); the M5 replay covers prime/sub and new prime.
-- **Status**: to-be-specified
+- **Counterexample**: roadmap section 4.4.5 and Darwiche, definitions
+  1 and 8. Structural oracle: prime/sub pairs are explicit and
+  compression replaces {(A,B),(not A,B)} with the newly constructed
+  prime (A or not A,B) = (top,B), then prunes it to B. Semantic oracle:
+  both decompositions denote f = B under the same vtree.
+- **Status**: not-covered
+- **Justification**: outside the initial scope by owner ruling; reopen
+  in the M0/M5 bounded feasibility record only with prime/sub structure,
+  vtree context, constructive Apply/compression, reconstructibility,
+  and canonicity evidence for this exact case.
 
 ## Family: probabilistic sentential decision diagram (`psdd__kisa2014`)
 
@@ -218,7 +265,16 @@ without its four properties blocks that claim, not independent merges.
   probabilities.
 - **Source**: verified founding reference - Kisa et al., KR 2014,
   https://cdn.aaai.org/ocs/8005/8005-36908-1-PB.pdf
-- **Counterexample**: sourced counterexample catalog entry (roadmap
-  section 3.3); the M5 replay covers triples, normalization, contexts,
-  distributions, and theta_i = 0 separately.
-- **Status**: to-be-specified
+- **Counterexample**: roadmap section 4.4.6 and Kisa et al.,
+  definitions 1-3, theorem 10, and corollary 4. Structural oracle:
+  prime/sub/weight triples, vtree, normalization (sum theta_i = 1 and
+  theta_i = 0 exactly when s_i is false), and contexts are explicit;
+  compression compares distinct subdistributions rather than only
+  logical bases. Semantic oracle: every rewrite preserves the root
+  distribution in each realizable context, including theta_i = 0.
+- **Status**: not-covered
+- **Justification**: outside the initial scope by owner ruling; reopen
+  in the M0/M5 bounded feasibility record only with triples,
+  parameters, normalization, context preservation, distribution
+  equality, and a separate canonical-compression analysis for these
+  exact cases.
