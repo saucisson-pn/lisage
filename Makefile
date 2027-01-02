@@ -6,6 +6,7 @@
 
 UV := uv
 GABARIT := $(UV) run gabarit
+unexport CMD CAP_MIB
 DAY_TAG := daily-$(shell date +%F)
 PARENT ?= ..
 
@@ -98,7 +99,6 @@ matrices-check: ## Validate the normative coverage matrices (docs/coverage/, ame
 witnesses-check: ## Refuse any tracked path under .witnesses/ (docs/witnesses.md, amendment 2.2.7).
 	$(UV) run python tools/witnesses/src/check_witness_tracking.py
 
-unexport CMD CAP_MIB
 run-bounded: ## Run CMD under the bounded-memory runner: make run-bounded CAP_MIB=768 CMD="..." (docs/wsl2-runbook.md).
 	$(UV) run python tools/memory_runner.py --cap-mib '$(subst ','\'',$(value CAP_MIB))' --command-string '$(subst ','\'',$(value CMD))'
 
