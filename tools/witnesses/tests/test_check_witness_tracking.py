@@ -122,13 +122,20 @@ class MainTest(unittest.TestCase):
         self.assertEqual(exit_code, 1)
         self.assertIn("not gitignored", stderr)
 
-    def test_fails_closed_when_only_the_probe_path_is_ignored(self) -> None:
+    def test_fails_closed_when_only_fixed_file_paths_are_ignored(self) -> None:
         repository = self.root / "narrow-ignore"
-        make_repository(directory=repository, gitignore=".witnesses/.ignore-probe\n")
+        make_repository(
+            directory=repository,
+            gitignore=(
+                ".witnesses/.ignore-probe\n"
+                ".witnesses/libsdd/sdd.c\n"
+                ".witnesses/sylvan/src/lib.rs\n"
+            ),
+        )
         exit_code, _, stderr = self.run_main(repository=repository)
         self.assertEqual(exit_code, 1)
         self.assertIn("not gitignored", stderr)
-        self.assertIn("libsdd/sdd.c", stderr)
+        self.assertIn("probe .witnesses/", stderr)
 
     def test_detects_quoted_tracked_paths(self) -> None:
         # Regression: line-oriented `git ls-files` quotes unusual paths

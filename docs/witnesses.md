@@ -32,8 +32,10 @@ it clones each manifest entry into `.witnesses/<name>`, checks out the
 pinned commit, and verifies that the path is the clone's own root, that
 its `origin` URL and checked-out commit match the manifest. Re-running
 it over an existing clone re-verifies all three instead of re-cloning;
-parent-repository discovery, symbolic-link roots, and duplicate manifest
-names are refused.
+parent-repository discovery, symbolic-link roots or target parents, and
+duplicate manifest names are refused. Manifest validation requires all
+four identities - libsdd, Sylvan, OxiDD, and pnmc - so deleting a pin is
+a hard error.
 A mismatch is a hard error, never a silent update: pins change only
 through a pull request that edits the manifest.
 
@@ -67,8 +69,10 @@ Any result that depends on a local patch not replayable that way is
 
 - CI runs `tools/witnesses/src/check_witness_tracking.py`, which fails
   if any path under `.witnesses/` appears in `git ls-files` and probes
-  both the ignore marker and a real nested clone path (fail-closed: the
-  control errors when it cannot run or the directory is not ignored).
+  the `.witnesses/` directory itself with `git check-ignore --no-index`;
+  file-specific ignore rules cannot satisfy that directory probe
+  (fail-closed: the control errors when it cannot run or the directory
+  is not ignored).
 - The review checklist (docs/rules.md, section 7) judges the
   provenance of every added file.
 - The experimental review pass (roadmap amendment 2.2.2) re-checks

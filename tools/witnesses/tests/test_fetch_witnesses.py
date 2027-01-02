@@ -12,15 +12,18 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from fetch_witnesses import (
+    REQUIRED_WITNESS_NAMES,
     WitnessError,
     fetch_witness,
     fetch_witnesses,
     load_manifest,
     redact_url,
+    verify_clone,
 )
 from fetch_witnesses import run_git as tool_run_git
 
@@ -84,7 +87,9 @@ class LoadManifestTest(unittest.TestCase):
                 f"sylvan https://example.invalid/sylvan {second}\n"
             )
         )
-        witnesses = load_manifest(manifest_path=self.manifest)
+        witnesses = load_manifest(
+            manifest_path=self.manifest, required_names=frozenset()
+        )
         self.assertEqual([witness.name for witness in witnesses], ["libsdd", "sylvan"])
         self.assertEqual(witnesses[0].commit, first)
         self.assertEqual(witnesses[1].url, "https://example.invalid/sylvan")
@@ -98,12 +103,12 @@ class LoadManifestTest(unittest.TestCase):
             )
         )
         with self.assertRaisesRegex(WitnessError, "duplicate witness name"):
-            load_manifest(manifest_path=self.manifest)
+            load_manifest(manifest_path=self.manifest, required_names=frozenset())
 
     def test_rejects_a_line_with_wrong_field_count(self) -> None:
         self.write_manifest(content="libsdd https://example.invalid/libsdd\n")
         with self.assertRaises(WitnessError):
-            load_manifest(manifest_path=self.manifest)
+            load_manifest(manifest_path=self.manifest, required_names=frozenset())
 
     def test_manifest_errors_redact_url_credentials(self) -> None:
         self.write_manifest(
@@ -112,7 +117,7 @@ class LoadManifestTest(unittest.TestCase):
             )
         )
         with self.assertRaises(WitnessError) as context:
-            load_manifest(manifest_path=self.manifest)
+            load_manifest(manifest_path=self.manifest, required_names=frozenset())
         message = str(context.exception)
         self.assertNotIn("DUMMY_SECRET", message)
         self.assertIn("<redacted>", message)
@@ -120,12 +125,31 @@ class LoadManifestTest(unittest.TestCase):
     def test_rejects_a_malformed_commit(self) -> None:
         self.write_manifest(content="libsdd https://example.invalid/libsdd abc123\n")
         with self.assertRaises(WitnessError):
-            load_manifest(manifest_path=self.manifest)
+            load_manifest(manifest_path=self.manifest, required_names=frozenset())
 
     def test_rejects_an_empty_manifest(self) -> None:
         self.write_manifest(content="# only a comment\n\n")
         with self.assertRaises(WitnessError):
+            load_manifest(manifest_path=self.manifest, required_names=frozenset())
+
+    def test_default_manifest_validation_requires_every_pinned_witness(self) -> None:
+        commit = "a" * 40
+        self.write_manifest(
+            content=(
+                f"libsdd https://example.invalid/libsdd {commit}\n"
+                f"sylvan https://example.invalid/sylvan {commit}\n"
+                f"oxidd https://example.invalid/oxidd {commit}\n"
+            )
+        )
+        with self.assertRaisesRegex(WitnessError, "pnmc"):
             load_manifest(manifest_path=self.manifest)
+
+    def test_real_manifest_contains_all_four_required_pins(self) -> None:
+        manifest = Path(__file__).resolve().parents[1] / "witnesses-manifest.txt"
+        witnesses = load_manifest(manifest_path=manifest)
+        self.assertEqual(
+            {witness.name for witness in witnesses}, REQUIRED_WITNESS_NAMES
+        )
 
 
 class FetchWitnessesTest(unittest.TestCase):
@@ -152,8 +176,15 @@ class FetchWitnessesTest(unittest.TestCase):
         )
         self.assertNotEqual(self.first_commit, second_commit)
         self.write_manifest(commit=self.first_commit)
-        paths = fetch_witnesses(
-            manifest_path=self.manifest, target_directory=self.target
+        with mock.patch("fetch_witnesses.verify_clone", wraps=verify_clone) as verified:
+            paths = fetch_witnesses(
+                manifest_path=self.manifest,
+                target_directory=self.target,
+                required_names=frozenset({"fixture"}),
+            )
+        verified.assert_called_once()
+        self.assertEqual(
+            verified.call_args.kwargs["repository"], self.target / "fixture"
         )
         clone = paths[0]
         self.assertEqual(clone, self.target / "fixture")
@@ -162,11 +193,17 @@ class FetchWitnessesTest(unittest.TestCase):
 
     def test_reverifies_an_existing_clone_without_recloning(self) -> None:
         self.write_manifest(commit=self.first_commit)
-        fetch_witnesses(manifest_path=self.manifest, target_directory=self.target)
+        fetch_witnesses(
+            manifest_path=self.manifest,
+            target_directory=self.target,
+            required_names=frozenset({"fixture"}),
+        )
         marker = self.target / "fixture" / "local-marker.txt"
         marker.write_text("local build artifact\n", encoding="utf-8")
         paths = fetch_witnesses(
-            manifest_path=self.manifest, target_directory=self.target
+            manifest_path=self.manifest,
+            target_directory=self.target,
+            required_names=frozenset({"fixture"}),
         )
         self.assertEqual(paths[0], self.target / "fixture")
         self.assertTrue(marker.exists())
@@ -176,28 +213,59 @@ class FetchWitnessesTest(unittest.TestCase):
         (self.target / "fixture").mkdir()
         self.write_manifest(commit=outer_commit)
         with self.assertRaisesRegex(WitnessError, "not the root of its own clone"):
-            fetch_witnesses(manifest_path=self.manifest, target_directory=self.target)
+            fetch_witnesses(
+                manifest_path=self.manifest,
+                target_directory=self.target,
+                required_names=frozenset({"fixture"}),
+            )
 
     def test_rejects_a_symlinked_clone_root(self) -> None:
         self.write_manifest(commit=self.first_commit)
         outside_target = self.root / "outside"
         paths = fetch_witnesses(
-            manifest_path=self.manifest, target_directory=outside_target
+            manifest_path=self.manifest,
+            target_directory=outside_target,
+            required_names=frozenset({"fixture"}),
         )
         self.target.mkdir()
         (self.target / "fixture").symlink_to(paths[0], target_is_directory=True)
-        with self.assertRaisesRegex(WitnessError, "not the root of its own clone"):
-            fetch_witnesses(manifest_path=self.manifest, target_directory=self.target)
+        with self.assertRaisesRegex(WitnessError, "must not be a symlink"):
+            fetch_witnesses(
+                manifest_path=self.manifest,
+                target_directory=self.target,
+                required_names=frozenset({"fixture"}),
+            )
+
+    def test_rejects_a_symlinked_target_before_cloning(self) -> None:
+        self.write_manifest(commit=self.first_commit)
+        outside = self.root / "outside"
+        outside.mkdir()
+        self.target.symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(WitnessError, "must not contain symlinks"):
+            fetch_witnesses(
+                manifest_path=self.manifest,
+                target_directory=self.target,
+                required_names=frozenset({"fixture"}),
+            )
+        self.assertFalse((outside / "fixture").exists())
 
     def test_rejects_an_existing_clone_with_the_wrong_origin_url(self) -> None:
         self.write_manifest(commit=self.first_commit)
-        fetch_witnesses(manifest_path=self.manifest, target_directory=self.target)
+        fetch_witnesses(
+            manifest_path=self.manifest,
+            target_directory=self.target,
+            required_names=frozenset({"fixture"}),
+        )
         self.manifest.write_text(
             f"fixture https://example.invalid/wrong {self.first_commit}\n",
             encoding="utf-8",
         )
         with self.assertRaisesRegex(WitnessError, "origin URL"):
-            fetch_witnesses(manifest_path=self.manifest, target_directory=self.target)
+            fetch_witnesses(
+                manifest_path=self.manifest,
+                target_directory=self.target,
+                required_names=frozenset({"fixture"}),
+            )
 
     def test_rejects_an_existing_clone_on_the_wrong_commit(self) -> None:
         second_commit = commit_file(
@@ -207,16 +275,26 @@ class FetchWitnessesTest(unittest.TestCase):
             message="second",
         )
         self.write_manifest(commit=self.first_commit)
-        fetch_witnesses(manifest_path=self.manifest, target_directory=self.target)
+        fetch_witnesses(
+            manifest_path=self.manifest,
+            target_directory=self.target,
+            required_names=frozenset({"fixture"}),
+        )
         self.write_manifest(commit=second_commit)
         with self.assertRaises(WitnessError):
-            fetch_witnesses(manifest_path=self.manifest, target_directory=self.target)
+            fetch_witnesses(
+                manifest_path=self.manifest,
+                target_directory=self.target,
+                required_names=frozenset({"fixture"}),
+            )
 
     def test_rejects_a_pin_the_origin_does_not_have(self) -> None:
         self.write_manifest(commit="0" * 40)
         with self.assertRaises(WitnessError):
             fetch_witness(
-                witness=load_manifest(manifest_path=self.manifest)[0],
+                witness=load_manifest(
+                    manifest_path=self.manifest, required_names=frozenset()
+                )[0],
                 target_directory=self.target,
             )
 
@@ -226,7 +304,7 @@ class FetchWitnessesTest(unittest.TestCase):
                 f"{name} {self.origin} {'a' * 40}\n", encoding="utf-8"
             )
             with self.assertRaises(WitnessError, msg=name):
-                load_manifest(manifest_path=self.manifest)
+                load_manifest(manifest_path=self.manifest, required_names=frozenset())
 
 
 class RedactionTest(unittest.TestCase):
@@ -241,6 +319,13 @@ class RedactionTest(unittest.TestCase):
             redact_url(url="https://example.invalid/repo"),
             "https://example.invalid/repo",
         )
+
+    def test_redact_url_strips_multi_at_userinfo(self) -> None:
+        redacted = redact_url(
+            url="https://user@example:DUMMY_SECRET@example.invalid/repo"
+        )
+        self.assertEqual(redacted, "https://<redacted>@example.invalid/repo")
+        self.assertNotIn("DUMMY_SECRET", redacted)
 
     def test_clone_errors_redact_credentials(self) -> None:
         # Port 1 on loopback refuses the connection immediately: the

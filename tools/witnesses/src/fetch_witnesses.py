@@ -28,9 +28,10 @@ HEX_DIGITS = frozenset("0123456789abcdef")
 # absolute paths - a manifest entry can never escape the target
 # directory (path traversal through `../` or `/` is refused).
 NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+REQUIRED_WITNESS_NAMES = frozenset({"libsdd", "sylvan", "oxidd", "pnmc"})
 # Credentials embedded in a URL (userinfo) are redacted everywhere the
 # URL is logged or printed: no secret ever appears in an error.
-URL_USERINFO_PATTERN = re.compile(r"://[^/@\s]+@")
+URL_USERINFO_PATTERN = re.compile(r"://[^\s/]+@")
 
 
 class WitnessError(Exception):
@@ -51,8 +52,10 @@ def redact_url(*, url: str) -> str:
     return URL_USERINFO_PATTERN.sub("://<redacted>@", url)
 
 
-def load_manifest(*, manifest_path: Path) -> list[Witness]:
-    """Parse the manifest; raise WitnessError on a malformed line."""
+def load_manifest(
+    *, manifest_path: Path, required_names: frozenset[str] = REQUIRED_WITNESS_NAMES
+) -> list[Witness]:
+    """Parse the manifest and require every requested witness identity."""
     witnesses: list[Witness] = []
     names: set[str] = set()
     lines = manifest_path.read_text(encoding="utf-8").splitlines()
@@ -85,6 +88,12 @@ def load_manifest(*, manifest_path: Path) -> list[Witness]:
         witnesses.append(Witness(name=name, url=url, commit=commit))
     if not witnesses:
         raise WitnessError(f"{manifest_path}: no witness entry found")
+    missing = required_names - names
+    if missing:
+        raise WitnessError(
+            f"{manifest_path}: missing required witness entries: "
+            + ", ".join(sorted(missing))
+        )
     return witnesses
 
 
@@ -144,9 +153,21 @@ def verify_clone(*, witness: Witness, repository: Path) -> None:
         )
 
 
+def verify_target_directory(*, target_directory: Path) -> None:
+    """Refuse a target root or parent that resolves through a symlink."""
+    absolute = Path(os.path.abspath(target_directory))
+    if target_directory.is_symlink() or absolute.resolve() != absolute:
+        raise WitnessError(
+            f"witness target directory {target_directory} must not contain symlinks"
+        )
+
+
 def fetch_witness(*, witness: Witness, target_directory: Path) -> Path:
     """Clone or re-verify one witness; return its local clone path."""
+    verify_target_directory(target_directory=target_directory)
     destination = target_directory / witness.name
+    if destination.is_symlink():
+        raise WitnessError(f"witness clone root {destination} must not be a symlink")
     if destination.exists():
         LOGGER.debug("verifying existing clone", extra={"witness": witness.name})
         verify_clone(witness=witness, repository=destination)
@@ -162,9 +183,16 @@ def fetch_witness(*, witness: Witness, target_directory: Path) -> Path:
     return destination
 
 
-def fetch_witnesses(*, manifest_path: Path, target_directory: Path) -> list[Path]:
+def fetch_witnesses(
+    *,
+    manifest_path: Path,
+    target_directory: Path,
+    required_names: frozenset[str] = REQUIRED_WITNESS_NAMES,
+) -> list[Path]:
     """Fetch every manifest entry; return the local clone paths."""
-    witnesses = load_manifest(manifest_path=manifest_path)
+    witnesses = load_manifest(
+        manifest_path=manifest_path, required_names=required_names
+    )
     return [
         fetch_witness(witness=witness, target_directory=target_directory)
         for witness in witnesses

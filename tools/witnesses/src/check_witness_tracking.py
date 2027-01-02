@@ -14,11 +14,9 @@ from collections.abc import Iterable
 from pathlib import Path
 
 WITNESS_DIRECTORY = ".witnesses"
-# A probe path UNDER the directory: `git check-ignore` cannot match a
-# directory pattern (trailing slash) against the bare directory name
-# when the directory does not exist yet, but it matches any path below.
-IGNORE_PROBE = f"{WITNESS_DIRECTORY}/.ignore-probe"
-NESTED_IGNORE_PROBE = f"{WITNESS_DIRECTORY}/libsdd/sdd.c"
+# The trailing slash asks Git about the directory itself, even when it
+# does not exist. File-specific ignore rules cannot satisfy this probe.
+IGNORE_PROBE = f"{WITNESS_DIRECTORY}/"
 
 
 class TrackingCheckError(Exception):
@@ -61,19 +59,19 @@ def list_tracked_paths(*, repository: Path) -> list[str]:
 
 
 def require_witness_directory_ignored(*, repository: Path) -> None:
-    """Raise TrackingCheckError unless real witness clone paths are ignored."""
-    for probe in (IGNORE_PROBE, NESTED_IGNORE_PROBE):
-        completed = subprocess.run(
-            ["git", "check-ignore", "--no-index", probe],
-            cwd=repository,
-            capture_output=True,
-            text=True,
-            check=False,
+    """Raise TrackingCheckError unless the whole witness directory is ignored."""
+    completed = subprocess.run(
+        ["git", "check-ignore", "--no-index", IGNORE_PROBE],
+        cwd=repository,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise TrackingCheckError(
+            f"the {WITNESS_DIRECTORY}/ directory is not gitignored "
+            f"(probe {IGNORE_PROBE})"
         )
-        if completed.returncode != 0:
-            raise TrackingCheckError(
-                f"the {WITNESS_DIRECTORY}/ directory is not gitignored (probe {probe})"
-            )
 
 
 def main(*, arguments: list[str] | None = None) -> int:
