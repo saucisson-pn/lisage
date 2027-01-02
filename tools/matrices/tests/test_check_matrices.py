@@ -168,6 +168,21 @@ class MatrixControlTest(unittest.TestCase):
         )
         self.assertEqual(self.errors(), [])
 
+    def test_rejects_a_hyphenated_placeholder_behind_evidence_status(self) -> None:
+        # Trivial rewording must not bypass the placeholder control.
+        document = coverage_document(status="tested").replace(
+            "value of Counterexample", "to-be-specified"
+        )
+        self.write_pair(coverage=document, reduction=VALID_REDUCTION)
+        self.assertTrue(any("placeholder" in error for error in self.errors()))
+
+    def test_rejects_a_tbd_placeholder_behind_evidence_status(self) -> None:
+        document = coverage_document(status="validated").replace(
+            "value of Counterexample", "TBD"
+        )
+        self.write_pair(coverage=document, reduction=VALID_REDUCTION)
+        self.assertTrue(any("placeholder" in error for error in self.errors()))
+
     def test_rejects_a_duplicate_identifier(self) -> None:
         self.write_pair(
             coverage=VALID_COVERAGE + "\n" + VALID_COVERAGE.split("\n\n", 1)[1],

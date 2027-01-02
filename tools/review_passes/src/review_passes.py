@@ -57,6 +57,10 @@ EXIT_GREEN = 0
 EXIT_FINDINGS = 1
 EXIT_INCONCLUSIVE = 3
 
+# The review-free merge class is enumerated, not guessed from the
+# login shape (ADR-0005 amendment, owner directive of 2026-12-11).
+SANCTIONED_BOT_LOGINS = frozenset({"dependabot[bot]"})
+
 
 class RunnerError(Exception):
     """The pass could not be run or evaluated."""
@@ -112,8 +116,14 @@ def load_pull_request(*, number: int) -> PullRequest:
 
 
 def is_bot_author(*, login: str) -> bool:
-    """Whether the author is a bot keeping the review-free merge class."""
-    return login.endswith("[bot]")
+    """Whether the author keeps the review-free merge class.
+
+    The sanctioned classes are enumerated (ADR-0005 amendment, owner
+    directive of 2026-12-11): Dependabot today; the gabarit
+    template-update bot login is added to this set when that class
+    first appears. Any other bot account does NOT skip the gate.
+    """
+    return login in SANCTIONED_BOT_LOGINS
 
 
 def ensure_object(*, sha: str) -> None:
@@ -326,6 +336,46 @@ def write_record(
     return path
 
 
+def verify_session_evidence(*, record: dict[str, object], pass_name: str) -> str | None:
+    """Bind a green record to an actual session output; return an error or None.
+
+    A green record must point at a bundle that contains the session
+    stdout (parsed to the same verdict) and, for green, a session
+    export with exit code 0 - a hand-written record without a run
+    behind it is refused. The `.review/` directory stays local trusted
+    state: a determined local actor can fabricate a whole bundle, which
+    ADR-0103 records as a known limitation; this check stops accidental
+    and casual forgery, not adversarial local fabrication.
+    """
+    bundle = record.get("bundle")
+    if not isinstance(bundle, str) or not bundle:
+        return f"pass {pass_name}: record carries no bundle path"
+    bundle_path = Path(bundle)
+    stdout_path = bundle_path / "vibe-stdout.txt"
+    if not stdout_path.is_file():
+        return f"pass {pass_name}: no session stdout in {bundle_path}"
+    verdict, _ = parse_verdict(output_text=stdout_path.read_text(encoding="utf-8"))
+    if verdict != record.get("verdict"):
+        return (
+            f"pass {pass_name}: record verdict {record.get('verdict')!r} "
+            f"does not match the session output ({verdict!r})"
+        )
+    if record.get("verdict") == "green":
+        export_path = bundle_path / "out" / "export.json"
+        if not export_path.is_file():
+            return f"pass {pass_name}: green record without a session export"
+        try:
+            export = json.loads(export_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return f"pass {pass_name}: unreadable session export"
+        if export.get("exit_code") != 0:
+            return (
+                f"pass {pass_name}: session export exit code "
+                f"{export.get('exit_code')!r}"
+            )
+    return None
+
+
 def evaluate_records(
     *,
     records_directory: Path,
@@ -336,7 +386,8 @@ def evaluate_records(
     """Return every reason the merge gate would refuse (empty means green).
 
     A record counts only when its content matches the expected pull
-    request, pass, and head - a renamed or forged file is refused.
+    request, pass, and head, and a green record binds to a verifiable
+    session output in its bundle.
     """
     errors: list[str] = []
     for pass_name in applicable_passes(file_names=file_names):
@@ -363,6 +414,10 @@ def evaluate_records(
                 f"pass {pass_name}: verdict {record.get('verdict')!r} "
                 f"with {count} finding(s)"
             )
+        else:
+            evidence_error = verify_session_evidence(record=record, pass_name=pass_name)
+            if evidence_error is not None:
+                errors.append(evidence_error)
     return errors
 
 

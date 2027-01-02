@@ -163,13 +163,15 @@ class ApplicablePassesTest(unittest.TestCase):
 
 
 class BotAuthorTest(unittest.TestCase):
-    """Bot authors keep the review-free merge class."""
+    """Only the enumerated sanctioned bots keep the review-free class."""
 
-    def test_detects_bot_logins(self) -> None:
+    def test_detects_sanctioned_bot_logins(self) -> None:
         self.assertTrue(is_bot_author(login="dependabot[bot]"))
-        self.assertTrue(is_bot_author(login="github-actions[bot]"))
 
-    def test_rejects_human_logins(self) -> None:
+    def test_rejects_unsanctioned_bots_and_humans(self) -> None:
+        # Any other [bot] account does not skip the gate: the class is
+        # enumerated, not guessed from the login shape.
+        self.assertFalse(is_bot_author(login="github-actions[bot]"))
         self.assertFalse(is_bot_author(login="saucisson"))
         self.assertFalse(is_bot_author(login=""))
 
@@ -209,6 +211,7 @@ class EvaluateRecordsTest(unittest.TestCase):
         head_sha: str | None = None,
         pr_number: int = 7,
         record_pass: str | None = None,
+        with_evidence: bool = True,
     ) -> None:
         pull_request = make_pull_request(head_sha=head_sha or self.head_sha)
         if pr_number != pull_request.number:
@@ -221,13 +224,25 @@ class EvaluateRecordsTest(unittest.TestCase):
                 base_sha=pull_request.base_sha,
                 commit_messages=pull_request.commit_messages,
             )
+        bundle = self.records / f"bundle-{pass_name}-{pr_number}"
+        if verdict == "green" and with_evidence:
+            # A green record must bind to a session output: stdout with
+            # the same verdict and an export with exit code 0.
+            bundle.mkdir(parents=True, exist_ok=True)
+            (bundle / "vibe-stdout.txt").write_text(
+                verdict_block(verdict="green", findings=[]), encoding="utf-8"
+            )
+            (bundle / "out").mkdir(exist_ok=True)
+            (bundle / "out" / "export.json").write_text(
+                json.dumps({"exit_code": 0}), encoding="utf-8"
+            )
         write_record(
             records_directory=self.records,
             pull_request=pull_request,
             pass_name=record_pass or pass_name,
             verdict=verdict,
             findings=[],
-            bundle_directory=self.records / "bundle",
+            bundle_directory=bundle,
         )
 
     def errors(self, *, file_names: list[str]) -> list[str]:
@@ -295,6 +310,26 @@ class EvaluateRecordsTest(unittest.TestCase):
         errors = self.errors(file_names=["src/kernel.rs"])
         self.assertEqual(len(errors), 1)
         self.assertIn("unreadable", errors[0])
+
+    def test_refuses_a_green_record_without_session_evidence(self) -> None:
+        # A hand-written green record with no run behind it is refused.
+        self.write_fixture_record(
+            pass_name="semantic", verdict="green", with_evidence=False
+        )
+        errors = self.errors(file_names=["src/kernel.rs"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("no session stdout", errors[0])
+
+    def test_refuses_a_green_record_whose_stdout_disagrees(self) -> None:
+        self.write_fixture_record(pass_name="semantic", verdict="green")
+        bundle = self.records / "bundle-semantic-7"
+        (bundle / "vibe-stdout.txt").write_text(
+            verdict_block(verdict="findings", findings=[{"file": "a"}]),
+            encoding="utf-8",
+        )
+        errors = self.errors(file_names=["src/kernel.rs"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("does not match", errors[0])
 
     def test_experimental_is_checked_only_when_applicable(self) -> None:
         self.write_fixture_record(pass_name="semantic", verdict="green")

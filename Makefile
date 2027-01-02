@@ -42,7 +42,7 @@ gates: ## Run every activated gate through the local runner (issue #191).
 check-fast: ## Run the fast tier of the local machine gate (issue #191).
 	$(GABARIT) gates --tier fast
 
-check: english-only adr-sequence matrices-check witnesses-check tools-test check-fast ## Full quality gate: every local control, including the tool suites and the witness tracking control.
+check: english-only adr-sequence matrices-check witnesses-check tools-test check-fast ## Fast local quality gate: fast-tier gates plus the instance controls; the full tier (gitleaks, pip-audit, license) runs via make gates and make security.
 
 security: ## Secret scan of the whole history (gitleaks, ADR-0004).
 	gitleaks git --no-banner --redact .

@@ -37,7 +37,21 @@ STATUS_VOCABULARY = frozenset(
 EVIDENCE_STATUSES = frozenset(
     {"implemented", "tested", "traced", "measured", "validated"}
 )
-PLACEHOLDER_MARKER = "to be specified"
+# Placeholder wordings, matched after normalization (case, hyphens and
+# underscores become spaces) so trivial rewording cannot bypass the
+# control.
+PLACEHOLDER_MARKERS = (
+    "to be specified",
+    "to be established",
+    "to be determined",
+    "tbd",
+)
+
+
+def normalize_marker_text(*, text: str) -> str:
+    """Normalize text for placeholder detection."""
+    return " ".join(text.lower().replace("-", " ").replace("_", " ").split())
+
 
 COVERAGE_REQUIRED_FIELDS = (
     "Representation",
@@ -159,14 +173,15 @@ def validate_rows(
             )
         elif status in EVIDENCE_STATUSES:
             # An evidence status claims the work is done: no required
-            # field may still read as a placeholder, otherwise the
-            # claim is unsupported (roadmap 3.2: a reduction in scope
-            # without proof, justification, or a measurement record
-            # blocks CI).
+            # field may still read as a placeholder, in any spelling,
+            # otherwise the claim is unsupported (roadmap 3.2: a
+            # reduction in scope without proof, justification, or a
+            # measurement record blocks CI).
             for name in required_fields:
                 if name == "Status":
                     continue
-                if PLACEHOLDER_MARKER in row.fields.get(name, "").lower():
+                normalized = normalize_marker_text(text=row.fields.get(name, ""))
+                if any(marker in normalized for marker in PLACEHOLDER_MARKERS):
                     errors.append(
                         f"{label}: status {status!r} but field {name!r} "
                         "still reads as a placeholder"
