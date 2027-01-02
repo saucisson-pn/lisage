@@ -61,6 +61,7 @@ PLACEHOLDER_MARKERS = (
     "nocounterexample",
     "nomutationtest",
     "disabledrulemakenotestfail",
+    "notestfail",
     "nofallback",
     "nosafefallback",
     "nocostbenefitrecord",
@@ -160,6 +161,20 @@ REDUCTION_REQUIRED_FIELDS = (
     "Operations",
     "Measurements",
     "Status",
+)
+
+REQUIRED_INITIAL_COVERAGE_IDENTIFIERS = frozenset(
+    {
+        "bdd__reference_to_be_verified",
+        "ddd__reference_to_be_verified",
+        "hsdd__reference_to_be_verified",
+        "esrbdd__babar2019",
+        "tbdd__vandijk2017",
+        "cbdd__bryant2018",
+        "czdd__bryant2018",
+        "sdd__darwiche2011",
+        "psdd__kisa2014",
+    }
 )
 
 FAMILY_HEADER_PATTERN = re.compile(r"^## Family: (.+) \(`([^`]+)`\)\s*$")
@@ -301,7 +316,48 @@ def validate_rows(
     return errors
 
 
-def check_matrices(*, coverage_path: Path, reduction_path: Path) -> list[str]:
+def validate_reference_fields(
+    *,
+    path: Path,
+    rows: list[MatrixRow],
+    coverage_identifiers: frozenset[str],
+) -> list[str]:
+    """Validate family references in every field of every matrix row."""
+    errors: list[str] = []
+    for row in rows:
+        for field_name, raw_value in row.fields.items():
+            value = clean_field_text(text=raw_value)
+            identifiers = CANONICAL_IDENTIFIER_PATTERN.findall(value)
+            unquoted_text = CANONICAL_IDENTIFIER_PATTERN.sub("", value)
+            for identifier in BARE_FAMILY_REFERENCE_PATTERN.findall(unquoted_text):
+                errors.append(
+                    f"{path}: row {row.identifier!r} field {field_name!r} "
+                    f"carries unquoted family reference {identifier!r}"
+                )
+            for identifier in identifiers:
+                if "__" not in identifier:
+                    continue
+                if not FAMILY_IDENTIFIER_PATTERN.match(identifier):
+                    errors.append(
+                        f"{path}: row {row.identifier!r} field {field_name!r} "
+                        f"carries malformed family reference {identifier!r}"
+                    )
+                elif identifier not in coverage_identifiers:
+                    errors.append(
+                        f"{path}: row {row.identifier!r} field {field_name!r} "
+                        f"references {identifier!r} without a structural coverage row"
+                    )
+    return errors
+
+
+def check_matrices(
+    *,
+    coverage_path: Path,
+    reduction_path: Path,
+    required_coverage_identifiers: frozenset[
+        str
+    ] = REQUIRED_INITIAL_COVERAGE_IDENTIFIERS,
+) -> list[str]:
     """Validate both matrices; return every error found (empty means green)."""
     errors: list[str] = []
     coverage_rows: list[MatrixRow] = []
@@ -334,37 +390,45 @@ def check_matrices(*, coverage_path: Path, reduction_path: Path) -> list[str]:
         )
     except MatrixError as error:
         errors.append(str(error))
-    coverage_identifiers = {row.identifier for row in coverage_rows}
+    coverage_identifiers = frozenset(row.identifier for row in coverage_rows)
+    for identifier in sorted(required_coverage_identifiers - coverage_identifiers):
+        errors.append(
+            f"{coverage_path}: missing required initial family or "
+            f"counterexample row {identifier!r}"
+        )
+    errors.extend(
+        validate_reference_fields(
+            path=coverage_path,
+            rows=coverage_rows,
+            coverage_identifiers=coverage_identifiers,
+        )
+    )
+    errors.extend(
+        validate_reference_fields(
+            path=reduction_path,
+            rows=reduction_rows,
+            coverage_identifiers=coverage_identifiers,
+        )
+    )
     for row in reduction_rows:
         family_field = clean_field_text(text=row.fields.get("Family or controller", ""))
         identifiers = CANONICAL_IDENTIFIER_PATTERN.findall(family_field)
-        unquoted_text = CANONICAL_IDENTIFIER_PATTERN.sub("", family_field)
-        for identifier in BARE_FAMILY_REFERENCE_PATTERN.findall(unquoted_text):
-            errors.append(
-                f"{reduction_path}: row {row.identifier!r} carries "
-                f"unquoted family reference {identifier!r}"
-            )
         status = clean_field_text(text=row.fields.get("Status", ""))
         if not identifiers and status != "to-be-specified":
             errors.append(
                 f"{reduction_path}: row {row.identifier!r} has no canonical "
                 "family reference"
             )
-        for identifier in identifiers:
-            if not FAMILY_IDENTIFIER_PATTERN.match(identifier):
-                errors.append(
-                    f"{reduction_path}: row {row.identifier!r} carries "
-                    f"malformed family reference {identifier!r}"
-                )
-            elif identifier not in coverage_identifiers:
-                errors.append(
-                    f"{reduction_path}: row {row.identifier!r} references "
-                    f"{identifier!r} without a structural coverage row"
-                )
     return errors
 
 
-def main(*, arguments: list[str] | None = None) -> int:
+def main(
+    *,
+    arguments: list[str] | None = None,
+    required_coverage_identifiers: frozenset[
+        str
+    ] = REQUIRED_INITIAL_COVERAGE_IDENTIFIERS,
+) -> int:
     """Entry point: validate both matrices, fail closed on any error."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--coverage-matrix", type=Path, default=DEFAULT_COVERAGE_MATRIX)
@@ -375,6 +439,7 @@ def main(*, arguments: list[str] | None = None) -> int:
     errors = check_matrices(
         coverage_path=parsed.coverage_matrix,
         reduction_path=parsed.reduction_matrix,
+        required_coverage_identifiers=required_coverage_identifiers,
     )
     if errors:
         for error in errors:

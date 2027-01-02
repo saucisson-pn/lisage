@@ -17,13 +17,44 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from check_matrices import (
-    COVERAGE_REQUIRED_FIELDS,
     FAMILY_HEADER_PATTERN,
-    REDUCTION_REQUIRED_FIELDS,
+    REQUIRED_INITIAL_COVERAGE_IDENTIFIERS,
     MatrixError,
     check_matrices,
     main,
     parse_matrix,
+)
+
+# Deliberately independent of the production tuples: removing a production
+# field must not silently remove it from these fixtures and their tests.
+TEST_COVERAGE_FIELDS = (
+    "Representation",
+    "Reduction",
+    "Reconstruction",
+    "Canonicity",
+    "Contexts",
+    "Source",
+    "Counterexample",
+    "Status",
+)
+TEST_REDUCTION_FIELDS = (
+    "Semantic condition",
+    "Family or controller",
+    "Representation",
+    "Reconstruction",
+    "Canonicity",
+    "Context and propagation",
+    "Implementation",
+    "Positive test",
+    "Negative test",
+    "Counterexample",
+    "Mutation",
+    "Trace",
+    "Parameter functions",
+    "Reversibility",
+    "Operations",
+    "Measurements",
+    "Status",
 )
 
 VALID_COVERAGE = """# Structural coverage matrix
@@ -76,7 +107,7 @@ def coverage_document(
     lines = ["# Structural coverage matrix", ""]
     lines.append(f"## Family: binary decision diagram (`{identifier}`)")
     lines.append("")
-    for name in COVERAGE_REQUIRED_FIELDS:
+    for name in TEST_COVERAGE_FIELDS:
         if name == omit_field:
             continue
         value = status if name == "Status" else f"value of {name}"
@@ -89,7 +120,7 @@ def reduction_document(
 ) -> str:
     """Build a reduction document, optionally missing one field."""
     lines = ["# Reduction matrix", "", "## Reduction: sharing", ""]
-    for name in REDUCTION_REQUIRED_FIELDS:
+    for name in TEST_REDUCTION_FIELDS:
         if name == omit_field:
             continue
         value = status if name == "Status" else f"value of {name}"
@@ -113,7 +144,9 @@ class MatrixControlTest(unittest.TestCase):
 
     def errors(self) -> list[str]:
         return check_matrices(
-            coverage_path=self.coverage, reduction_path=self.reduction
+            coverage_path=self.coverage,
+            reduction_path=self.reduction,
+            required_coverage_identifiers=frozenset(),
         )
 
     def test_accepts_a_valid_pair(self) -> None:
@@ -136,6 +169,32 @@ class MatrixControlTest(unittest.TestCase):
             reduction=VALID_REDUCTION,
         )
         self.assertTrue(any("Canonicity" in error for error in self.errors()))
+
+    def test_every_required_field_is_individually_required(self) -> None:
+        for field in TEST_COVERAGE_FIELDS:
+            with self.subTest(matrix="coverage", field=field):
+                self.write_pair(
+                    coverage=coverage_document(omit_field=field),
+                    reduction=VALID_REDUCTION,
+                )
+                self.assertTrue(
+                    any(
+                        f"missing or empty field {field!r}" in error
+                        for error in self.errors()
+                    )
+                )
+        for field in TEST_REDUCTION_FIELDS:
+            with self.subTest(matrix="reduction", field=field):
+                self.write_pair(
+                    coverage=VALID_COVERAGE,
+                    reduction=reduction_document(omit_field=field),
+                )
+                self.assertTrue(
+                    any(
+                        f"missing or empty field {field!r}" in error
+                        for error in self.errors()
+                    )
+                )
 
     def test_rejects_an_empty_field_value(self) -> None:
         self.write_pair(
@@ -236,6 +295,7 @@ class MatrixControlTest(unittest.TestCase):
             ("Reversibility", "no safe fallback"),
             ("Measurements", "no cost/benefit record"),
             ("Mutation", "disabled rule makes no tests fail"),
+            ("Mutation", "no test fails when the rule is disabled"),
         )
         for field, value in replacements:
             with self.subTest(field=field):
@@ -250,7 +310,7 @@ class MatrixControlTest(unittest.TestCase):
 
     def test_not_applicable_requires_a_formal_justification(self) -> None:
         document = coverage_document(status="not-applicable")
-        for name in COVERAGE_REQUIRED_FIELDS:
+        for name in TEST_COVERAGE_FIELDS:
             if name != "Status":
                 document = document.replace(f"value of {name}", "N/A")
         self.write_pair(coverage=document, reduction=VALID_REDUCTION)
@@ -353,6 +413,19 @@ class MatrixControlTest(unittest.TestCase):
             any("without a structural coverage row" in error for error in self.errors())
         )
 
+    def test_rejects_a_bad_reference_inside_a_structural_row_field(self) -> None:
+        document = VALID_COVERAGE.replace(
+            "nodes and arcs explicit.", "nodes (`missing__family`) explicit."
+        )
+        self.write_pair(coverage=document, reduction=VALID_REDUCTION)
+        self.assertTrue(
+            any(
+                "without a structural coverage row" in error
+                and "Representation" in error
+                for error in self.errors()
+            )
+        )
+
     def test_rejects_a_malformed_family_reference(self) -> None:
         document = reduction_document().replace(
             "value of Family or controller",
@@ -443,6 +516,38 @@ class MatrixControlTest(unittest.TestCase):
         with self.assertRaises(MatrixError):
             parse_matrix(path=self.coverage, header_pattern=FAMILY_HEADER_PATTERN)
 
+    def test_real_matrix_requires_every_initial_family_and_counterexample(self) -> None:
+        repository = Path(__file__).resolve().parents[3]
+        real_coverage = repository / "docs/coverage/structural-coverage-matrix.md"
+        real_reduction = repository / "docs/coverage/reduction-matrix.md"
+        self.assertEqual(
+            check_matrices(coverage_path=real_coverage, reduction_path=real_reduction),
+            [],
+        )
+        original = real_coverage.read_text(encoding="utf-8")
+        for identifier in sorted(REQUIRED_INITIAL_COVERAGE_IDENTIFIERS):
+            with self.subTest(identifier=identifier):
+                with tempfile.TemporaryDirectory() as temporary_directory:
+                    root = Path(temporary_directory)
+                    coverage = root / "coverage.md"
+                    reduction = root / "reduction.md"
+                    coverage.write_text(
+                        original.replace(identifier, "missing__family"),
+                        encoding="utf-8",
+                    )
+                    reduction.write_text(
+                        real_reduction.read_text(encoding="utf-8"), encoding="utf-8"
+                    )
+                    errors = check_matrices(
+                        coverage_path=coverage, reduction_path=reduction
+                    )
+                self.assertTrue(
+                    any(
+                        "missing required initial" in error and identifier in error
+                        for error in errors
+                    )
+                )
+
     def test_main_fails_closed_and_passes_on_valid_pairs(self) -> None:
         self.write_pair(coverage=VALID_COVERAGE, reduction=VALID_REDUCTION)
         self.assertEqual(
@@ -452,7 +557,8 @@ class MatrixControlTest(unittest.TestCase):
                     str(self.coverage),
                     "--reduction-matrix",
                     str(self.reduction),
-                ]
+                ],
+                required_coverage_identifiers=frozenset(),
             ),
             0,
         )
@@ -467,7 +573,8 @@ class MatrixControlTest(unittest.TestCase):
                     str(self.coverage),
                     "--reduction-matrix",
                     str(self.reduction),
-                ]
+                ],
+                required_coverage_identifiers=frozenset(),
             ),
             1,
         )
