@@ -41,6 +41,7 @@ from review_passes import (
     evaluate_records,
     frozen_diff,
     git_output_bytes,
+    load_closing_issues,
     merge_pull_request,
     parse_verdict,
     run_command,
@@ -55,6 +56,31 @@ from review_passes import (
 
 FIXTURE_DIFF = "diff --git a/fixture.txt b/fixture.txt\n"
 FIXTURE_DIFF_SHA256 = hashlib.sha256(FIXTURE_DIFF.encode("utf-8")).hexdigest()
+
+
+def one_line_diff(
+    *,
+    path: str,
+    old_line: str,
+    new_line: str,
+    context_before: tuple[str, ...] = (),
+    context_after: tuple[str, ...] = (),
+) -> str:
+    """Build one valid unified-diff file segment for mechanical-payload tests."""
+    old_count = len(context_before) + 1 + len(context_after)
+    new_count = old_count
+    lines = [
+        f"diff --git a/{path} b/{path}",
+        f"index {'1' * 40}..{'2' * 40}",
+        f"--- a/{path}",
+        f"+++ b/{path}",
+        f"@@ -1,{old_count} +1,{new_count} @@",
+        *(f" {line}" for line in context_before),
+        f"-{old_line}",
+        f"+{new_line}",
+        *(f" {line}" for line in context_after),
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def make_pull_request(
@@ -284,6 +310,19 @@ class ClosingDirectiveTest(unittest.TestCase):
             closing_issue_numbers(body="Closes #1, #2, and #3\n"), (1, 2, 3)
         )
 
+    def test_extracts_only_qualified_references_for_this_repository(self) -> None:
+        body = "Closes saucisson-pn/lisage#1, other/project#2 and #3\n"
+        self.assertEqual(closing_issue_numbers(body=body), (1, 3))
+
+    def test_loads_a_qualified_local_closing_issue(self) -> None:
+        payload = json.dumps(
+            {"number": 1, "title": "Fixture", "body": "Criterion", "state": "OPEN"}
+        )
+        with mock.patch("review_passes.run_command", return_value=payload) as run:
+            issues = load_closing_issues(body="Closes saucisson-pn/lisage#1\n")
+        self.assertEqual([issue.number for issue in issues], [1])
+        self.assertEqual(run.call_args.kwargs["arguments"][3], "1")
+
     def test_ignores_near_miss_words_and_non_directive_references(self) -> None:
         body = "Encloses #1\nSee #2\nCloses#3\nCloses issue #4\n"
         self.assertEqual(closing_issue_numbers(body=body), ())
@@ -334,9 +373,85 @@ class BotPullRequestTest(unittest.TestCase):
             author_login="dependabot[bot]",
             head_ref="dependabot/uv/daily/deps",
             file_names=["uv.lock"],
+            diff_text=one_line_diff(
+                path="uv.lock",
+                old_line='version = "1.0.0"',
+                new_line='version = "1.1.0"',
+                context_before=("[[package]]", 'name = "fixture"'),
+                context_after=('source = { registry = "https://pypi.org/simple" }',),
+            ),
         )
         self.assertIsNotNone(reason)
         self.assertIn("Dependabot", reason or "")
+
+    def test_requires_diff_inspection_for_a_mechanical_identity(self) -> None:
+        self.assertIsNone(
+            bot_pull_request_reason(
+                author_login="dependabot[bot]",
+                head_ref="dependabot/uv/daily/deps",
+                file_names=["uv.lock"],
+            )
+        )
+
+    def test_accepts_a_single_python_version_replacement(self) -> None:
+        reason = bot_pull_request_reason(
+            author_login="dependabot[bot]",
+            head_ref="dependabot/uv/daily/python",
+            file_names=[".python-version"],
+            diff_text=one_line_diff(
+                path=".python-version", old_line="3.14", new_line="3.15"
+            ),
+        )
+        self.assertIsNotNone(reason)
+
+    def test_rejects_dependabot_deleting_a_mechanical_path(self) -> None:
+        deleted = (
+            "diff --git a/.python-version b/.python-version\n"
+            "deleted file mode 100644\n"
+            f"index {'1' * 40}..{'0' * 40}\n"
+            "--- a/.python-version\n"
+            "+++ /dev/null\n"
+            "@@ -1 +0,0 @@\n"
+            "-3.15\n"
+        )
+        self.assertIsNone(
+            bot_pull_request_reason(
+                author_login="dependabot[bot]",
+                head_ref="dependabot/uv/daily/python",
+                file_names=[".python-version"],
+                diff_text=deleted,
+            )
+        )
+
+    def test_rejects_arbitrary_content_inside_a_lockfile(self) -> None:
+        self.assertIsNone(
+            bot_pull_request_reason(
+                author_login="dependabot[bot]",
+                head_ref="dependabot/uv/daily/deps",
+                file_names=["uv.lock"],
+                diff_text=one_line_diff(
+                    path="uv.lock",
+                    old_line='version = "1.0.0"',
+                    new_line='payload = "not mechanical"',
+                    context_before=("[[package]]", 'name = "fixture"'),
+                ),
+            )
+        )
+
+    def test_rejects_binary_payloads_and_mode_changes(self) -> None:
+        for diff_text in (
+            "diff --git a/uv.lock b/uv.lock\nGIT binary patch\n",
+            "diff --git a/uv.lock b/uv.lock\nold mode 100644\nnew mode 100755\n",
+        ):
+            with self.subTest(diff_text=diff_text):
+                self.assertIsNone(
+                    bot_pull_request_reason(
+                        author_login="dependabot[bot]",
+                        head_ref="dependabot/uv/daily/deps",
+                        file_names=["uv.lock"],
+                        diff_text=diff_text,
+                    )
+                )
 
     def test_rejects_dependabot_build_configuration_without_diff_inspection(
         self,
@@ -368,6 +483,22 @@ class BotPullRequestTest(unittest.TestCase):
                         "platform-lock.txt",
                         "tools/witnesses-manifest.txt",
                     ],
+                    diff_text=(
+                        one_line_diff(
+                            path="platform-lock.txt",
+                            old_line=f"pin: {'0' * 40}",
+                            new_line=f"pin: {'1' * 40}",
+                        )
+                        + one_line_diff(
+                            path="tools/witnesses-manifest.txt",
+                            old_line=(
+                                "libsdd https://github.com/ahamez/libsdd " + "0" * 40
+                            ),
+                            new_line=(
+                                "libsdd https://github.com/ahamez/libsdd " + "1" * 40
+                            ),
+                        )
+                    ),
                 )
                 self.assertIsNotNone(reason)
                 self.assertIn("pin/lock", reason or "")

@@ -47,12 +47,17 @@ JSON_FENCE_START_PATTERN = re.compile(
     r"(?:[ \t]+[^\r\n]*?)?[ \t]*\r?$",
     re.MULTILINE | re.IGNORECASE,
 )
+REPOSITORY_WITH_OWNER = "saucisson-pn/lisage"
+ISSUE_REFERENCE_TEXT = r"(?:[a-z0-9_.-]+/[a-z0-9_.-]+)?#\d+"
 CLOSING_DIRECTIVE_PATTERN = re.compile(
     r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+"
-    r"(?P<references>#\d+(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*)#\d+)*)",
+    rf"(?P<references>{ISSUE_REFERENCE_TEXT}(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*){ISSUE_REFERENCE_TEXT})*)",
     re.IGNORECASE,
 )
-ISSUE_REFERENCE_PATTERN = re.compile(r"#(\d+)\b")
+ISSUE_REFERENCE_PATTERN = re.compile(
+    r"(?:(?P<repository>[a-z0-9_.-]+/[a-z0-9_.-]+))?#(?P<number>\d+)\b",
+    re.IGNORECASE,
+)
 
 # The experimental pass applies when the diff touches experimental
 # claims: benchmarks, witnesses, catalogs, matrices, memory budgets.
@@ -97,6 +102,52 @@ GABARIT_MECHANICAL_PATHS = frozenset(
         "platform-lock.txt",
         "tools/witnesses-manifest.txt",
     }
+)
+PYTHON_VERSION_PATTERN = re.compile(r"[0-9]+(?:\.[0-9]+){1,2}")
+HUNK_HEADER_PATTERN = re.compile(r"@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@")
+UV_LOCK_SECTION_PATTERN = re.compile(r"\[+?[a-z0-9_.-]+(?:\.[a-z0-9_.-]+)*\]+?")
+UV_LOCK_SECTIONS = frozenset(
+    {
+        "[[package]]",
+        "[package.dev-dependencies]",
+        "[package.metadata]",
+        "[package.metadata.requires-dev]",
+    }
+)
+UV_LOCK_KEY_PATTERN = re.compile(r"([a-z][a-z0-9_-]*)\s*=")
+UV_LOCK_ALLOWED_KEYS = frozenset(
+    {
+        "name",
+        "version",
+        "source",
+        "registry",
+        "virtual",
+        "editable",
+        "path",
+        "git",
+        "rev",
+        "tag",
+        "branch",
+        "subdirectory",
+        "dependencies",
+        "dev",
+        "dev-dependencies",
+        "requires-dist",
+        "specifier",
+        "sdist",
+        "wheels",
+        "url",
+        "hash",
+        "size",
+        "upload-time",
+    }
+)
+UV_LOCK_STRUCTURAL_PATTERN = re.compile(r"[\[\]{},]+")
+PLATFORM_PIN_PATTERN = re.compile(r"pin: (?:[0-9a-f]{40}|[0-9a-f]{64})")
+PLATFORM_DOMAIN_PATTERN = re.compile(r"[a-z0-9.-]+: \S+(?: \S+)*")
+WITNESS_MANIFEST_PATTERN = re.compile(
+    r"(?:libsdd|sylvan|oxidd|pnmc) "
+    r"https://github\.com/[a-z0-9_.-]+/[a-z0-9_.-]+ [0-9a-f]{40}",
 )
 
 
@@ -211,7 +262,13 @@ def closing_issue_numbers(*, body: str) -> tuple[int, ...]:
         for reference in ISSUE_REFERENCE_PATTERN.finditer(
             directive.group("references")
         ):
-            number = int(reference.group(1))
+            repository = reference.group("repository")
+            if (
+                repository is not None
+                and repository.casefold() != REPOSITORY_WITH_OWNER.casefold()
+            ):
+                continue
+            number = int(reference.group("number"))
             if number not in seen:
                 numbers.append(number)
                 seen.add(number)
@@ -301,29 +358,168 @@ def load_pull_request(*, number: int) -> PullRequest:
     )
 
 
+def mechanical_line_error(*, path: str, text: str, section: str) -> str | None:
+    """Return why one changed line is not a mechanical pin/lock edit."""
+    stripped = text.strip()
+    if path == ".python-version":
+        if PYTHON_VERSION_PATTERN.fullmatch(stripped) is None:
+            return "expected one Python version line"
+        return None
+    if path == "platform-lock.txt":
+        if stripped.startswith("pin:"):
+            if PLATFORM_PIN_PATTERN.fullmatch(stripped) is None:
+                return "malformed platform pin"
+            return None
+        if PLATFORM_DOMAIN_PATTERN.fullmatch(stripped) is None:
+            return "malformed platform domain globs"
+        return None
+    if path == "tools/witnesses-manifest.txt":
+        if WITNESS_MANIFEST_PATTERN.fullmatch(stripped) is None:
+            return "malformed witness name, HTTPS URL, or commit pin"
+        return None
+    if path != "uv.lock":
+        return f"unknown mechanical path {path!r}"
+    if not stripped or UV_LOCK_STRUCTURAL_PATTERN.fullmatch(stripped) is not None:
+        return None
+    if stripped in UV_LOCK_SECTIONS:
+        return None
+    if UV_LOCK_SECTION_PATTERN.fullmatch(stripped) is not None:
+        return f"unknown lock section {stripped!r}"
+    keys = UV_LOCK_KEY_PATTERN.findall(stripped)
+    if not keys or any(key not in UV_LOCK_ALLOWED_KEYS for key in keys):
+        return f"non-mechanical lock content {stripped!r}"
+    if not section:
+        return "lock edit without a confirmed package section"
+    return None
+
+
+def mechanical_diff_error(*, file_names: list[str], diff_text: str) -> str | None:
+    """Fail closed unless a unified diff is entirely mechanical pin/lock edits."""
+    expected_paths = set(file_names)
+    if not expected_paths or not diff_text:
+        return "empty mechanical payload"
+    chunks = re.split(r"(?m)^diff --git ", diff_text)
+    if chunks[0].strip():
+        return "unexpected preamble before the first file diff"
+    seen_paths: list[str] = []
+    for chunk in chunks[1:]:
+        lines = chunk.splitlines()
+        if not lines:
+            return "empty file diff"
+        matching_paths = [
+            name for name in expected_paths if lines[0] == f"a/{name} b/{name}"
+        ]
+        if len(matching_paths) != 1:
+            return f"unexpected or ambiguous file header {lines[0]!r}"
+        path = matching_paths[0]
+        seen_paths.append(path)
+        section = ""
+        additions = 0
+        deletions = 0
+        saw_index = False
+        saw_old_header = False
+        saw_new_header = False
+        saw_hunk = False
+        in_hunk = False
+        for line in lines[1:]:
+            if not in_hunk:
+                if line.startswith("index "):
+                    if (
+                        re.fullmatch(
+                            r"index (?:[0-9a-f]{40}|[0-9a-f]{64})\.\."
+                            r"(?:[0-9a-f]{40}|[0-9a-f]{64})",
+                            line,
+                        )
+                        is None
+                    ):
+                        return f"{path}: malformed or mode-changing index header"
+                    saw_index = True
+                    continue
+                if line.startswith("--- "):
+                    if line != f"--- a/{path}" or saw_old_header:
+                        return f"{path}: invalid, duplicate, or deleted old header"
+                    saw_old_header = True
+                    continue
+                if line.startswith("+++ "):
+                    if line != f"+++ b/{path}" or saw_new_header:
+                        return f"{path}: invalid, duplicate, or new-file header"
+                    saw_new_header = True
+                    continue
+                if HUNK_HEADER_PATTERN.match(line) is not None:
+                    saw_hunk = True
+                    in_hunk = True
+                    continue
+                return f"{path}: non-mechanical header or binary payload {line!r}"
+            if line.startswith("@@ ") and HUNK_HEADER_PATTERN.match(line) is not None:
+                continue
+            if line.startswith("+"):
+                additions += 1
+                content = line[1:]
+                error = mechanical_line_error(path=path, text=content, section=section)
+            elif line.startswith("-"):
+                deletions += 1
+                content = line[1:]
+                error = mechanical_line_error(path=path, text=content, section=section)
+            elif line.startswith(" "):
+                content = line[1:]
+                error = None
+                if path == ".python-version":
+                    error = mechanical_line_error(
+                        path=path, text=content, section=section
+                    )
+            elif line == "\\ No newline at end of file":
+                continue
+            else:
+                return f"{path}: malformed hunk line {line!r}"
+            if error is not None:
+                return f"{path}: {error}"
+            if path == "uv.lock":
+                stripped = content.strip()
+                if UV_LOCK_SECTION_PATTERN.fullmatch(stripped) is not None:
+                    section = stripped
+        if not all((saw_index, saw_old_header, saw_new_header, saw_hunk)):
+            return f"{path}: incomplete unified diff headers"
+        if additions + deletions == 0:
+            return f"{path}: no mechanical content change"
+        if path == ".python-version" and (additions != 1 or deletions != 1):
+            return f"{path}: expected exactly one replaced version line"
+    if len(seen_paths) != len(expected_paths) or set(seen_paths) != expected_paths:
+        return "file diff set differs from the changed-path set"
+    return None
+
+
 def bot_pull_request_reason(
-    *, author_login: str, head_ref: str, file_names: list[str]
+    *,
+    author_login: str,
+    head_ref: str,
+    file_names: list[str],
+    diff_text: str | None = None,
 ) -> str | None:
     """Return the review-free reason only for a mechanical bot payload."""
     changed_paths = set(file_names)
+    reason: str | None = None
     if (
         author_login == DEPENDABOT_AUTHOR_LOGIN
         and head_ref.startswith(DEPENDABOT_BRANCH_PREFIX)
         and changed_paths
         and changed_paths <= DEPENDABOT_MECHANICAL_PATHS
     ):
-        return f"authored by {author_login} (Dependabot dependency-only changes)"
-    if (
+        reason = f"authored by {author_login} (Dependabot dependency-only changes)"
+    elif (
         author_login == GABARIT_AUTHOR_LOGIN
         and head_ref.startswith(GABARIT_UPDATE_BRANCH_PREFIXES)
         and changed_paths
         and changed_paths <= GABARIT_MECHANICAL_PATHS
     ):
-        return (
+        reason = (
             f"owner-authorized head branch {head_ref!r} carries only "
             "template pin/lock changes"
         )
-    return None
+    if reason is None or diff_text is None:
+        return None
+    if mechanical_diff_error(file_names=file_names, diff_text=diff_text) is not None:
+        return None
+    return reason
 
 
 def ensure_object(*, sha: str) -> None:
@@ -1036,11 +1232,13 @@ def check_passes(*, number: int) -> int:
     """Evaluate the merge gate for one pull request."""
     pull_request = load_pull_request(number=number)
     fetch_head_sha(pull_request=pull_request)
+    diff_text = local_diff(pull_request=pull_request)
     file_names = diff_file_names(pull_request=pull_request)
     bot_reason = bot_pull_request_reason(
         author_login=pull_request.author_login,
         head_ref=pull_request.head_ref,
         file_names=file_names,
+        diff_text=diff_text,
     )
     if bot_reason is not None:
         # Mechanical bot pull requests keep their review-free merge class
@@ -1057,7 +1255,9 @@ def check_passes(*, number: int) -> int:
         base_sha=pull_request.base_sha,
         file_names=file_names,
         expected_specification_sha256=specification_sha256(pull_request=pull_request),
-        expected_diff_sha256=diff_sha256(pull_request=pull_request),
+        expected_diff_sha256=hashlib.sha256(
+            git_output_bytes(text=diff_text)
+        ).hexdigest(),
         pull_request=pull_request,
     )
     applicable = applicable_passes(file_names=file_names)
