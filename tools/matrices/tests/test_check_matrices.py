@@ -84,13 +84,16 @@ def coverage_document(
     return "\n".join(lines) + "\n"
 
 
-def reduction_document(*, omit_field: str | None = None) -> str:
+def reduction_document(
+    *, omit_field: str | None = None, status: str = "to-be-specified"
+) -> str:
     """Build a reduction document, optionally missing one field."""
     lines = ["# Reduction matrix", "", "## Reduction: sharing", ""]
     for name in REDUCTION_REQUIRED_FIELDS:
         if name == omit_field:
             continue
-        lines.append(f"- **{name}**: value of {name}")
+        value = status if name == "Status" else f"value of {name}"
+        lines.append(f"- **{name}**: {value}")
     return "\n".join(lines) + "\n"
 
 
@@ -163,7 +166,9 @@ class MatrixControlTest(unittest.TestCase):
 
     def test_accepts_an_evidence_status_with_real_fields(self) -> None:
         self.write_pair(
-            coverage=coverage_document(status="implemented"),
+            coverage=VALID_COVERAGE.replace(
+                "- **Status**: to-be-specified", "- **Status**: implemented"
+            ),
             reduction=VALID_REDUCTION,
         )
         self.assertEqual(self.errors(), [])
@@ -205,6 +210,65 @@ class MatrixControlTest(unittest.TestCase):
                         for error in errors
                     )
                 )
+
+    def test_rejects_explicit_missing_evidence_behind_evidence_status(self) -> None:
+        replacements = (
+            ("Semantic condition", "denotation changes"),
+            ("Positive test", "no positive case"),
+            ("Mutation", "disabled rule makes no test fail"),
+            ("Reversibility", "no fallback"),
+            ("Measurements", "not measured"),
+        )
+        for field, value in replacements:
+            with self.subTest(field=field):
+                document = reduction_document(status="validated").replace(
+                    f"value of {field}", value
+                )
+                self.write_pair(coverage=VALID_COVERAGE, reduction=document)
+                errors = self.errors()
+                self.assertTrue(
+                    any("placeholder" in error and field in error for error in errors)
+                )
+
+    def test_not_applicable_requires_a_formal_justification(self) -> None:
+        document = coverage_document(status="not-applicable")
+        for name in COVERAGE_REQUIRED_FIELDS:
+            if name != "Status":
+                document = document.replace(f"value of {name}", "N/A")
+        self.write_pair(coverage=document, reduction=VALID_REDUCTION)
+        self.assertTrue(any("Justification" in error for error in self.errors()))
+        document += (
+            "- **Justification**: outside the initial scope by owner decision.\n"
+        )
+        self.write_pair(coverage=document, reduction=VALID_REDUCTION)
+        self.assertEqual(self.errors(), [])
+
+    def test_rejects_a_markdown_comment_only_field(self) -> None:
+        document = VALID_COVERAGE.replace(
+            "- **Source**: https://example.invalid/paper.pdf",
+            "- **Source**: <!-- -->",
+        )
+        self.write_pair(coverage=document, reduction=VALID_REDUCTION)
+        self.assertTrue(
+            any("missing or empty field 'Source'" in error for error in self.errors())
+        )
+
+    def test_rejects_a_duplicate_field(self) -> None:
+        document = VALID_COVERAGE + "- **Status**: validated\n"
+        self.write_pair(coverage=document, reduction=VALID_REDUCTION)
+        self.assertTrue(
+            any("duplicate field 'Status'" in error for error in self.errors())
+        )
+
+    def test_rejects_a_family_reference_without_a_coverage_row(self) -> None:
+        document = reduction_document().replace(
+            "value of Family or controller",
+            "binary decision diagram (`missing__family`)",
+        )
+        self.write_pair(coverage=VALID_COVERAGE, reduction=document)
+        self.assertTrue(
+            any("without a structural coverage row" in error for error in self.errors())
+        )
 
     def test_rejects_a_duplicate_identifier(self) -> None:
         self.write_pair(

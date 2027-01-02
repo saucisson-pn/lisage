@@ -182,7 +182,11 @@ The structural coverage matrix
 matrix (`docs/coverage/reduction-matrix.md`) are **normative artifacts
 and CI controls** (owner directive of 2027-01-01, roadmap amendment
 2.2.3, ADR-0101): `make matrices-check` validates them and runs in
-`make check` and in CI.
+`make check` and in CI. The mechanical gate checks cleaned nonempty
+fields, unique fields and identifiers, controlled statuses, provisional
+or explicitly negative evidence, formal non-applicability justification,
+and family-reference integrity. It does not claim to prove semantics;
+the dedicated reviews and product milestones supply those proofs.
 
 - Every claimed family has a coverage row documenting representation,
   reduction, reconstruction, and a canonicity status. An encoding that

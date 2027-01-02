@@ -41,8 +41,27 @@ EVIDENCE_STATUSES = frozenset(
 # character: punctuation, hyphenation, and spacing cannot disguise them.
 # The generic future-tense stem covers "to be proved", "to be verified",
 # and their rewordings instead of enumerating only a few exact phrases.
-PLACEHOLDER_MARKERS = ("tobe", "tbd", "todo", "pending", "notyet", "notapplicable")
+PLACEHOLDER_MARKERS = (
+    "tobe",
+    "tbd",
+    "todo",
+    "pending",
+    "notyet",
+    "notapplicable",
+    "denotationchanges",
+    "nopositivecase",
+    "disabledrulemakesnotestfail",
+    "nofallback",
+    "notmeasured",
+    "notcovered",
+    "notimplemented",
+    "notdone",
+    "unknown",
+)
 PLACEHOLDER_EXACT_VALUES = frozenset({"na", "none", "null"})
+MARKDOWN_COMMENT_PATTERN = re.compile(r"<!--.*?-->", re.DOTALL)
+CANONICAL_IDENTIFIER_PATTERN = re.compile(r"`([^`]+)`")
+INVISIBLE_CHARACTERS = ("\u200b", "\u200c", "\u200d", "\ufeff")
 
 
 def normalize_marker_text(*, text: str) -> str:
@@ -50,11 +69,23 @@ def normalize_marker_text(*, text: str) -> str:
     return "".join(re.findall(r"[a-z0-9]+", text.lower()))
 
 
-def is_placeholder_text(*, text: str) -> bool:
+def clean_field_text(*, text: str) -> str:
+    """Remove Markdown comments and invisible characters from a field."""
+    cleaned = MARKDOWN_COMMENT_PATTERN.sub("", text)
+    for character in INVISIBLE_CHARACTERS:
+        cleaned = cleaned.replace(character, "")
+    return cleaned.strip()
+
+
+def is_placeholder_text(*, text: str, allow_not_applicable: bool = False) -> bool:
     """Whether a field still reads as provisional behind an evidence status."""
     normalized = normalize_marker_text(text=text)
-    return normalized in PLACEHOLDER_EXACT_VALUES or any(
-        marker in normalized for marker in PLACEHOLDER_MARKERS
+    if not normalized or normalized in PLACEHOLDER_EXACT_VALUES:
+        return True
+    return any(
+        marker in normalized
+        for marker in PLACEHOLDER_MARKERS
+        if not allow_not_applicable or marker != "notapplicable"
     )
 
 
@@ -136,6 +167,11 @@ def parse_matrix(*, path: Path, header_pattern: re.Pattern) -> list[MatrixRow]:
         field_match = FIELD_PATTERN.match(line)
         if field_match is not None:
             current_field = field_match.group(1)
+            if current_field in current.fields:
+                raise MatrixError(
+                    f"{path}:{line_number}: row {current.identifier!r}: "
+                    f"duplicate field {current_field!r}"
+                )
             current.fields[current_field] = field_match.group(2).strip()
             continue
         if line.strip() and current_field is not None:
@@ -168,20 +204,18 @@ def validate_rows(
                 "<acronym>__<bibliographic_key>)"
             )
         for name in required_fields:
-            value = row.fields.get(name, "")
+            value = clean_field_text(text=row.fields.get(name, ""))
             if not value:
                 errors.append(f"{label}: missing or empty field {name!r}")
-        status = row.fields.get("Status", "")
+        status = clean_field_text(text=row.fields.get("Status", ""))
         if status and status not in STATUS_VOCABULARY:
             errors.append(
                 f"{label}: status {status!r} not in the controlled vocabulary"
             )
         elif status in EVIDENCE_STATUSES:
             # An evidence status claims the work is done: no required
-            # field may still read as a placeholder, in any spelling,
-            # otherwise the claim is unsupported (roadmap 3.2: a
-            # reduction in scope without proof, justification, or a
-            # measurement record blocks CI).
+            # field may still read as a placeholder or an explicit
+            # admission that the required evidence does not exist.
             for name in required_fields:
                 if name == "Status":
                     continue
@@ -190,12 +224,23 @@ def validate_rows(
                         f"{label}: status {status!r} but field {name!r} "
                         "still reads as a placeholder"
                     )
+        elif status == "not-applicable":
+            justification = clean_field_text(text=row.fields.get("Justification", ""))
+            if not justification or is_placeholder_text(
+                text=justification, allow_not_applicable=True
+            ):
+                errors.append(
+                    f"{label}: not-applicable status requires a formal "
+                    "Justification field"
+                )
     return errors
 
 
 def check_matrices(*, coverage_path: Path, reduction_path: Path) -> list[str]:
     """Validate both matrices; return every error found (empty means green)."""
     errors: list[str] = []
+    coverage_rows: list[MatrixRow] = []
+    reduction_rows: list[MatrixRow] = []
     try:
         coverage_rows = parse_matrix(
             path=coverage_path, header_pattern=FAMILY_HEADER_PATTERN
@@ -224,6 +269,18 @@ def check_matrices(*, coverage_path: Path, reduction_path: Path) -> list[str]:
         )
     except MatrixError as error:
         errors.append(str(error))
+    coverage_identifiers = {row.identifier for row in coverage_rows}
+    for row in reduction_rows:
+        family_field = row.fields.get("Family or controller", "")
+        for identifier in CANONICAL_IDENTIFIER_PATTERN.findall(family_field):
+            if (
+                FAMILY_IDENTIFIER_PATTERN.match(identifier)
+                and identifier not in coverage_identifiers
+            ):
+                errors.append(
+                    f"{reduction_path}: row {row.identifier!r} references "
+                    f"{identifier!r} without a structural coverage row"
+                )
     return errors
 
 
