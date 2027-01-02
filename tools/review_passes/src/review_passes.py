@@ -769,8 +769,90 @@ def check_passes(*, number: int) -> int:
     return EXIT_GREEN
 
 
+def verify_merge_identity(
+    *,
+    current: PullRequest,
+    expected_head_sha: str,
+    expected_base_sha: str,
+    expected_specification_sha256: str,
+) -> None:
+    """Refuse a head, base, or acceptance-specification change during merge."""
+    if current.head_sha != expected_head_sha:
+        raise RunnerError("pull request head changed during merge")
+    if current.base_sha != expected_base_sha:
+        raise RunnerError("pull request base changed during merge")
+    if specification_sha256(pull_request=current) != expected_specification_sha256:
+        raise RunnerError("acceptance specification changed during merge")
+
+
+def merge_pull_request(*, number: int) -> int:
+    """Run the pinned driver with specification guards at fetch and push."""
+    expected = load_pull_request(number=number)
+    expected_specification = specification_sha256(pull_request=expected)
+    initial_status = check_passes(number=number)
+    if initial_status != EXIT_GREEN:
+        return initial_status
+
+    from gabarit import merge as driver
+
+    original_fetch = driver.fetch_pull_request
+    original_push = driver.push_head_onto_daily
+
+    def verify_current() -> PullRequest:
+        current = load_pull_request(number=number)
+        verify_merge_identity(
+            current=current,
+            expected_head_sha=expected.head_sha,
+            expected_base_sha=expected.base_sha,
+            expected_specification_sha256=expected_specification,
+        )
+        status = check_passes(number=number)
+        if status != EXIT_GREEN:
+            raise RunnerError("the review-pass gate is no longer green")
+        return current
+
+    def verified_fetch(
+        *, repository_slug: str, pull_request_number: int
+    ) -> dict[str, object]:
+        payload = original_fetch(
+            repository_slug=repository_slug,
+            pull_request_number=pull_request_number,
+        )
+        current = verify_current()
+        payload_head = payload.get("head")
+        payload_base = payload.get("base")
+        if (
+            not isinstance(payload_head, dict)
+            or payload_head.get("sha") != current.head_sha
+        ):
+            raise RunnerError("driver fetched a different pull request head")
+        if (
+            not isinstance(payload_base, dict)
+            or payload_base.get("sha") != current.base_sha
+        ):
+            raise RunnerError("driver fetched a different pull request base")
+        return payload
+
+    def verified_push(*, head_sha: str) -> None:
+        verify_current()
+        original_push(head_sha=head_sha)
+
+    driver.fetch_pull_request = verified_fetch
+    driver.push_head_onto_daily = verified_push
+    try:
+        arguments = argparse.Namespace(
+            pr_number=number,
+            report_file=driver.DEFAULT_REPORT_FILE_NAME,
+            context_file=driver.DEFAULT_CONTEXT_FILE_NAME,
+        )
+        return driver.run(arguments=arguments)
+    finally:
+        driver.fetch_pull_request = original_fetch
+        driver.push_head_onto_daily = original_push
+
+
 def main(*, arguments: list[str] | None = None) -> int:
-    """Entry point: run one pass, or evaluate the merge gate."""
+    """Entry point: run one pass, evaluate the gate, or merge with guards."""
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
     run_parser = subparsers.add_parser("run", help="run one review pass")
@@ -778,11 +860,17 @@ def main(*, arguments: list[str] | None = None) -> int:
     run_parser.add_argument("--pr-number", type=int, required=True)
     check_parser = subparsers.add_parser("check", help="evaluate the merge gate")
     check_parser.add_argument("--pr-number", type=int, required=True)
+    merge_parser = subparsers.add_parser(
+        "merge", help="merge with specification guards"
+    )
+    merge_parser.add_argument("--pr-number", type=int, required=True)
     parsed = parser.parse_args(arguments)
     try:
         if parsed.command == "run":
             return run_pass(number=parsed.pr_number, pass_name=parsed.pass_name)
-        return check_passes(number=parsed.pr_number)
+        if parsed.command == "check":
+            return check_passes(number=parsed.pr_number)
+        return merge_pull_request(number=parsed.pr_number)
     except RunnerError as error:
         print(f"error: {error}", file=sys.stderr)
         return EXIT_INCONCLUSIVE

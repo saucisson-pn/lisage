@@ -60,8 +60,7 @@ pipeline: ## Run pull request PR=N to landed: review, rework on findings, merge 
 	$(GABARIT) pipeline --pr-number $(PR)
 
 merge-pr: ## Merge pull request PR=N into daily after review, applicable passes, and CI (ADR-0005, amendment 2.2.2).
-	$(UV) run python tools/review_passes/src/review_passes.py check --pr-number $(PR)
-	$(GABARIT) merge-pr --pr-number $(PR)
+	$(UV) run python tools/review_passes/src/review_passes.py merge --pr-number $(PR)
 
 review-semantic: ## Run the semantic review pass on PR=N over a frozen bundle (amendment 2.2.2, ADR-0103 draft).
 	$(UV) run python tools/review_passes/src/review_passes.py run --pass semantic --pr-number $(PR)

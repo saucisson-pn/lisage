@@ -19,21 +19,25 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from review_passes import (
     ClosingIssue,
     PullRequest,
+    RunnerError,
     applicable_passes,
     bot_pull_request_reason,
     build_prompt,
     closing_issue_numbers,
     evaluate_records,
+    merge_pull_request,
     parse_verdict,
     snapshot_head,
     specification_json,
     specification_sha256,
+    verify_merge_identity,
     write_record,
 )
 
@@ -641,6 +645,95 @@ class EvaluateRecordsTest(unittest.TestCase):
         self.assertIn("experimental", errors[0])
         self.write_fixture_record(pass_name="experimental", verdict="green")
         self.assertEqual(self.errors(file_names=["docs/witnesses.md"]), [])
+
+
+class MergeIdentityTest(unittest.TestCase):
+    """Head, base, and specification mutations are refused during merge."""
+
+    def test_identity_check_accepts_only_the_frozen_identity(self) -> None:
+        current = make_pull_request()
+        expected = {
+            "expected_head_sha": current.head_sha,
+            "expected_base_sha": current.base_sha,
+            "expected_specification_sha256": specification_sha256(pull_request=current),
+        }
+        verify_merge_identity(current=current, **expected)
+        for field, value in (
+            ("head_sha", "c" * 40),
+            ("base_sha", "c" * 40),
+            ("body", "changed acceptance criteria"),
+        ):
+            with self.subTest(field=field):
+                changed = replace(current, **{field: value})
+                with self.assertRaises(RunnerError):
+                    verify_merge_identity(current=changed, **expected)
+
+
+class MergeDriverTest(unittest.TestCase):
+    """The pinned driver fetch and push both recheck the pass gate."""
+
+    def test_driver_fetch_and_push_are_guarded(self) -> None:
+        from gabarit import merge as driver
+
+        current = make_pull_request()
+        payload = {
+            "head": {"sha": current.head_sha},
+            "base": {"sha": current.base_sha},
+        }
+
+        def run_driver(*, arguments: object) -> int:
+            del arguments
+            driver.fetch_pull_request(
+                repository_slug="owner/repository", pull_request_number=7
+            )
+            driver.push_head_onto_daily(head_sha=current.head_sha)
+            return 0
+
+        with (
+            mock.patch("review_passes.load_pull_request", return_value=current),
+            mock.patch("review_passes.check_passes", return_value=0),
+            mock.patch.object(
+                driver, "fetch_pull_request", return_value=payload
+            ) as fetch,
+            mock.patch.object(driver, "push_head_onto_daily") as push,
+            mock.patch.object(driver, "run", side_effect=run_driver) as run,
+        ):
+            self.assertEqual(merge_pull_request(number=7), 0)
+        fetch.assert_called_once()
+        push.assert_called_once_with(head_sha=current.head_sha)
+        run.assert_called_once()
+
+    def test_specification_change_before_push_aborts_the_merge(self) -> None:
+        from gabarit import merge as driver
+
+        current = make_pull_request()
+        changed = replace(current, body="changed acceptance criteria")
+        payload = {
+            "head": {"sha": current.head_sha},
+            "base": {"sha": current.base_sha},
+        }
+
+        def run_driver(*, arguments: object) -> int:
+            del arguments
+            driver.fetch_pull_request(
+                repository_slug="owner/repository", pull_request_number=7
+            )
+            driver.push_head_onto_daily(head_sha=current.head_sha)
+            return 0
+
+        with (
+            mock.patch(
+                "review_passes.load_pull_request",
+                side_effect=[current, current, changed],
+            ),
+            mock.patch("review_passes.check_passes", return_value=0),
+            mock.patch.object(driver, "fetch_pull_request", return_value=payload),
+            mock.patch.object(driver, "push_head_onto_daily") as push,
+            mock.patch.object(driver, "run", side_effect=run_driver),
+            self.assertRaises(RunnerError),
+        ):
+            merge_pull_request(number=7)
+        push.assert_not_called()
 
 
 if __name__ == "__main__":
