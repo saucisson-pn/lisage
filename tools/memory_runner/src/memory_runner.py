@@ -46,6 +46,10 @@ SENSITIVE_FLAG_PATTERN = re.compile(
     r"^--?(api[-_]?key|token|secret|password|passwd|credential|auth)",
     re.IGNORECASE,
 )
+SENSITIVE_FLAG_EXACT_PATTERN = re.compile(
+    r"^--?(?:api[-_]?key|token|secret|password|passwd|credential|auth)$",
+    re.IGNORECASE,
+)
 URL_USERINFO_PATTERN = re.compile(r"://[^/@\s]+@")
 
 # The non-blocking and release flock flags, fetched by name: the
@@ -75,8 +79,8 @@ def redact_command(*, command: list[str]) -> list[str]:
     """Redact sensitive arguments: secret-flag values and URL credentials.
 
     The recorded command must never carry a secret (docs/rules.md:
-    no secret ever logged); flag values following a sensitive flag and
-    URL userinfo are replaced, everything else passes through.
+    no secret ever logged); separated, equals-form, and attached flag
+    values plus URL userinfo are replaced, everything else passes through.
     """
     redacted: list[str] = []
     hide_next = False
@@ -85,8 +89,14 @@ def redact_command(*, command: list[str]) -> list[str]:
             redacted.append("<redacted>")
             hide_next = False
         elif SENSITIVE_FLAG_PATTERN.match(argument):
-            redacted.append(argument)
-            hide_next = True
+            flag, separator, _ = argument.partition("=")
+            if separator:
+                redacted.append(f"{flag}=<redacted>")
+            elif SENSITIVE_FLAG_EXACT_PATTERN.fullmatch(argument):
+                redacted.append(argument)
+                hide_next = True
+            else:
+                redacted.append("<redacted>")
         else:
             redacted.append(redact_text(text=argument))
     return redacted

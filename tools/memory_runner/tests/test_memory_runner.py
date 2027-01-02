@@ -290,6 +290,22 @@ class RedactionTest(unittest.TestCase):
         self.assertIn("plain", joined)
         self.assertIn("--api-key", joined)
 
+    def test_redact_command_hides_equals_and_attached_flag_values(self) -> None:
+        redacted = redact_command(
+            command=[
+                "prog",
+                "--api-key=DUMMY_SECRET",
+                "plain",
+                "--tokenDUMMY_SECRET",
+                "last",
+            ]
+        )
+        joined = " ".join(redacted)
+        self.assertNotIn("DUMMY_SECRET", joined)
+        self.assertIn("--api-key=<redacted>", joined)
+        self.assertIn("plain", joined)
+        self.assertIn("last", joined)
+
     def test_start_event_redacts_secrets_in_the_record_file(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
@@ -306,8 +322,7 @@ class RedactionTest(unittest.TestCase):
                     sys.executable,
                     "-c",
                     "pass",
-                    "--api-key",
-                    "DUMMY_SECRET",
+                    "--api-key=DUMMY_SECRET",
                 ]
             )
             self.assertEqual(exit_code, 0)
