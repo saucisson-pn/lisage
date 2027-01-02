@@ -1,10 +1,10 @@
 """Fetch and pin-verify the local witness clones (docs/witnesses.md).
 
 Stdlib only. Clones each manifest entry into the ignored `.witnesses/`
-directory, checks out the pinned commit, and verifies the checked-out
-commit against the manifest. Re-running over an existing clone
-re-verifies the pin instead of re-cloning; a mismatch is a hard error,
-never a silent update.
+directory, checks out the pinned commit, and verifies the clone root,
+origin URL, and checked-out commit against the manifest. Re-running
+over an existing clone re-verifies the pin instead of re-cloning; a
+mismatch is a hard error, never a silent update.
 """
 
 from __future__ import annotations
@@ -117,17 +117,35 @@ def checked_out_commit(*, repository: Path) -> str:
     return run_git(arguments=["rev-parse", "HEAD"], cwd=repository)
 
 
+def verify_clone(*, witness: Witness, repository: Path) -> None:
+    """Verify the clone root, origin URL, and checked-out commit."""
+    top_level = Path(
+        run_git(arguments=["rev-parse", "--show-toplevel"], cwd=repository)
+    ).resolve()
+    if top_level != repository.resolve():
+        raise WitnessError(
+            f"witness {witness.name}: {repository} is not the root of its own clone"
+        )
+    origin_url = run_git(arguments=["remote", "get-url", "origin"], cwd=repository)
+    if origin_url != witness.url:
+        raise WitnessError(
+            f"witness {witness.name}: origin URL {redact_url(url=origin_url)} "
+            f"differs from the pinned {redact_url(url=witness.url)}"
+        )
+    actual = checked_out_commit(repository=repository)
+    if actual != witness.commit:
+        raise WitnessError(
+            f"witness {witness.name}: checked-out commit {actual} "
+            f"differs from the pinned {witness.commit}"
+        )
+
+
 def fetch_witness(*, witness: Witness, target_directory: Path) -> Path:
     """Clone or re-verify one witness; return its local clone path."""
     destination = target_directory / witness.name
     if destination.exists():
         LOGGER.debug("verifying existing clone", extra={"witness": witness.name})
-        actual = checked_out_commit(repository=destination)
-        if actual != witness.commit:
-            raise WitnessError(
-                f"witness {witness.name}: checked-out commit {actual} "
-                f"differs from the pinned {witness.commit}"
-            )
+        verify_clone(witness=witness, repository=destination)
         return destination
     target_directory.mkdir(parents=True, exist_ok=True)
     LOGGER.debug(
@@ -136,12 +154,7 @@ def fetch_witness(*, witness: Witness, target_directory: Path) -> Path:
     )
     run_git(arguments=["clone", witness.url, str(destination)])
     run_git(arguments=["checkout", witness.commit], cwd=destination)
-    actual = checked_out_commit(repository=destination)
-    if actual != witness.commit:
-        raise WitnessError(
-            f"witness {witness.name}: checkout landed on {actual}, "
-            f"expected the pinned {witness.commit}"
-        )
+    verify_clone(witness=witness, repository=destination)
     return destination
 
 

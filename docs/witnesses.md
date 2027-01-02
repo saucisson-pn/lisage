@@ -29,11 +29,12 @@ No patch containing third-party code is ever committed.
 
 `make fetch-witnesses` runs `tools/witnesses/src/fetch_witnesses.py`:
 it clones each manifest entry into `.witnesses/<name>`, checks out the
-pinned commit, and verifies the checked-out commit against the
-manifest. Re-running it over an existing clone re-verifies the pin
-instead of re-cloning. A mismatch is a hard error, never a silent
-update: pins change only through a pull request that edits the
-manifest.
+pinned commit, and verifies that the path is the clone's own root, that
+its `origin` URL and checked-out commit match the manifest. Re-running
+it over an existing clone re-verifies all three instead of re-cloning;
+parent-repository discovery and duplicate manifest names are refused.
+A mismatch is a hard error, never a silent update: pins change only
+through a pull request that edits the manifest.
 
 The pins current at 2027-01-01 (manifest of record):
 

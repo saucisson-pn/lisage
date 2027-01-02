@@ -159,6 +159,23 @@ class FetchWitnessesTest(unittest.TestCase):
         self.assertEqual(paths[0], self.target / "fixture")
         self.assertTrue(marker.exists())
 
+    def test_rejects_a_plain_directory_inside_a_parent_repository(self) -> None:
+        outer_commit = make_origin(directory=self.target)
+        (self.target / "fixture").mkdir()
+        self.write_manifest(commit=outer_commit)
+        with self.assertRaisesRegex(WitnessError, "not the root of its own clone"):
+            fetch_witnesses(manifest_path=self.manifest, target_directory=self.target)
+
+    def test_rejects_an_existing_clone_with_the_wrong_origin_url(self) -> None:
+        self.write_manifest(commit=self.first_commit)
+        fetch_witnesses(manifest_path=self.manifest, target_directory=self.target)
+        self.manifest.write_text(
+            f"fixture https://example.invalid/wrong {self.first_commit}\n",
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(WitnessError, "origin URL"):
+            fetch_witnesses(manifest_path=self.manifest, target_directory=self.target)
+
     def test_rejects_an_existing_clone_on_the_wrong_commit(self) -> None:
         second_commit = commit_file(
             repository=self.origin,
