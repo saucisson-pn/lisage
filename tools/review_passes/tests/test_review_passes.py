@@ -176,6 +176,24 @@ class ParseVerdictTest(unittest.TestCase):
         self.assertEqual(verdict, "green")
         self.assertEqual(findings, [])
 
+    def test_inconclusive_when_backtick_info_string_contains_a_backtick(self) -> None:
+        payload = json.dumps({"verdict": "green", "findings": []})
+        malformed = f"```json `\n{payload}\n```\n"
+        for output in (
+            malformed,
+            malformed + verdict_block(verdict="green", findings=[]),
+        ):
+            with self.subTest(output=output):
+                verdict, _ = parse_verdict(output_text=output)
+                self.assertEqual(verdict, "inconclusive")
+
+    def test_tilde_info_string_may_contain_a_backtick(self) -> None:
+        payload = json.dumps({"verdict": "green", "findings": []})
+        output = f"~~~json title=`approved`\n{payload}\n~~~\n"
+        verdict, findings = parse_verdict(output_text=output)
+        self.assertEqual(verdict, "green")
+        self.assertEqual(findings, [])
+
     def test_inconclusive_when_one_block_is_malformed(self) -> None:
         output = verdict_block(verdict="green", findings=[])
         output += "```json\n{not json}\n```\n"

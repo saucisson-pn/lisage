@@ -33,8 +33,11 @@ RECORDS_DIRECTORY = REPOSITORY_ROOT / ".review" / "passes"
 BUNDLES_DIRECTORY = REPOSITORY_ROOT / ".review" / "bundles"
 
 PASS_NAMES = ("semantic", "experimental")
+# A backtick-fence info string cannot contain a backtick. The start pattern
+# still counts that malformed opening so an earlier verdict cannot be ignored.
 JSON_FENCE_PATTERN = re.compile(
-    r"^[ ]{0,3}(?P<fence>`{3,}|~{3,})[ \t]*json"
+    r"^[ ]{0,3}(?!`{3,}[ \t]*json[ \t]+[^\r\n]*`)"
+    r"(?P<fence>`{3,}|~{3,})[ \t]*json"
     r"(?:[ \t]+[^\r\n]*?)?[ \t]*\r?\n"
     r"(.*?)^[ ]{0,3}(?P=fence)[ \t]*\r?$",
     re.DOTALL | re.MULTILINE | re.IGNORECASE,
