@@ -60,8 +60,8 @@ review: ## Run the per-commit review of pull request PR=N with complete interfac
 review-commit: ## Post the birth verdict of local HEAD with complete interface records on PR=N (ADR-0026, issue #1).
 	$(UV) run python tools/review_passes/src/official_review.py review-commit --pr-number $(PR)
 
-pipeline: ## Run pull request PR=N to landed: review, rework on findings, merge (ADR-0025).
-	$(GABARIT) pipeline --pr-number $(PR)
+pipeline: ## Run pull request PR=N to landed with local review passes and guards (ADR-0025).
+	$(UV) run python tools/review_passes/src/local_pipeline.py --pr-number $(PR)
 
 merge-pr: ## Merge pull request PR=N into daily after review, applicable passes, and CI (ADR-0005, amendment 2.2.2).
 	$(UV) run python tools/review_passes/src/review_passes.py merge --pr-number $(PR)

@@ -69,8 +69,9 @@ Security approval and constitutional decisions remain human decisions.
 5. Validate the exact head. Run local gates and CI, then the triggered
    craft validations. Record commands, raw artifacts, and the head SHA.
 6. Review independently. The pipeline runs the per-commit walk and the
-   composition pass. Developer-run checks are evidence, not independent
-   review.
+   composition pass with complete interface records, then every
+   applicable instance-local pass. Developer-run checks are evidence,
+   not independent review.
 7. Route rework to the responsible stage. A finding about intent returns
    to framing, a contract finding to design, a missing case to test
    design, an implementation finding to implementation, and an evidence

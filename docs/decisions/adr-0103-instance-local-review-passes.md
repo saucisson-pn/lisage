@@ -96,6 +96,12 @@ modified.
   a gabarit prefix for pin/lock artifacts only. Dependency manifests,
   quality policy (`gates.yaml`), build configuration, source, empty payloads,
   near-miss identities, and unknown paths receive the full review.
+- `make pipeline` composes those wrappers instead of bypassing them:
+  the official walk runs first with complete interface records, local
+  passes run only after it is clean, non-green pass records feed the
+  shared rework prompt, and the local merge guard runs before the
+  pinned merge driver. The shared driver still owns checkpoints,
+  rework sessions, and merge mechanics.
 - The R8 bundle exclusion (engineering rules) binds the per-commit code
   review walk only; the semantic pass reads tests by design - a
   separate pass with its own frozen bundle, not an enlargement of the

@@ -316,7 +316,13 @@ missing (ADR-0025).
      a fork's branch would run a stranger's code in the sessions.
    - **The review walk** (`make review`, ADR-0026): one isolated
      reviewer session per commit plus the composition pass
-     (ADR-0021, `docs/rules.md`).
+     (ADR-0021, `docs/rules.md`), with complete declared-interface
+     records from each reviewed tree.
+   - **Instance-local passes**: after a clean official walk, the
+     semantic pass and every applicable experimental pass run through
+     the local pipeline wrapper. Their non-green frozen records are
+     appended to the rework prompt; the shared driver never bypasses
+     them.
    - **Findings**: ONE rework session (`.vibe/prompts/rework-session.md`,
      ADR-0025) - the loop's single history-surgery actor. An already
      coherent history the walk faulted in one commit is fixed in
@@ -329,8 +335,9 @@ missing (ADR-0025).
      (owner directive of 2026-12-09, issue #183): the cycle runs
      until the verdict is clean or a protocol failure parks the pull
      request.
-   - **Clean verdict**: the merge driver lands the branch
-     (`make merge-pr`) - one fast-forward push, nothing rewritten.
+   - **Clean verdict**: the local merge guard rechecks every applicable
+     pass and the frozen specification, then the merge driver lands the
+     branch (`make merge-pr`) - one fast-forward push, nothing rewritten.
    - **Preconditions unmet** (exit 3): the pipeline waits actively for
      the head's checks, then re-runs the walk once; a head that stays
      red or pending parks honestly.
