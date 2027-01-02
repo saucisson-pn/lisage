@@ -331,6 +331,32 @@ class EvaluateRecordsTest(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("does not match", errors[0])
 
+    def test_refuses_a_green_record_without_session_export(self) -> None:
+        self.write_fixture_record(pass_name="semantic", verdict="green")
+        bundle = self.records / "bundle-semantic-7"
+        (bundle / "out" / "export.json").unlink()
+        errors = self.errors(file_names=["src/kernel.rs"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("green record without a session export", errors[0])
+
+    def test_refuses_a_green_record_with_an_unreadable_session_export(self) -> None:
+        self.write_fixture_record(pass_name="semantic", verdict="green")
+        bundle = self.records / "bundle-semantic-7"
+        (bundle / "out" / "export.json").write_text("{not json", encoding="utf-8")
+        errors = self.errors(file_names=["src/kernel.rs"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("unreadable session export", errors[0])
+
+    def test_refuses_a_green_record_with_a_failed_session_export(self) -> None:
+        self.write_fixture_record(pass_name="semantic", verdict="green")
+        bundle = self.records / "bundle-semantic-7"
+        (bundle / "out" / "export.json").write_text(
+            json.dumps({"exit_code": 1}), encoding="utf-8"
+        )
+        errors = self.errors(file_names=["src/kernel.rs"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("session export exit code", errors[0])
+
     def test_experimental_is_checked_only_when_applicable(self) -> None:
         self.write_fixture_record(pass_name="semantic", verdict="green")
         # No experimental record: fine for a plain diff...
