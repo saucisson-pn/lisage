@@ -231,6 +231,8 @@ class MatrixControlTest(unittest.TestCase):
             ("Reversibility", "no fallback"),
             ("Measurements", "not measured"),
             ("Representation", "not in the initial scope"),
+            ("Positive test", "no positive test"),
+            ("Mutation", "disabled rule makes no tests fail"),
         )
         for field, value in replacements:
             with self.subTest(field=field):
@@ -270,6 +272,22 @@ class MatrixControlTest(unittest.TestCase):
                 )
                 self.write_pair(coverage=document, reduction=VALID_REDUCTION)
                 self.assertEqual(self.errors(), [])
+
+    def test_not_covered_still_requires_a_real_source_and_oracle(self) -> None:
+        document = (
+            coverage_document(status="not-covered")
+            .replace("value of Source", "unknown")
+            .replace("value of Counterexample", "to be established")
+        )
+        document += (
+            "- **Justification**: outside the initial scope by owner decision; "
+            "reopen with the named extension and proofs.\n"
+        )
+        self.write_pair(coverage=document, reduction=VALID_REDUCTION)
+        errors = self.errors()
+        self.assertTrue(
+            any("lacks a real source or oracle" in error for error in errors)
+        )
 
     def test_covered_status_rejects_placeholder_evidence(self) -> None:
         document = coverage_document(status="covered").replace(
@@ -315,6 +333,18 @@ class MatrixControlTest(unittest.TestCase):
             any("malformed family reference" in error for error in self.errors())
         )
 
+    def test_rejects_an_unquoted_family_reference(self) -> None:
+        document = VALID_REDUCTION.replace(
+            "binary decision diagram (`bdd__reference_to_be_verified`)",
+            "binary decision diagram (missing__family)",
+        ).replace("- **Status**: to-be-specified", "- **Status**: validated")
+        self.write_pair(coverage=VALID_COVERAGE, reduction=document)
+        errors = self.errors()
+        self.assertTrue(any("unquoted family reference" in error for error in errors))
+        self.assertTrue(
+            any("no canonical family reference" in error for error in errors)
+        )
+
     def test_rejects_a_duplicate_identifier(self) -> None:
         self.write_pair(
             coverage=VALID_COVERAGE + "\n" + VALID_COVERAGE.split("\n\n", 1)[1],
@@ -345,6 +375,14 @@ class MatrixControlTest(unittest.TestCase):
                 "## Family: binary decision diagram (`bdd__reference_to_be_verified`)",
                 "  ## Family: binary decision diagram (`bdd__reference_to_be_verified`)",
             ),
+            reduction=VALID_REDUCTION,
+        )
+        self.assertTrue(any("header" in error for error in self.errors()))
+
+    def test_rejects_a_level_three_section_header(self) -> None:
+        self.write_pair(
+            coverage="### Family: unvalidated (`missing__family`)\n"
+            "- **Status**: invalid\n\n" + VALID_COVERAGE,
             reduction=VALID_REDUCTION,
         )
         self.assertTrue(any("header" in error for error in self.errors()))

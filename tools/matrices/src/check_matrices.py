@@ -43,6 +43,7 @@ EVIDENCE_STATUSES = frozenset(
 # Statuses that disclaim unconditional coverage must state their formal
 # justification and, for conditional/not-covered rows, its conditions.
 JUSTIFIED_STATUSES = frozenset({"conditional", "not-covered", "not-applicable"})
+ORACLE_REQUIRED_STATUSES = frozenset({"conditional", "not-covered"})
 # Placeholder stems, matched after removing case and every non-alphanumeric
 # character: punctuation, hyphenation, and spacing cannot disguise them.
 # The generic future-tense stem covers "to be proved", "to be verified",
@@ -56,7 +57,9 @@ PLACEHOLDER_MARKERS = (
     "notapplicable",
     "denotationchanges",
     "nopositivecase",
-    "disabledrulemakesnotestfail",
+    "nopositivetest",
+    "nomutationtest",
+    "disabledrulemakenotestfail",
     "nofallback",
     "notmeasured",
     "notcovered",
@@ -82,11 +85,24 @@ COVERAGE_DISCLAIMER_MARKERS = frozenset(
 MARKDOWN_COMMENT_PATTERN = re.compile(r"<!--.*?-->", re.DOTALL)
 CANONICAL_IDENTIFIER_PATTERN = re.compile(r"`([^`]+)`")
 INVISIBLE_CHARACTERS = ("\u200b", "\u200c", "\u200d", "\ufeff")
+TOKEN_LEMMAS = {
+    "makes": "make",
+    "tests": "test",
+    "cases": "case",
+    "rules": "rule",
+    "measurements": "measurement",
+    "fallbacks": "fallback",
+    "fields": "field",
+    "rows": "row",
+    "identifiers": "identifier",
+    "references": "reference",
+}
 
 
 def normalize_marker_text(*, text: str) -> str:
-    """Return lowercase alphanumeric text for placeholder detection."""
-    return "".join(re.findall(r"[a-z0-9]+", text.lower()))
+    """Return lemma-normalized alphanumeric text for evidence detection."""
+    tokens = re.findall(r"[a-z0-9]+", text.lower())
+    return "".join(TOKEN_LEMMAS.get(token, token) for token in tokens)
 
 
 def clean_field_text(*, text: str) -> str:
@@ -146,6 +162,10 @@ REDUCTION_REQUIRED_FIELDS = (
 FAMILY_HEADER_PATTERN = re.compile(r"^## Family: (.+) \(`([^`]+)`\)\s*$")
 REDUCTION_HEADER_PATTERN = re.compile(r"^## Reduction: ([a-z][a-z0-9-]*)\s*$")
 FAMILY_IDENTIFIER_PATTERN = re.compile(r"^[a-z][a-z0-9]*__[a-z0-9_]+$")
+BARE_FAMILY_REFERENCE_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9]*__[A-Za-z0-9_]+"
+)
+HEADING_PATTERN = re.compile(r"^(#{1,6})\s+")
 FIELD_PATTERN = re.compile(r"^- \*\*([^*]+)\*\*:\s*(.*)$")
 
 
@@ -169,14 +189,11 @@ def parse_matrix(*, path: Path, header_pattern: re.Pattern) -> list[MatrixRow]:
     rows: list[MatrixRow] = []
     current: MatrixRow | None = None
     current_field: str | None = None
+    title_seen = False
     for line_number, line in enumerate(
         path.read_text(encoding="utf-8").splitlines(), start=1
     ):
         header = header_pattern.match(line)
-        if line.lstrip().startswith("## ") and header is None:
-            raise MatrixError(
-                f"{path}:{line_number}: malformed section header: {line!r}"
-            )
         if header is not None:
             groups = header.groups()
             title = groups[0]
@@ -185,6 +202,15 @@ def parse_matrix(*, path: Path, header_pattern: re.Pattern) -> list[MatrixRow]:
             rows.append(current)
             current_field = None
             continue
+        heading = HEADING_PATTERN.match(line.lstrip())
+        if heading is not None:
+            level = len(heading.group(1))
+            if level == 1 and current is None and not title_seen:
+                title_seen = True
+                continue
+            raise MatrixError(
+                f"{path}:{line_number}: malformed section header: {line!r}"
+            )
         if current is None:
             continue
         field_match = FIELD_PATTERN.match(line)
@@ -255,6 +281,13 @@ def validate_rows(
                 errors.append(
                     f"{label}: {status} status requires a formal Justification field"
                 )
+            if status in ORACLE_REQUIRED_STATUSES:
+                for name in ("Source", "Counterexample"):
+                    if is_placeholder_text(text=row.fields.get(name, "")):
+                        errors.append(
+                            f"{label}: {status} status but field {name!r} "
+                            "lacks a real source or oracle"
+                        )
     return errors
 
 
@@ -293,8 +326,21 @@ def check_matrices(*, coverage_path: Path, reduction_path: Path) -> list[str]:
         errors.append(str(error))
     coverage_identifiers = {row.identifier for row in coverage_rows}
     for row in reduction_rows:
-        family_field = row.fields.get("Family or controller", "")
-        for identifier in CANONICAL_IDENTIFIER_PATTERN.findall(family_field):
+        family_field = clean_field_text(text=row.fields.get("Family or controller", ""))
+        identifiers = CANONICAL_IDENTIFIER_PATTERN.findall(family_field)
+        unquoted_text = CANONICAL_IDENTIFIER_PATTERN.sub("", family_field)
+        for identifier in BARE_FAMILY_REFERENCE_PATTERN.findall(unquoted_text):
+            errors.append(
+                f"{reduction_path}: row {row.identifier!r} carries "
+                f"unquoted family reference {identifier!r}"
+            )
+        status = clean_field_text(text=row.fields.get("Status", ""))
+        if not identifiers and status != "to-be-specified":
+            errors.append(
+                f"{reduction_path}: row {row.identifier!r} has no canonical "
+                "family reference"
+            )
+        for identifier in identifiers:
             if not FAMILY_IDENTIFIER_PATTERN.match(identifier):
                 errors.append(
                     f"{reduction_path}: row {row.identifier!r} carries "
