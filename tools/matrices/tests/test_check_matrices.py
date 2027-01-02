@@ -272,6 +272,30 @@ class MatrixControlTest(unittest.TestCase):
             any("required evidence must be visible" in error for error in self.errors())
         )
 
+    def test_rejects_fenced_blocks_that_hide_required_fields(self) -> None:
+        for fence in ("```markdown", "~~~markdown"):
+            with self.subTest(fence=fence):
+                document = coverage_document(status="implemented")
+                start = document.index("- **Representation**:")
+                end = document.index("- **Status**:")
+                closing = "```" if fence.startswith("```") else "~~~"
+                document = (
+                    document[:start]
+                    + fence
+                    + "\n"
+                    + document[start:end]
+                    + closing
+                    + "\n"
+                    + document[end:]
+                )
+                self.write_pair(coverage=document, reduction=VALID_REDUCTION)
+                self.assertTrue(
+                    any(
+                        "fenced blocks are not allowed" in error
+                        for error in self.errors()
+                    )
+                )
+
     def test_rejects_a_tbd_placeholder_behind_evidence_status(self) -> None:
         document = coverage_document(status="validated").replace(
             "value of Counterexample", "TBD"
@@ -303,7 +327,14 @@ class MatrixControlTest(unittest.TestCase):
                 )
 
     def test_rejects_compact_provisional_evidence_in_every_required_field(self) -> None:
-        for placeholder in ("not specified", "unspecified"):
+        for placeholder in (
+            "not specified",
+            "unspecified",
+            "will be provided in M1",
+            "will provide in M1",
+            "going to be provided in M1",
+            "shall be provided in M1",
+        ):
             with self.subTest(placeholder=placeholder):
                 document = coverage_document(status="covered")
                 for name in TEST_COVERAGE_FIELDS:

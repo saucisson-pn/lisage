@@ -56,6 +56,10 @@ PLACEHOLDER_MARKERS = (
     "notyet",
     "notspecified",
     "unspecified",
+    "willbe",
+    "willprovide",
+    "goingtobe",
+    "shallbe",
     "notapplicable",
     "denotationchanges",
     "nopositivecase",
@@ -220,6 +224,7 @@ BARE_FAMILY_REFERENCE_PATTERN = re.compile(
 )
 HEADING_PATTERN = re.compile(r"^(#{1,6})\s+")
 FIELD_PATTERN = re.compile(r"^- \*\*([^*]+)\*\*:\s*(.*)$")
+FENCE_PATTERN = re.compile(r"^\s*(`{3,}|~{3,})")
 
 
 class MatrixError(Exception):
@@ -246,6 +251,11 @@ def parse_matrix(*, path: Path, header_pattern: re.Pattern) -> list[MatrixRow]:
     for line_number, line in enumerate(
         path.read_text(encoding="utf-8").splitlines(), start=1
     ):
+        if FENCE_PATTERN.match(line) is not None:
+            raise MatrixError(
+                f"{path}:{line_number}: fenced blocks are not allowed; "
+                "required evidence must be visible as matrix list fields"
+            )
         header = header_pattern.match(line)
         if header is not None:
             groups = header.groups()
