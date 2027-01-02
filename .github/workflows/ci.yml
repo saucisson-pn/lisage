@@ -15,7 +15,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
+
+      - name: Verify the checked-out event head
+        run: |
+          set -euo pipefail
+          expected="${{ github.event.pull_request.head.sha || github.sha }}"
+          actual="$(git rev-parse HEAD)"
+          if [ "$actual" != "$expected" ]; then
+            echo "Checked-out $actual does not match event head $expected"
+            exit 1
+          fi
 
       - name: Root inventory (allowed-root.txt, ADR-0012)
         run: |
@@ -62,7 +74,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
+
+      - name: Verify the checked-out event head
+        run: |
+          set -euo pipefail
+          expected="${{ github.event.pull_request.head.sha || github.sha }}"
+          actual="$(git rev-parse HEAD)"
+          if [ "$actual" != "$expected" ]; then
+            echo "Checked-out $actual does not match event head $expected"
+            exit 1
+          fi
 
       - name: gitleaks secret scan
         # gitleaks-action demands a paid license on organizations while
