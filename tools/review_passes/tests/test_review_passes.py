@@ -15,17 +15,21 @@ import json
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from review_passes import (
+    ClosingIssue,
     PullRequest,
     applicable_passes,
     bot_pull_request_reason,
     build_prompt,
     evaluate_records,
     parse_verdict,
+    specification_json,
+    specification_sha256,
     write_record,
 )
 
@@ -41,6 +45,14 @@ def make_pull_request(*, head_sha: str = "a" * 40) -> PullRequest:
         head_sha=head_sha,
         base_sha="b" * 40,
         commit_messages=("feat: one idea", "fix: another idea"),
+        closing_issues=(
+            ClosingIssue(
+                number=1,
+                title="Fixture issue",
+                body="Independent acceptance criterion.",
+                state="OPEN",
+            ),
+        ),
     )
 
 
@@ -74,6 +86,22 @@ class ParseVerdictTest(unittest.TestCase):
 
     def test_inconclusive_when_the_block_is_malformed_json(self) -> None:
         verdict, _ = parse_verdict(output_text="```json\n{not json}\n```\n")
+        self.assertEqual(verdict, "inconclusive")
+
+    def test_inconclusive_when_any_json_fence_is_malformed(self) -> None:
+        output = verdict_block(verdict="green", findings=[])
+        output += "```json\nnot json\n```\n"
+        verdict, _ = parse_verdict(output_text=output)
+        self.assertEqual(verdict, "inconclusive")
+
+    def test_inconclusive_when_a_json_fence_is_unclosed(self) -> None:
+        output = verdict_block(verdict="green", findings=[])
+        output += '```json\n{"verdict": "green", "findings": []}\n'
+        verdict, _ = parse_verdict(output_text=output)
+        self.assertEqual(verdict, "inconclusive")
+
+    def test_inconclusive_when_a_json_fence_is_not_an_object(self) -> None:
+        verdict, _ = parse_verdict(output_text="```json\n[]\n```\n")
         self.assertEqual(verdict, "inconclusive")
 
     def test_inconclusive_when_the_verdict_value_is_unknown(self) -> None:
@@ -185,6 +213,7 @@ class BotPullRequestTest(unittest.TestCase):
     def test_rejects_unsanctioned_bots_humans_and_unreadable_identities(self) -> None:
         for author_login, head_ref in (
             ("github-actions[bot]", "feat/ci"),
+            ("notdependabot", "feat/product"),
             ("saucisson", "feat/product"),
             ("", ""),
         ):
@@ -210,8 +239,19 @@ class BuildPromptTest(unittest.TestCase):
         self.assertIn("#7", prompt)
         self.assertIn("a" * 40, prompt)
         self.assertIn("Pass: semantic", prompt)
+        self.assertIn(specification_sha256(pull_request=pull_request), prompt)
         self.assertIn("pr-body.md", prompt)
+        self.assertIn("specification.json", prompt)
         self.assertIn("repo/", prompt)
+
+
+class SpecificationTest(unittest.TestCase):
+    """The frozen specification includes independent issue criteria."""
+
+    def test_specification_contains_the_full_closing_issue_body(self) -> None:
+        payload = specification_json(pull_request=make_pull_request())
+        self.assertIn("Independent acceptance criterion.", payload)
+        self.assertIn("Fixture body with acceptance criteria.", payload)
 
 
 class EvaluateRecordsTest(unittest.TestCase):
@@ -244,6 +284,7 @@ class EvaluateRecordsTest(unittest.TestCase):
                 head_sha=pull_request.head_sha,
                 base_sha=pull_request.base_sha,
                 commit_messages=pull_request.commit_messages,
+                closing_issues=pull_request.closing_issues,
             )
         bundle = self.records / f"bundle-{pass_name}-{pr_number}"
         if verdict == "green" and with_evidence:
@@ -257,6 +298,9 @@ class EvaluateRecordsTest(unittest.TestCase):
                     pass_name=pass_name,
                 ),
                 encoding="utf-8",
+            )
+            (bundle / "specification.json").write_text(
+                specification_json(pull_request=pull_request), encoding="utf-8"
             )
             (bundle / "vibe-stdout.txt").write_text(
                 verdict_block(verdict="green", findings=[]), encoding="utf-8"
@@ -274,12 +318,16 @@ class EvaluateRecordsTest(unittest.TestCase):
             bundle_directory=bundle,
         )
 
-    def errors(self, *, file_names: list[str]) -> list[str]:
+    def errors(
+        self, *, file_names: list[str], pull_request: PullRequest | None = None
+    ) -> list[str]:
+        current = pull_request or make_pull_request(head_sha=self.head_sha)
         return evaluate_records(
             records_directory=self.records,
             pull_request_number=7,
             head_sha=self.head_sha,
             file_names=file_names,
+            expected_specification_sha256=specification_sha256(pull_request=current),
         )
 
     def test_refuses_when_a_record_is_missing(self) -> None:
@@ -386,6 +434,18 @@ class EvaluateRecordsTest(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("session export exit code", errors[0])
 
+    def test_refuses_a_green_record_with_a_malformed_export_exit_code(self) -> None:
+        self.write_fixture_record(pass_name="semantic", verdict="green")
+        export_path = self.records / "bundle-semantic-7" / "out" / "export.json"
+        for value in (False, 0.0, None, "0"):
+            with self.subTest(value=value):
+                export_path.write_text(
+                    json.dumps({"exit_code": value}), encoding="utf-8"
+                )
+                errors = self.errors(file_names=["src/kernel.rs"])
+                self.assertEqual(len(errors), 1)
+                self.assertIn("malformed session export exit code", errors[0])
+
     def test_refuses_a_green_record_from_another_session_manifest(self) -> None:
         self.write_fixture_record(pass_name="semantic", verdict="green")
         prompt_path = self.records / "bundle-semantic-7" / "PROMPT.md"
@@ -401,6 +461,26 @@ class EvaluateRecordsTest(unittest.TestCase):
                 errors = self.errors(file_names=["src/kernel.rs"])
                 self.assertEqual(len(errors), 1)
                 self.assertIn("manifest", errors[0])
+
+    def test_refuses_a_green_record_when_the_current_specification_changes(
+        self,
+    ) -> None:
+        self.write_fixture_record(pass_name="semantic", verdict="green")
+        changed = replace(
+            make_pull_request(head_sha=self.head_sha),
+            body="Acceptance criterion removed.",
+        )
+        errors = self.errors(file_names=["src/kernel.rs"], pull_request=changed)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("another specification", errors[0])
+
+    def test_refuses_a_green_record_from_another_specification_bundle(self) -> None:
+        self.write_fixture_record(pass_name="semantic", verdict="green")
+        specification_path = self.records / "bundle-semantic-7" / "specification.json"
+        specification_path.write_text("{}\n", encoding="utf-8")
+        errors = self.errors(file_names=["src/kernel.rs"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("session specification mismatch", errors[0])
 
     def test_refuses_a_green_record_with_a_nonempty_findings_list(self) -> None:
         self.write_fixture_record(pass_name="semantic", verdict="green")

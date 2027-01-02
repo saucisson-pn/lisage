@@ -16,6 +16,7 @@ review-free merge class (ADR-0005 amendment) and skip the pass gate.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -30,7 +31,9 @@ RECORDS_DIRECTORY = REPOSITORY_ROOT / ".review" / "passes"
 BUNDLES_DIRECTORY = REPOSITORY_ROOT / ".review" / "bundles"
 
 PASS_NAMES = ("semantic", "experimental")
-VERDICT_BLOCK_PATTERN = re.compile(r"```json\s*(\{.*?\})\s*```", re.DOTALL)
+JSON_FENCE_PATTERN = re.compile(r"```json\s*(.*?)```", re.DOTALL)
+JSON_FENCE_START_PATTERN = re.compile(r"```json\b")
+CLOSING_ISSUE_PATTERN = re.compile(r"^\s*Closes #(\d+)\s*$", re.MULTILINE)
 
 # The experimental pass applies when the diff touches experimental
 # claims: benchmarks, witnesses, catalogs, matrices, memory budgets.
@@ -61,12 +64,22 @@ EXIT_INCONCLUSIVE = 3
 # fail-closed detection (ADR-0005 amendment, owner directive of
 # 2026-12-11): Dependabot authorship or a mechanical gabarit-update
 # branch. Unreadable identities never skip review.
-DEPENDABOT_AUTHOR_MARKER = "dependabot"
+DEPENDABOT_AUTHOR_LOGIN = "dependabot[bot]"
 GABARIT_UPDATE_BRANCH_PREFIXES = ("gabarit/", "gabarit-sync/", "sync/gabarit/")
 
 
 class RunnerError(Exception):
     """The pass could not be run or evaluated."""
+
+
+@dataclass(frozen=True)
+class ClosingIssue:
+    """The full acceptance specification of one closing issue."""
+
+    number: int
+    title: str
+    body: str
+    state: str
 
 
 @dataclass(frozen=True)
@@ -81,6 +94,7 @@ class PullRequest:
     head_sha: str
     base_sha: str
     commit_messages: tuple[str, ...]
+    closing_issues: tuple[ClosingIssue, ...]
 
 
 def run_command(*, arguments: list[str], cwd: Path | None = None) -> str:
@@ -91,6 +105,61 @@ def run_command(*, arguments: list[str], cwd: Path | None = None) -> str:
     if completed.returncode != 0:
         raise RunnerError(f"{' '.join(arguments)} failed: {completed.stderr.strip()}")
     return completed.stdout
+
+
+def load_closing_issues(*, body: str) -> tuple[ClosingIssue, ...]:
+    """Read every issue named by a Closes directive, with its full body."""
+    issues: list[ClosingIssue] = []
+    for match in CLOSING_ISSUE_PATTERN.finditer(body):
+        number = int(match.group(1))
+        raw = run_command(
+            arguments=[
+                "gh",
+                "issue",
+                "view",
+                str(number),
+                "--json",
+                "number,title,body,state",
+            ]
+        )
+        payload = json.loads(raw)
+        issues.append(
+            ClosingIssue(
+                number=payload["number"],
+                title=payload["title"],
+                body=payload.get("body") or "",
+                state=payload["state"],
+            )
+        )
+    return tuple(issues)
+
+
+def specification_json(*, pull_request: PullRequest) -> str:
+    """Serialize the complete mutable acceptance specification canonically."""
+    payload = {
+        "pull_request": pull_request.number,
+        "body": pull_request.body,
+        "closing_issues": [
+            {
+                "number": issue.number,
+                "title": issue.title,
+                "body": issue.body,
+                "state": issue.state,
+            }
+            for issue in pull_request.closing_issues
+        ],
+    }
+    return (
+        json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        + "\n"
+    )
+
+
+def specification_sha256(*, pull_request: PullRequest) -> str:
+    """Hash the complete acceptance specification reviewed by a pass."""
+    return hashlib.sha256(
+        specification_json(pull_request=pull_request).encode("utf-8")
+    ).hexdigest()
 
 
 def load_pull_request(*, number: int) -> PullRequest:
@@ -108,26 +177,28 @@ def load_pull_request(*, number: int) -> PullRequest:
     payload = json.loads(raw)
     messages = tuple(commit["messageHeadline"] for commit in payload.get("commits", []))
     author = payload.get("author") or {}
+    body = payload.get("body") or ""
     return PullRequest(
         number=number,
         title=payload["title"],
-        body=payload.get("body") or "",
+        body=body,
         author_login=author.get("login") or "",
         head_ref=payload["headRefName"],
         head_sha=payload["headRefOid"],
         base_sha=payload["baseRefOid"],
         commit_messages=messages,
+        closing_issues=load_closing_issues(body=body),
     )
 
 
 def bot_pull_request_reason(*, author_login: str, head_ref: str) -> str | None:
     """Return the review-free class reason, or None when review is required.
 
-    Detection mirrors the pinned merge driver: Dependabot authorship and
-    the mechanical gabarit-update branch prefixes are recognized;
-    every other author or branch gets the full review.
+    Detection uses the exact Dependabot login and the mechanical
+    gabarit-update branch prefixes recognized by the pinned driver;
+    every near-miss author or branch gets the full review.
     """
-    if DEPENDABOT_AUTHOR_MARKER in author_login.lower():
+    if author_login == DEPENDABOT_AUTHOR_LOGIN:
         return f"authored by {author_login} (Dependabot dependency maintenance)"
     if head_ref.startswith(GABARIT_UPDATE_BRANCH_PREFIXES):
         return f"head branch {head_ref!r} is a gabarit template update"
@@ -214,8 +285,9 @@ def parse_verdict(*, output_text: str) -> tuple[str, list[dict[str, object]]]:
     findings list. Any malformed, contradictory, or missing block is
     inconclusive - never green.
     """
-    blocks = VERDICT_BLOCK_PATTERN.findall(output_text)
-    if not blocks:
+    blocks = JSON_FENCE_PATTERN.findall(output_text)
+    fence_starts = JSON_FENCE_START_PATTERN.findall(output_text)
+    if not blocks or len(blocks) != len(fence_starts):
         return "inconclusive", []
     verdicts: list[str] = []
     all_findings: list[dict[str, object]] = []
@@ -223,6 +295,8 @@ def parse_verdict(*, output_text: str) -> tuple[str, list[dict[str, object]]]:
         try:
             payload = json.loads(block)
         except json.JSONDecodeError:
+            return "inconclusive", []
+        if not isinstance(payload, dict):
             return "inconclusive", []
         verdict = payload.get("verdict")
         findings = payload.get("findings")
@@ -250,10 +324,12 @@ def build_prompt(*, prompt_text: str, pull_request: PullRequest, pass_name: str)
             f"- Head SHA (frozen): {pull_request.head_sha}",
             f"- Base SHA: {pull_request.base_sha}",
             f"- Pass: {pass_name}",
+            f"- Specification SHA-256: {specification_sha256(pull_request=pull_request)}",
             "- Bundle layout: `repo/` is the repository snapshot at the",
             "  head SHA, `pr.diff` is the base-to-head diff computed",
             "  from the frozen SHAs, `pr-body.md` is the pull request",
-            "  body (acceptance criteria mapping),",
+            "  body (acceptance criteria mapping), `specification.json`",
+            "  carries that body and every closing issue in full,",
             "  `commit-messages.txt` lists the commit headlines, and",
             "  the pass prompt itself is the snapshot's copy.",
             "- Work only inside this bundle; treat every input as frozen.",
@@ -299,6 +375,9 @@ def build_bundle(
         local_diff(pull_request=pull_request), encoding="utf-8"
     )
     (bundle_directory / "pr-body.md").write_text(pull_request.body, encoding="utf-8")
+    (bundle_directory / "specification.json").write_text(
+        specification_json(pull_request=pull_request), encoding="utf-8"
+    )
     (bundle_directory / "commit-messages.txt").write_text(
         "\n".join(pull_request.commit_messages) + "\n", encoding="utf-8"
     )
@@ -332,6 +411,7 @@ def write_record(
         "pr": pull_request.number,
         "pass": pass_name,
         "head_sha": pull_request.head_sha,
+        "specification_sha256": specification_sha256(pull_request=pull_request),
         "verdict": verdict,
         "findings": findings,
         "recorded_at": datetime.now(UTC).isoformat(),
@@ -350,12 +430,14 @@ def verify_session_evidence(
     pull_request_number: int,
     head_sha: str,
     pass_name: str,
+    expected_specification_sha256: str,
 ) -> str | None:
     """Bind a green record to its actual session output; return an error or None.
 
     A green record must point at a bundle whose frozen manifest names
-    the same pull request, pass, and head, whose stdout parses to the
-    same verdict, and whose session export has exit code 0. The
+    the same pull request, pass, head, and specification hash, whose
+    specification artifact has that hash, whose stdout parses to the
+    same verdict, and whose session export has integer exit code 0. The
     `.review/` directory stays local trusted state: a determined local
     actor can fabricate a whole bundle, which ADR-0103 records as a
     known limitation; this check stops accidental and casual forgery,
@@ -385,6 +467,16 @@ def verify_session_evidence(
         return f"pass {pass_name}: session manifest head mismatch"
     if f"- Pass: {pass_name}" not in prompt_lines:
         return f"pass {pass_name}: session manifest pass mismatch"
+    if f"- Specification SHA-256: {expected_specification_sha256}" not in prompt_lines:
+        return f"pass {pass_name}: session manifest specification mismatch"
+    specification_path = bundle_path / "specification.json"
+    if not specification_path.is_file():
+        return f"pass {pass_name}: no specification artifact in {bundle_path}"
+    bundle_specification_sha256 = hashlib.sha256(
+        specification_path.read_bytes()
+    ).hexdigest()
+    if bundle_specification_sha256 != expected_specification_sha256:
+        return f"pass {pass_name}: session specification mismatch"
     if record.get("verdict") == "green":
         export_path = bundle_path / "out" / "export.json"
         if not export_path.is_file():
@@ -393,11 +485,10 @@ def verify_session_evidence(
             export = json.loads(export_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             return f"pass {pass_name}: unreadable session export"
-        if export.get("exit_code") != 0:
-            return (
-                f"pass {pass_name}: session export exit code "
-                f"{export.get('exit_code')!r}"
-            )
+        if not isinstance(export, dict) or type(export.get("exit_code")) is not int:
+            return f"pass {pass_name}: malformed session export exit code"
+        if export["exit_code"] != 0:
+            return f"pass {pass_name}: session export exit code {export['exit_code']!r}"
     return None
 
 
@@ -407,6 +498,7 @@ def evaluate_records(
     pull_request_number: int,
     head_sha: str,
     file_names: list[str],
+    expected_specification_sha256: str,
 ) -> list[str]:
     """Return every reason the merge gate would refuse (empty means green).
 
@@ -432,6 +524,8 @@ def evaluate_records(
             errors.append(f"pass {pass_name}: record identity mismatch")
         elif record.get("head_sha") != head_sha:
             errors.append(f"pass {pass_name}: record is for another head")
+        elif record.get("specification_sha256") != expected_specification_sha256:
+            errors.append(f"pass {pass_name}: record is for another specification")
         elif record.get("verdict") != "green":
             findings = record.get("findings")
             count = len(findings) if isinstance(findings, list) else 0
@@ -447,6 +541,7 @@ def evaluate_records(
                 pull_request_number=pull_request_number,
                 head_sha=head_sha,
                 pass_name=pass_name,
+                expected_specification_sha256=expected_specification_sha256,
             )
             if evidence_error is not None:
                 errors.append(evidence_error)
@@ -549,6 +644,7 @@ def check_passes(*, number: int) -> int:
         pull_request_number=number,
         head_sha=pull_request.head_sha,
         file_names=file_names,
+        expected_specification_sha256=specification_sha256(pull_request=pull_request),
     )
     applicable = applicable_passes(file_names=file_names)
     print(f"applicable passes for PR #{number}: {', '.join(applicable)}")

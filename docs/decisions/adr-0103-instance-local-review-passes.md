@@ -55,16 +55,20 @@ modified.
 - `tools/review_passes/src/review_passes.py` (stdlib only) builds a
   frozen bundle per pass - the repository snapshot at the head SHA
   (`git archive` of the pulled PR head), the base-to-head diff, the
-  commit headlines, and the prompt plus a session manifest - and
-  launches one isolated headless `vibe` session over it
+  commit headlines, the PR body and every closing issue in full, the
+  prompt plus a session manifest, and a canonical specification
+  artifact with its SHA-256 - and launches one isolated headless
+  `vibe` session over it
   (`make review-semantic PR=N`, `make review-experimental PR=N`).
 - Verdicts are parsed fail-closed: a missing, malformed, or
   contradictory verdict block is an **inconclusive** pass (exit 3),
   never a green one; a green verdict requires an empty findings list;
   a nonzero session exit is inconclusive regardless of its output.
-  Records land in `.review/passes/<PR>-<pass>-<head-sha>.json`
-  (ignored directory) and count only when their content matches the
-  expected PR, pass, and head.
+  Every JSON fence is parsed, including malformed non-object and
+  unclosed fences. Records land in
+  `.review/passes/<PR>-<pass>-<head-sha>.json` (ignored directory) and
+  count only when their content matches the expected PR, pass, head,
+  and current specification hash.
 - Applicability: the semantic pass applies to every pull request; the
   experimental pass applies when the diff touches experimental claims
   (benchmarks, witnesses, catalogs, matrices, memory budgets).
@@ -101,8 +105,9 @@ modified.
   the applicability list is versioned in the runner.
 - Pass records live in the gitignored `.review/` directory, which is
   local trusted state: the gate verifies that a green record binds to
-  the frozen session manifest (PR, pass, and head), the stdout verdict,
-  the export exit code, and an empty findings list, but a determined
+  the frozen session manifest (PR, pass, head, and specification hash),
+  the specification artifact, the stdout verdict, the integer export
+  exit code, and an empty findings list, but a determined
   local actor can fabricate a whole bundle. CI cannot verify local
   records; the gate stops accidental and casual forgery, not
   adversarial local fabrication.
