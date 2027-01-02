@@ -107,7 +107,10 @@ ports-and-adapters ceremony.
 - **A7.** The escalation list is the inventory of durable boundaries:
   security and secrets; architecture changes; schema and data
   migrations; constitutional files; ADR-worthy decisions. Everything
-  on it requires the human before work starts. Dependencies are not
+  on it requires the human before work starts. The declared
+  versioned-interface carve-out in `docs/protocol.md` is an explicit
+  exception outside this list; every excluded boundary still requires
+  prior escalation. Dependencies are not
   on it: N2 owns the dependency loop end to end. Shared-platform
   freeze (ADR-0010): a domain listed as shared in the platform
   registry is frozen in every instance. While its status is pending,

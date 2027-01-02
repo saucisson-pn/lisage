@@ -587,17 +587,20 @@ are `needs-human` escalations at minimum, before any code is written:
 - an architecture change (layer boundaries, new layers, ports reshuffle),
 - a schema or data migration,
 - any constitutional file: `AGENTS.md`, `docs/protocol.md`,
-  `docs/rules.md`, `docs/decisions/`, lint/type/coverage config, the
-  `.vibe/` runtime profile, branch protections,
+  `docs/rules.md`, `docs/engineering-rules.md`, `docs/decisions/`,
+  lint/type/coverage config, the `.vibe/` runtime profile, branch
+  protections,
 - any decision worth an ADR (rule of thumb: would a future agent ask
   "why?" → draft an ADR in the PR and label it `needs-human`; number
-  it by repository role, `docs/rules.md`);
-- changes within a declared versioned interface (see "Versioned
-  interface records" above): no prior approval - presented after the
-  fact per that section; the carve-out never covers security, secrets,
-  constitutional files, schema or data migrations, architecture
-  changes, or new dependencies (owner directive of 2027-01-01, roadmap
-  amendment 2.2.1, ADR-0101).
+  it by repository role, `docs/rules.md`).
+
+**Declared-interface exception (outside the strict list).** Changes
+within a declared versioned interface need no prior approval and are
+presented after the fact per "Versioned interface records" above. This
+carve-out never covers security, secrets, constitutional files, schema
+or data migrations, architecture changes, or new dependencies; those
+remain prior escalations under the strict list (owner directive of
+2027-01-01, roadmap amendment 2.2.1, ADR-0101).
 
 ### Making a request
 
