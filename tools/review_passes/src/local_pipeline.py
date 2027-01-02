@@ -12,11 +12,31 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
-import official_review
-import review_passes
+# Direct execution through the literal Make entry point also needs the
+# repository root for these package-qualified imports.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
 from gabarit import pipeline as driver
 from gabarit import sessions
+from gabarit._shared import (
+    EXIT_CODE_CRITERIA_UNMET,
+    EXIT_CODE_PROTOCOL_FAILURE,
+    EXIT_CODE_SUCCESS,
+)
+
+from tools.review_passes.src import official_review, review_passes
+
+__all__ = [
+    "applicable_pass_names",
+    "build_rework_prompt_with_pass_records",
+    "main",
+    "official_review",
+    "review_passes",
+    "run_local_merge_driver",
+    "run_local_review_driver",
+]
 
 ORIGINAL_BUILD_REWORK_PROMPT = driver.build_rework_prompt
 
@@ -37,17 +57,17 @@ def run_local_review_driver(*, pr_number: int) -> int:
         )
     except SystemExit as error:
         print(f"Review driver failed: exit {error.code}.", file=sys.stderr)
-        return driver.EXIT_CODE_PROTOCOL_FAILURE
-    if status != driver.EXIT_CODE_SUCCESS:
+        return EXIT_CODE_PROTOCOL_FAILURE
+    if status != EXIT_CODE_SUCCESS:
         return status
     for pass_name in applicable_pass_names(number=pr_number):
         status = review_passes.run_pass(number=pr_number, pass_name=pass_name)
         if status == review_passes.EXIT_GREEN:
             continue
         if status == review_passes.EXIT_FINDINGS:
-            return driver.EXIT_CODE_CRITERIA_UNMET
-        return driver.EXIT_CODE_PROTOCOL_FAILURE
-    return driver.EXIT_CODE_SUCCESS
+            return EXIT_CODE_CRITERIA_UNMET
+        return EXIT_CODE_PROTOCOL_FAILURE
+    return EXIT_CODE_SUCCESS
 
 
 def run_local_merge_driver(*, pr_number: int) -> int:
@@ -56,7 +76,7 @@ def run_local_merge_driver(*, pr_number: int) -> int:
         return review_passes.merge_pull_request(number=pr_number)
     except SystemExit as error:
         print(f"Merge driver failed: exit {error.code}.", file=sys.stderr)
-        return driver.EXIT_CODE_PROTOCOL_FAILURE
+        return EXIT_CODE_PROTOCOL_FAILURE
 
 
 def build_rework_prompt_with_pass_records(
@@ -145,7 +165,7 @@ def main(*, arguments: list[str] | None = None) -> int:
             driver.build_rework_prompt = original_prompt
     except (official_review.OfficialReviewError, review_passes.RunnerError) as error:
         print(f"error: {error}", file=sys.stderr)
-        return driver.EXIT_CODE_PROTOCOL_FAILURE
+        return EXIT_CODE_PROTOCOL_FAILURE
 
 
 if __name__ == "__main__":

@@ -15,9 +15,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from fetch_witnesses import (
+from tools.fetch_witnesses import (
     REQUIRED_WITNESS_NAMES,
     WitnessError,
     fetch_witness,
@@ -26,7 +26,7 @@ from fetch_witnesses import (
     redact_url,
     verify_clone,
 )
-from fetch_witnesses import run_git as tool_run_git
+from tools.fetch_witnesses import run_git as tool_run_git
 
 
 def run_git(*, arguments: list[str], cwd: Path) -> str:
@@ -177,7 +177,9 @@ class FetchWitnessesTest(unittest.TestCase):
         )
         self.assertNotEqual(self.first_commit, second_commit)
         self.write_manifest(commit=self.first_commit)
-        with mock.patch("fetch_witnesses.verify_clone", wraps=verify_clone) as verified:
+        with mock.patch(
+            "tools.fetch_witnesses.verify_clone", wraps=verify_clone
+        ) as verified:
             paths = fetch_witnesses(
                 manifest_path=self.manifest,
                 target_directory=self.target,

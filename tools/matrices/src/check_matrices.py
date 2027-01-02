@@ -240,7 +240,7 @@ class MatrixRow:
     fields: dict[str, str] = field(default_factory=dict)
 
 
-def parse_matrix(*, path: Path, header_pattern: re.Pattern) -> list[MatrixRow]:
+def parse_matrix(*, path: Path, header_pattern: re.Pattern[str]) -> list[MatrixRow]:
     """Parse one matrix file into its rows; raise MatrixError on format errors."""
     if not path.is_file():
         raise MatrixError(f"{path}: file not found")
@@ -304,7 +304,7 @@ def validate_rows(
     rows: list[MatrixRow],
     required_fields: tuple[str, ...],
     path: Path,
-    identifier_pattern: re.Pattern | None,
+    identifier_pattern: re.Pattern[str] | None,
 ) -> list[str]:
     """Return every validation error found in the parsed rows."""
     errors: list[str] = []

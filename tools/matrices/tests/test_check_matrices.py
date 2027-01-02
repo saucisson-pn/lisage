@@ -14,9 +14,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from check_matrices import (
+from tools.matrices.src.check_matrices import (
     FAMILY_HEADER_PATTERN,
     REQUIRED_INITIAL_COUNTEREXAMPLE_IDENTIFIERS,
     REQUIRED_INITIAL_COVERAGE_IDENTIFIERS,

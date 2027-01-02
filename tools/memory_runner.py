@@ -399,8 +399,8 @@ def spawn_command(
     command: list[str],
     cap_bytes: int,
     hard_limit: bool,
-    previous_signal_mask: set[signal.Signals],
-) -> tuple[subprocess.Popen, bool]:
+    previous_signal_mask: set[int | signal.Signals],
+) -> tuple[subprocess.Popen[bytes], bool]:
     """Spawn the command in a new process group.
 
     Returns the process and whether the RLIMIT_AS hard limit was
@@ -561,7 +561,7 @@ def run_bounded(
         signum: signal.getsignal(signum) for signum in CLEANUP_SIGNALS
     }
     previous_signal_mask = signal.pthread_sigmask(signal.SIG_BLOCK, CLEANUP_SIGNALS)
-    process: subprocess.Popen | None = None
+    process: subprocess.Popen[bytes] | None = None
     pgid: int | None = None
     peak_bytes = 0
     peak_mib: float | None = None
@@ -732,8 +732,8 @@ def run_bounded(
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, previous_signal_mask)
         if handling_cleanup:
-            for signum, previous_handler in previous_handlers.items():
-                signal.signal(signum, previous_handler)
+            for signal_number, previous_handler in previous_handlers.items():
+                signal.signal(signal_number, previous_handler)
     try:
         if stopped_for_memory:
             record_event("clean-stop", {"peak_rss_mib": peak_mib, "cap_mib": cap_mib})
@@ -897,9 +897,9 @@ def main(*, arguments: list[str] | None = None) -> int:
     except (RunnerError, OSError) as error:
         return report_error(error)
     finally:
-        for signum, previous_handler in previous_handlers.items():
+        for signal_number, previous_handler in previous_handlers.items():
             try:
-                signal.signal(signum, previous_handler)
+                signal.signal(signal_number, previous_handler)
             except (OSError, RunnerError) as cleanup_error:
                 print(
                     f"error: could not restore a signal handler: "

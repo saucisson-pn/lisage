@@ -18,9 +18,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from check_witness_tracking import (
+from tools.witnesses.src.check_witness_tracking import (
     find_tracked_witness_paths,
     main,
 )
@@ -251,7 +251,7 @@ class MainTest(unittest.TestCase):
             check: bool,
             text: bool = False,
             env: dict[str, str] | None = None,
-        ) -> subprocess.CompletedProcess:
+        ) -> subprocess.CompletedProcess[bytes] | subprocess.CompletedProcess[str]:
             if arguments == ["git", "ls-files", "-z"]:
                 return subprocess.CompletedProcess(
                     arguments,
@@ -269,7 +269,8 @@ class MainTest(unittest.TestCase):
             )
 
         with mock.patch(
-            "check_witness_tracking.subprocess.run", side_effect=fail_ls_files
+            "tools.witnesses.src.check_witness_tracking.subprocess.run",
+            side_effect=fail_ls_files,
         ):
             exit_code, _, stderr = self.run_main(repository=repository)
         self.assertEqual(exit_code, 1)

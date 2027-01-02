@@ -22,9 +22,9 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from memory_runner import (
+from tools.memory_runner import (
     CLEANUP_SIGNALS,
     DEFAULT_LOCK_FILE,
     EVENT_SCHEMA_VERSION,
@@ -131,6 +131,14 @@ def regrouped_memory_hog_workload(*, root: Path) -> str:
     )
 
 
+def integer_field(*, fields: dict[str, object], name: str) -> int:
+    """Read an integer event field, rejecting booleans and other types."""
+    value = fields[name]
+    if type(value) is not int:
+        raise AssertionError(f"event field {name} is not an integer: {value!r}")
+    return value
+
+
 class EventCapture:
     """An event sink that keeps every (event, fields) pair in memory."""
 
@@ -148,6 +156,9 @@ class EventCapture:
             if name == event:
                 return fields
         raise AssertionError(f"event {event} not recorded")
+
+    def int_field(self, event: str, name: str) -> int:
+        return integer_field(fields=self.fields_of(event), name=name)
 
     def count(self, event: str) -> int:
         return sum(name == event for name, _ in self.events)
@@ -241,9 +252,11 @@ class RunBoundedTest(unittest.TestCase):
         process.poll.return_value = 0
         process.wait.return_value = 0
         with (
-            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
-            mock.patch("memory_runner.process_group_rss_bytes", return_value=0),
-            mock.patch("memory_runner.process_group_members", return_value=[]),
+            mock.patch(
+                "tools.memory_runner.spawn_command", return_value=(process, False)
+            ),
+            mock.patch("tools.memory_runner.process_group_rss_bytes", return_value=0),
+            mock.patch("tools.memory_runner.process_group_members", return_value=[]),
         ):
             exit_code = run_bounded(
                 command=["fixture"],
@@ -256,7 +269,7 @@ class RunBoundedTest(unittest.TestCase):
         self.assertEqual(self.capture.names(), ["start", "completed"])
 
     def test_hard_limit_refusal_is_not_mislabeled_as_an_observed_oom(self) -> None:
-        with mock.patch("memory_runner.process_group_rss_bytes", return_value=0):
+        with mock.patch("tools.memory_runner.process_group_rss_bytes", return_value=0):
             exit_code = run_bounded(
                 command=[sys.executable, "-c", FIXED_ALLOCATION],
                 cap_mib=256,
@@ -272,7 +285,7 @@ class RunBoundedTest(unittest.TestCase):
     def test_same_allocation_succeeds_without_the_hard_limit(self) -> None:
         # Same cap and allocation as the refusal arm; only hard_limit changes.
         # RSS monitoring is disabled in both arms so it cannot confound the contrast.
-        with mock.patch("memory_runner.process_group_rss_bytes", return_value=0):
+        with mock.patch("tools.memory_runner.process_group_rss_bytes", return_value=0):
             exit_code = run_bounded(
                 command=[sys.executable, "-c", FIXED_ALLOCATION],
                 cap_mib=256,
@@ -294,7 +307,7 @@ class RunBoundedTest(unittest.TestCase):
         )
         self.assertEqual(exit_code, EXIT_MEMORY_STOP)
         self.assertIn("clean-stop", self.capture.names())
-        pgid = int(self.capture.fields_of("start")["pgid"])
+        pgid = self.capture.int_field("start", "pgid")
         self.assert_group_empty(pgid=pgid)
 
     def test_memory_threshold_precedes_the_group_leader_exit(self) -> None:
@@ -309,7 +322,7 @@ class RunBoundedTest(unittest.TestCase):
         )
         self.assertEqual(exit_code, EXIT_MEMORY_STOP)
         self.assertIn("clean-stop", self.capture.names())
-        pgid = int(self.capture.fields_of("start")["pgid"])
+        pgid = self.capture.int_field("start", "pgid")
         self.assert_group_empty(pgid=pgid)
 
     def test_descendant_sigkill_is_recorded_once_when_leader_exits_zero(self) -> None:
@@ -324,7 +337,7 @@ class RunBoundedTest(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(self.capture.count("oom-suspected"), 1)
         self.assertEqual(self.capture.fields_of("completed")["exit_code"], 0)
-        pgid = int(self.capture.fields_of("start")["pgid"])
+        pgid = self.capture.int_field("start", "pgid")
         self.assert_group_empty(pgid=pgid)
 
     def test_setpgid_descendant_is_cleaned_after_the_leader_exits(self) -> None:
@@ -341,10 +354,12 @@ class RunBoundedTest(unittest.TestCase):
                 record_event=self.capture.record,
             )
             self.assertEqual(exit_code, 0)
-            pgid = int(self.capture.fields_of("start")["pgid"])
+            pgid = self.capture.int_field("start", "pgid")
             child_pid = int((self.root / "child.pid").read_text(encoding="utf-8"))
             cleanup = self.capture.fields_of("orphan-cleanup")
-            self.assertIn(child_pid, cleanup["pids"])
+            pids = cleanup["pids"]
+            assert isinstance(pids, list)
+            self.assertIn(child_pid, pids)
             self.assert_group_empty(pgid=pgid)
         finally:
             if (
@@ -369,7 +384,7 @@ class RunBoundedTest(unittest.TestCase):
             )
             self.assertEqual(exit_code, EXIT_MEMORY_STOP)
             self.assertIn("clean-stop", self.capture.names())
-            pgid = int(self.capture.fields_of("start")["pgid"])
+            pgid = self.capture.int_field("start", "pgid")
             self.assert_group_empty(pgid=pgid)
         finally:
             if pgid is not None:
@@ -385,10 +400,14 @@ class RunBoundedTest(unittest.TestCase):
         process.poll.return_value = -signal.SIGKILL
         process.wait.return_value = -signal.SIGKILL
         with (
-            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
-            mock.patch("memory_runner.process_group_rss_bytes", return_value=64 * MIB),
-            mock.patch("memory_runner.process_group_members", return_value=[]),
-            mock.patch("memory_runner.stop_group") as stop,
+            mock.patch(
+                "tools.memory_runner.spawn_command", return_value=(process, False)
+            ),
+            mock.patch(
+                "tools.memory_runner.process_group_rss_bytes", return_value=64 * MIB
+            ),
+            mock.patch("tools.memory_runner.process_group_members", return_value=[]),
+            mock.patch("tools.memory_runner.stop_group") as stop,
         ):
             exit_code = run_bounded(
                 command=["fixture"],
@@ -408,10 +427,14 @@ class RunBoundedTest(unittest.TestCase):
         process.poll.return_value = None
         process.wait.return_value = -signal.SIGKILL
         with (
-            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
-            mock.patch("memory_runner.process_group_rss_bytes", return_value=64 * MIB),
-            mock.patch("memory_runner.process_group_members", return_value=[]),
-            mock.patch("memory_runner.stop_group", return_value=False) as stop,
+            mock.patch(
+                "tools.memory_runner.spawn_command", return_value=(process, False)
+            ),
+            mock.patch(
+                "tools.memory_runner.process_group_rss_bytes", return_value=64 * MIB
+            ),
+            mock.patch("tools.memory_runner.process_group_members", return_value=[]),
+            mock.patch("tools.memory_runner.stop_group", return_value=False) as stop,
         ):
             exit_code = run_bounded(
                 command=["fixture"],
@@ -432,10 +455,14 @@ class RunBoundedTest(unittest.TestCase):
         process.poll.return_value = None
         process.wait.return_value = -signal.SIGKILL
         with (
-            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
-            mock.patch("memory_runner.process_group_rss_bytes", return_value=64 * MIB),
-            mock.patch("memory_runner.process_group_members", return_value=[]),
-            mock.patch("memory_runner.stop_group", return_value=True),
+            mock.patch(
+                "tools.memory_runner.spawn_command", return_value=(process, False)
+            ),
+            mock.patch(
+                "tools.memory_runner.process_group_rss_bytes", return_value=64 * MIB
+            ),
+            mock.patch("tools.memory_runner.process_group_members", return_value=[]),
+            mock.patch("tools.memory_runner.stop_group", return_value=True),
         ):
             exit_code = run_bounded(
                 command=["fixture"],
@@ -469,18 +496,23 @@ class RunBoundedTest(unittest.TestCase):
 
                 with (
                     mock.patch(
-                        "memory_runner.spawn_command", return_value=(process, False)
+                        "tools.memory_runner.spawn_command",
+                        return_value=(process, False),
                     ),
                     mock.patch(
-                        "memory_runner.process_group_rss_bytes",
+                        "tools.memory_runner.process_group_rss_bytes",
                         return_value=64 * MIB,
                     ),
-                    mock.patch("memory_runner.process_group_members", return_value=[]),
                     mock.patch(
-                        "memory_runner.process_scope_sigkill_members",
+                        "tools.memory_runner.process_group_members", return_value=[]
+                    ),
+                    mock.patch(
+                        "tools.memory_runner.process_scope_sigkill_members",
                         side_effect=[[], [4343], [4343]],
                     ),
-                    mock.patch("memory_runner.stop_group", side_effect=observing_stop),
+                    mock.patch(
+                        "tools.memory_runner.stop_group", side_effect=observing_stop
+                    ),
                 ):
                     exit_code = run_bounded(
                         command=["fixture"],
@@ -512,14 +544,20 @@ class RunBoundedTest(unittest.TestCase):
             return False
 
         with (
-            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
-            mock.patch("memory_runner.process_group_rss_bytes", return_value=64 * MIB),
-            mock.patch("memory_runner.process_group_members", return_value=[4343]),
             mock.patch(
-                "memory_runner.process_scope_sigkill_members",
+                "tools.memory_runner.spawn_command", return_value=(process, False)
+            ),
+            mock.patch(
+                "tools.memory_runner.process_group_rss_bytes", return_value=64 * MIB
+            ),
+            mock.patch(
+                "tools.memory_runner.process_group_members", return_value=[4343]
+            ),
+            mock.patch(
+                "tools.memory_runner.process_scope_sigkill_members",
                 side_effect=[[], [4343], [4343], [4343]],
             ),
-            mock.patch("memory_runner.stop_group", side_effect=cleanup_stop),
+            mock.patch("tools.memory_runner.stop_group", side_effect=cleanup_stop),
         ):
             exit_code = run_bounded(
                 command=["fixture"],
@@ -552,14 +590,20 @@ class RunBoundedTest(unittest.TestCase):
             return False
 
         with (
-            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
-            mock.patch("memory_runner.process_group_rss_bytes", return_value=64 * MIB),
-            mock.patch("memory_runner.process_group_members", return_value=[4343]),
             mock.patch(
-                "memory_runner.process_scope_sigkill_members",
+                "tools.memory_runner.spawn_command", return_value=(process, False)
+            ),
+            mock.patch(
+                "tools.memory_runner.process_group_rss_bytes", return_value=64 * MIB
+            ),
+            mock.patch(
+                "tools.memory_runner.process_group_members", return_value=[4343]
+            ),
+            mock.patch(
+                "tools.memory_runner.process_scope_sigkill_members",
                 side_effect=[[], [], [4444], [4444]],
             ),
-            mock.patch("memory_runner.stop_group", side_effect=cleanup_stop),
+            mock.patch("tools.memory_runner.stop_group", side_effect=cleanup_stop),
         ):
             exit_code = run_bounded(
                 command=["fixture"],
@@ -582,11 +626,15 @@ class RunBoundedTest(unittest.TestCase):
         process.poll.return_value = -signal.SIGKILL
         process.wait.return_value = -signal.SIGKILL
         with (
-            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
-            mock.patch("memory_runner.process_group_rss_bytes", return_value=0),
-            mock.patch("memory_runner.process_group_members", return_value=[4343]),
             mock.patch(
-                "memory_runner.stop_group",
+                "tools.memory_runner.spawn_command", return_value=(process, False)
+            ),
+            mock.patch("tools.memory_runner.process_group_rss_bytes", return_value=0),
+            mock.patch(
+                "tools.memory_runner.process_group_members", return_value=[4343]
+            ),
+            mock.patch(
+                "tools.memory_runner.stop_group",
                 side_effect=RunnerError("cleanup failed"),
             ),
             self.assertRaises(RunnerError),
@@ -612,10 +660,12 @@ class RunBoundedTest(unittest.TestCase):
                 raise OSError("completed write failed")
 
         with (
-            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
-            mock.patch("memory_runner.process_group_rss_bytes", return_value=0),
-            mock.patch("memory_runner.process_group_members", return_value=[]),
-            mock.patch("memory_runner.stop_group", return_value=False),
+            mock.patch(
+                "tools.memory_runner.spawn_command", return_value=(process, False)
+            ),
+            mock.patch("tools.memory_runner.process_group_rss_bytes", return_value=0),
+            mock.patch("tools.memory_runner.process_group_members", return_value=[]),
+            mock.patch("tools.memory_runner.stop_group", return_value=False),
             self.assertRaises(RunnerError),
         ):
             run_bounded(
@@ -648,15 +698,21 @@ class RunBoundedTest(unittest.TestCase):
         try:
             with (
                 mock.patch(
-                    "memory_runner.spawn_command", return_value=(process, False)
+                    "tools.memory_runner.spawn_command", return_value=(process, False)
                 ),
-                mock.patch("memory_runner.process_group_rss_bytes", return_value=0),
-                mock.patch("memory_runner.process_group_members", return_value=[]),
                 mock.patch(
-                    "memory_runner.process_scope_sigkill_members",
+                    "tools.memory_runner.process_group_rss_bytes", return_value=0
+                ),
+                mock.patch(
+                    "tools.memory_runner.process_group_members", return_value=[]
+                ),
+                mock.patch(
+                    "tools.memory_runner.process_scope_sigkill_members",
                     side_effect=[[4242], [4242]],
                 ),
-                mock.patch("memory_runner.stop_group", side_effect=observing_stop),
+                mock.patch(
+                    "tools.memory_runner.stop_group", side_effect=observing_stop
+                ),
                 self.assertRaises(RunnerError),
             ):
                 run_bounded(
@@ -681,9 +737,10 @@ class RunBoundedTest(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertIn("orphan-cleanup", self.capture.names())
         cleanup = self.capture.fields_of("orphan-cleanup")
-        self.assertIsInstance(cleanup["peak_rss_mib"], float)
-        self.assertGreaterEqual(cleanup["peak_rss_mib"], 0.0)
-        pgid = int(self.capture.fields_of("start")["pgid"])
+        peak = cleanup["peak_rss_mib"]
+        assert isinstance(peak, float)
+        self.assertGreaterEqual(peak, 0.0)
+        pgid = self.capture.int_field("start", "pgid")
         self.assert_group_empty(pgid=pgid)
 
 
@@ -692,9 +749,11 @@ class StopGroupTest(unittest.TestCase):
 
     def test_descendant_only_sigkill_does_not_claim_the_leader_was_killed(self) -> None:
         with (
-            mock.patch("memory_runner.process_is_active", return_value=False),
-            mock.patch("memory_runner.process_group_active_members", return_value=[]),
-            mock.patch("memory_runner.signal_group") as signal_scope,
+            mock.patch("tools.memory_runner.process_is_active", return_value=False),
+            mock.patch(
+                "tools.memory_runner.process_group_active_members", return_value=[]
+            ),
+            mock.patch("tools.memory_runner.signal_group") as signal_scope,
         ):
             leader_kill_sent = stop_group(pgid=4242, grace_seconds=0, session_id=4242)
         self.assertFalse(leader_kill_sent)
@@ -705,12 +764,14 @@ class StopGroupTest(unittest.TestCase):
     def test_sigkill_targets_are_recorded_before_the_runner_signal(self) -> None:
         targets: set[int] = set()
         with (
-            mock.patch("memory_runner.process_is_active", return_value=True),
-            mock.patch("memory_runner.process_group_active_members", return_value=[]),
+            mock.patch("tools.memory_runner.process_is_active", return_value=True),
             mock.patch(
-                "memory_runner.process_group_members", return_value=[4242, 4343]
+                "tools.memory_runner.process_group_active_members", return_value=[]
             ),
-            mock.patch("memory_runner.signal_group") as signal_scope,
+            mock.patch(
+                "tools.memory_runner.process_group_members", return_value=[4242, 4343]
+            ),
+            mock.patch("tools.memory_runner.signal_group") as signal_scope,
         ):
             leader_kill_sent = stop_group(
                 pgid=4242,
@@ -740,7 +801,7 @@ class SpawnSignalMaskTest(unittest.TestCase):
                 "time.sleep(30)\n"
             )
             previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, CLEANUP_SIGNALS)
-            process: subprocess.Popen | None = None
+            process: subprocess.Popen[bytes] | None = None
             try:
                 process, _ = spawn_command(
                     command=[sys.executable, "-c", workload],
@@ -772,7 +833,7 @@ class SpawnErrorTest(unittest.TestCase):
     def test_subprocess_error_without_hard_limit_becomes_runner_error(self) -> None:
         spawn_error = subprocess.SubprocessError("spawn failed")
         with (
-            mock.patch("memory_runner.subprocess.Popen", side_effect=spawn_error),
+            mock.patch("tools.memory_runner.subprocess.Popen", side_effect=spawn_error),
             self.assertRaises(RunnerError) as context,
         ):
             spawn_command(
@@ -789,7 +850,7 @@ class SpawnErrorTest(unittest.TestCase):
         retry_error = subprocess.SubprocessError("retry spawn failed")
         with (
             mock.patch(
-                "memory_runner.subprocess.Popen",
+                "tools.memory_runner.subprocess.Popen",
                 side_effect=[subprocess.SubprocessError("limit refused"), retry_error],
             ),
             self.assertRaises(RunnerError) as context,
@@ -827,7 +888,7 @@ class MainTest(unittest.TestCase):
 
     def test_refuses_a_second_run_while_the_lock_is_held(self) -> None:
         handle = acquire_lock(lock_path=self.lock_file)
-        self.assertIsNotNone(handle)
+        assert handle is not None
         try:
             exit_code = main(
                 arguments=self.arguments(command=[sys.executable, "-c", "pass"])
@@ -873,7 +934,7 @@ class MainTest(unittest.TestCase):
     def test_path_alias_permission_error_is_typed_and_journaled(self) -> None:
         with (
             mock.patch(
-                "memory_runner.os.path.samefile",
+                "tools.memory_runner.os.path.samefile",
                 side_effect=PermissionError("search permission denied"),
             ),
             mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
@@ -965,7 +1026,7 @@ class MainTest(unittest.TestCase):
         arguments[6:6] = ["--no-hard-limit"]
         with (
             mock.patch(
-                "memory_runner.subprocess.Popen",
+                "tools.memory_runner.subprocess.Popen",
                 side_effect=subprocess.SubprocessError("spawn failed"),
             ),
             mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
@@ -979,7 +1040,7 @@ class MainTest(unittest.TestCase):
 
     def test_lock_refusal_survives_an_unwritable_record_file(self) -> None:
         handle = acquire_lock(lock_path=self.lock_file)
-        self.assertIsNotNone(handle)
+        assert handle is not None
         arguments = self.arguments(command=[sys.executable, "-c", "pass"])
         arguments[5] = str(self.root)
         try:
@@ -993,7 +1054,7 @@ class MainTest(unittest.TestCase):
 
     def test_signal_during_lock_refusal_record_preserves_signal_exit(self) -> None:
         handle = acquire_lock(lock_path=self.lock_file)
-        self.assertIsNotNone(handle)
+        assert handle is not None
         real_dumps = json.dumps
 
         def signaling_dumps(entry: dict[str, object]) -> str:
@@ -1003,7 +1064,9 @@ class MainTest(unittest.TestCase):
 
         try:
             with (
-                mock.patch("memory_runner.json.dumps", side_effect=signaling_dumps),
+                mock.patch(
+                    "tools.memory_runner.json.dumps", side_effect=signaling_dumps
+                ),
                 mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
             ):
                 exit_code = main(
@@ -1040,7 +1103,7 @@ class MainTest(unittest.TestCase):
             return real_dumps(entry)
 
         with (
-            mock.patch("memory_runner.json.dumps", side_effect=signaling_dumps),
+            mock.patch("tools.memory_runner.json.dumps", side_effect=signaling_dumps),
             mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
         ):
             exit_code = main(arguments=arguments)
@@ -1067,7 +1130,7 @@ class MainTest(unittest.TestCase):
 
         with (
             mock.patch(
-                "memory_runner.redact_error_text", side_effect=signaling_redaction
+                "tools.memory_runner.redact_error_text", side_effect=signaling_redaction
             ),
             mock.patch("sys.stderr", new_callable=io.StringIO),
         ):
@@ -1084,12 +1147,12 @@ class MainTest(unittest.TestCase):
         real_print = print
         signal_sent = False
 
-        def signaling_print(*args: object, **kwargs: object) -> None:
+        def signaling_print(*values: object, file: io.StringIO) -> None:
             nonlocal signal_sent
             if not signal_sent:
                 signal_sent = True
                 os.kill(os.getpid(), signal.SIGTERM)
-            real_print(*args, **kwargs)
+            real_print(*values, file=file)
 
         with (
             mock.patch("builtins.print", side_effect=signaling_print),
@@ -1109,7 +1172,7 @@ class MainTest(unittest.TestCase):
                 os.kill(os.getpid(), signal.SIGTERM)
             return real_dumps(entry)
 
-        with mock.patch("memory_runner.json.dumps", side_effect=signaling_dumps):
+        with mock.patch("tools.memory_runner.json.dumps", side_effect=signaling_dumps):
             exit_code = main(
                 arguments=self.arguments(command=[sys.executable, "-c", "pass"])
             )
@@ -1138,7 +1201,7 @@ class MainTest(unittest.TestCase):
                         mock.patch("pathlib.Path.mkdir", side_effect=interrupt)
                         if stage == "directory"
                         else mock.patch(
-                            "memory_runner.acquire_lock", side_effect=interrupt
+                            "tools.memory_runner.acquire_lock", side_effect=interrupt
                         )
                     )
                     with (
@@ -1179,7 +1242,7 @@ class MainTest(unittest.TestCase):
         first = subprocess.Popen(
             [
                 sys.executable,
-                str(Path(__file__).resolve().parents[2] / "memory_runner.py"),
+                str(Path(__file__).resolve().parents[3] / "tools" / "memory_runner.py"),
                 *self.arguments(
                     command=[sys.executable, "-c", "import time; time.sleep(30)"]
                 ),
@@ -1224,7 +1287,7 @@ class MainTest(unittest.TestCase):
         first = subprocess.Popen(
             [
                 sys.executable,
-                str(Path(__file__).resolve().parents[2] / "memory_runner.py"),
+                str(Path(__file__).resolve().parents[3] / "tools" / "memory_runner.py"),
                 "--cap-mib",
                 "256",
                 "--lock-file",
@@ -1304,7 +1367,7 @@ class MainTest(unittest.TestCase):
         first = subprocess.Popen(
             [
                 sys.executable,
-                str(Path(__file__).resolve().parents[2] / "memory_runner.py"),
+                str(Path(__file__).resolve().parents[3] / "tools" / "memory_runner.py"),
                 *self.arguments(command=[sys.executable, "-c", SIGNAL_WORKLOAD]),
             ],
             stdout=subprocess.DEVNULL,
@@ -1358,13 +1421,15 @@ class MainTest(unittest.TestCase):
 
         def signaling_popen(
             command: list[str], *, preexec_fn: Callable[[], None]
-        ) -> subprocess.Popen:
+        ) -> subprocess.Popen[bytes]:
             process = real_popen(command, preexec_fn=preexec_fn)
             created_pgids.append(process.pid)
             os.kill(os.getpid(), signal.SIGTERM)
             return process
 
-        with mock.patch("memory_runner.subprocess.Popen", side_effect=signaling_popen):
+        with mock.patch(
+            "tools.memory_runner.subprocess.Popen", side_effect=signaling_popen
+        ):
             exit_code = main(
                 arguments=self.arguments(
                     command=[sys.executable, "-c", "import time; time.sleep(30)"]
@@ -1691,7 +1756,7 @@ class CleanupOnFailureTest(unittest.TestCase):
 
         def failing_sink(event: str, fields: dict[str, object]) -> None:
             if event == "start":
-                pgids.append(int(fields["pgid"]))
+                pgids.append(integer_field(fields=fields, name="pgid"))
             if event == "orphan-cleanup":
                 raise OSError("record sink failed")
 
@@ -1724,9 +1789,11 @@ class CleanupOnFailureTest(unittest.TestCase):
         try:
             with (
                 mock.patch(
-                    "memory_runner.spawn_command", return_value=(process, False)
+                    "tools.memory_runner.spawn_command", return_value=(process, False)
                 ),
-                mock.patch("memory_runner.stop_group", side_effect=signaling_stop),
+                mock.patch(
+                    "tools.memory_runner.stop_group", side_effect=signaling_stop
+                ),
                 self.assertRaises(RunnerError) as context,
             ):
                 run_bounded(
@@ -1739,8 +1806,8 @@ class CleanupOnFailureTest(unittest.TestCase):
             signal.signal(signal.SIGTERM, previous_handler)
         process.wait.assert_called_once()
         original = context.exception.__cause__
-        self.assertIsInstance(original, OSError)
-        self.assertIsInstance(original.__cause__, RunnerError)
+        assert isinstance(original, OSError)
+        assert isinstance(original.__cause__, RunnerError)
         self.assertEqual(str(original.__cause__), "active processes survived")
 
 

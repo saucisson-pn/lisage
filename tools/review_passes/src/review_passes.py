@@ -27,6 +27,7 @@ import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Protocol, cast
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 RECORDS_DIRECTORY = REPOSITORY_ROOT / ".review" / "passes"
@@ -153,6 +154,14 @@ WITNESS_MANIFEST_PATTERN = re.compile(
 
 class RunnerError(Exception):
     """The pass could not be run or evaluated."""
+
+
+class FetchPullRequest(Protocol):
+    """Typed view of the pinned merge driver's runtime reexport."""
+
+    def __call__(
+        self, *, repository_slug: str, pull_request_number: int
+    ) -> dict[str, object]: ...
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, object]], /) -> dict[str, object]:
@@ -1188,6 +1197,8 @@ def run_pass(*, number: int, pass_name: str) -> int:
         completed.stderr, encoding="utf-8"
     )
     export_error: str | None = None
+    verdict: str
+    findings: list[dict[str, object]]
     if completed.returncode != 0:
         # A failed session is inconclusive regardless of its output:
         # fail closed, never write a green record from a failed run.
@@ -1296,7 +1307,12 @@ def merge_pull_request(*, number: int) -> int:
 
     from gabarit import merge as driver
 
-    original_fetch = driver.fetch_pull_request
+    # The pinned module reexports this function at runtime without an
+    # explicit typed reexport; keep the adapter typed, not ignored.
+    original_fetch = cast(
+        FetchPullRequest,
+        getattr(driver, "fetch_pull_request"),  # noqa: B009
+    )
     original_push = driver.push_head_onto_daily
 
     def verify_current() -> PullRequest:
@@ -1340,7 +1356,7 @@ def merge_pull_request(*, number: int) -> int:
             raise RunnerError("driver push head differs from the reviewed head")
         original_push(head_sha=head_sha)
 
-    driver.fetch_pull_request = verified_fetch
+    setattr(driver, "fetch_pull_request", verified_fetch)  # noqa: B010
     driver.push_head_onto_daily = verified_push
     try:
         arguments = argparse.Namespace(
@@ -1350,7 +1366,7 @@ def merge_pull_request(*, number: int) -> int:
         )
         return driver.run(arguments=arguments)
     finally:
-        driver.fetch_pull_request = original_fetch
+        setattr(driver, "fetch_pull_request", original_fetch)  # noqa: B010
         driver.push_head_onto_daily = original_push
 
 

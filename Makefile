@@ -92,7 +92,7 @@ fetch-witnesses: ## Clone and pin-verify the local witnesses into .witnesses/ (d
 
 tools-test: ## Run the stdlib unittest suites of the instance tools (ADR-0102).
 	$(UV) run python -m unittest discover -s tools/witnesses/tests
-	$(UV) run python -m unittest discover -s tools/memory_runner/tests
+	$(UV) run python -m unittest discover -s tools/memory_runner_tests/tests
 	$(UV) run python -m unittest discover -s tools/matrices/tests
 	$(UV) run python -m unittest discover -s tools/review_passes/tests
 

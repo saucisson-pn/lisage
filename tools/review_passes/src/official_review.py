@@ -25,6 +25,17 @@ ORIGINAL_BUILD_COMMIT_BUNDLE = driver.build_commit_bundle
 ORIGINAL_BUILD_BATCH_BUNDLE = driver.build_batch_bundle
 ORIGINAL_BUILD_COMPOSITION_BUNDLE = driver.build_composition_bundle
 
+__all__ = [
+    "OfficialReviewError",
+    "build_batch_bundle",
+    "build_commit_bundle",
+    "build_composition_bundle",
+    "driver",
+    "driver_cli",
+    "interface_records_section",
+    "main",
+]
+
 
 class OfficialReviewError(Exception):
     """The official review wrapper could not read its frozen Git inputs."""

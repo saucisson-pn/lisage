@@ -21,14 +21,17 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from types import ModuleType
+from typing import cast
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from review_passes import (
+from tools.review_passes.src.review_passes import (
     EXIT_GREEN,
     EXIT_INCONCLUSIVE,
     ClosingIssue,
+    FetchPullRequest,
     PullRequest,
     RunnerError,
     applicable_passes,
@@ -53,6 +56,21 @@ from review_passes import (
     verify_snapshot,
     write_record,
 )
+
+
+def fetch_from_driver(
+    *, driver: ModuleType, repository_slug: str, pull_request_number: int
+) -> dict[str, object]:
+    """Call the pinned runtime reexport through its typed protocol."""
+    fetch = cast(
+        FetchPullRequest,
+        getattr(driver, "fetch_pull_request"),  # noqa: B009
+    )
+    return fetch(
+        repository_slug=repository_slug,
+        pull_request_number=pull_request_number,
+    )
+
 
 FIXTURE_DIFF = "diff --git a/fixture.txt b/fixture.txt\n"
 FIXTURE_DIFF_SHA256 = hashlib.sha256(FIXTURE_DIFF.encode("utf-8")).hexdigest()
@@ -318,7 +336,9 @@ class ClosingDirectiveTest(unittest.TestCase):
         payload = json.dumps(
             {"number": 1, "title": "Fixture", "body": "Criterion", "state": "OPEN"}
         )
-        with mock.patch("review_passes.run_command", return_value=payload) as run:
+        with mock.patch(
+            "tools.review_passes.src.review_passes.run_command", return_value=payload
+        ) as run:
             issues = load_closing_issues(body="Closes saucisson-pn/lisage#1\n")
         self.assertEqual([issue.number for issue in issues], [1])
         self.assertEqual(run.call_args.kwargs["arguments"][3], "1")
@@ -804,7 +824,10 @@ class FrozenDiffTest(unittest.TestCase):
             self.assertEqual(outputs[0], outputs[1])
             self.assertEqual(name_outputs[0], name_outputs[1])
             self.assertEqual(name_outputs[0], non_ascii_name + "\0")
-            with mock.patch("review_passes.local_diff", return_value=name_outputs[0]):
+            with mock.patch(
+                "tools.review_passes.src.review_passes.local_diff",
+                return_value=name_outputs[0],
+            ):
                 names = diff_file_names(pull_request=make_pull_request())
             self.assertEqual(names, [non_ascii_name])
             self.assertEqual(
@@ -942,7 +965,10 @@ class FrozenDiffTest(unittest.TestCase):
             self.assertIn(b"\r\n", raw_diff)
             self.assertIn(b"\xff\rthree", raw_diff)
             pull_request = make_pull_request(head_sha=head_sha, base_sha=base_sha)
-            with mock.patch("review_passes.local_diff", return_value=diff_text):
+            with mock.patch(
+                "tools.review_passes.src.review_passes.local_diff",
+                return_value=diff_text,
+            ):
                 self.assertEqual(
                     diff_sha256(pull_request=pull_request),
                     hashlib.sha256(raw_diff).hexdigest(),
@@ -956,10 +982,16 @@ class FrozenDiffTest(unittest.TestCase):
 
             bundle = root / "bundle"
             with (
-                mock.patch("review_passes.fetch_head_sha"),
-                mock.patch("review_passes.ensure_object"),
-                mock.patch("review_passes.snapshot_head", side_effect=fake_snapshot),
-                mock.patch("review_passes.local_diff", return_value=diff_text),
+                mock.patch("tools.review_passes.src.review_passes.fetch_head_sha"),
+                mock.patch("tools.review_passes.src.review_passes.ensure_object"),
+                mock.patch(
+                    "tools.review_passes.src.review_passes.snapshot_head",
+                    side_effect=fake_snapshot,
+                ),
+                mock.patch(
+                    "tools.review_passes.src.review_passes.local_diff",
+                    return_value=diff_text,
+                ),
             ):
                 _, digest = build_bundle(
                     pull_request=pull_request,
@@ -1333,19 +1365,27 @@ class RunPassTest(unittest.TestCase):
 
             with (
                 mock.patch(
-                    "review_passes.load_pull_request", return_value=pull_request
+                    "tools.review_passes.src.review_passes.load_pull_request",
+                    return_value=pull_request,
                 ),
-                mock.patch("review_passes.BUNDLES_DIRECTORY", root / "bundles"),
-                mock.patch("review_passes.build_bundle", side_effect=fake_build_bundle),
                 mock.patch(
-                    "review_passes.write_record", return_value=root / "record"
+                    "tools.review_passes.src.review_passes.BUNDLES_DIRECTORY",
+                    root / "bundles",
+                ),
+                mock.patch(
+                    "tools.review_passes.src.review_passes.build_bundle",
+                    side_effect=fake_build_bundle,
+                ),
+                mock.patch(
+                    "tools.review_passes.src.review_passes.write_record",
+                    return_value=root / "record",
                 ) as write,
             ):
                 bundle = root / "bundles" / f"7-semantic-{pull_request.head_sha[:12]}"
 
                 def fake_run(
                     *arguments: object, **kwargs: object
-                ) -> subprocess.CompletedProcess:
+                ) -> subprocess.CompletedProcess[str]:
                     del arguments, kwargs
                     if export_text is not None:
                         (bundle / "out").mkdir(exist_ok=True)
@@ -1359,7 +1399,10 @@ class RunPassTest(unittest.TestCase):
                         stderr="",
                     )
 
-                with mock.patch("review_passes.subprocess.run", side_effect=fake_run):
+                with mock.patch(
+                    "tools.review_passes.src.review_passes.subprocess.run",
+                    side_effect=fake_run,
+                ):
                     exit_code = run_pass(number=7, pass_name="semantic")
                 verdict = write.call_args.kwargs["verdict"]
                 return exit_code, verdict
@@ -1397,15 +1440,13 @@ class MergeIdentityTest(unittest.TestCase):
             "expected_specification_sha256": specification_sha256(pull_request=current),
         }
         verify_merge_identity(current=current, **expected)
-        for field, value in (
-            ("head_sha", "c" * 40),
-            ("base_sha", "c" * 40),
-            ("body", "changed acceptance criteria"),
+        for field, changed in (
+            ("head_sha", replace(current, head_sha="c" * 40)),
+            ("base_sha", replace(current, base_sha="c" * 40)),
+            ("body", replace(current, body="changed acceptance criteria")),
         ):
-            with self.subTest(field=field):
-                changed = replace(current, **{field: value})
-                with self.assertRaises(RunnerError):
-                    verify_merge_identity(current=changed, **expected)
+            with self.subTest(field=field), self.assertRaises(RunnerError):
+                verify_merge_identity(current=changed, **expected)
 
 
 class MergeDriverTest(unittest.TestCase):
@@ -1422,15 +1463,22 @@ class MergeDriverTest(unittest.TestCase):
 
         def run_driver(*, arguments: object) -> int:
             del arguments
-            driver.fetch_pull_request(
-                repository_slug="owner/repository", pull_request_number=7
+            fetch_from_driver(
+                driver=driver,
+                repository_slug="owner/repository",
+                pull_request_number=7,
             )
             driver.push_head_onto_daily(head_sha=current.head_sha)
             return 0
 
         with (
-            mock.patch("review_passes.load_pull_request", return_value=current),
-            mock.patch("review_passes.check_passes", return_value=0),
+            mock.patch(
+                "tools.review_passes.src.review_passes.load_pull_request",
+                return_value=current,
+            ),
+            mock.patch(
+                "tools.review_passes.src.review_passes.check_passes", return_value=0
+            ),
             mock.patch.object(
                 driver, "fetch_pull_request", return_value=payload
             ) as fetch,
@@ -1453,8 +1501,13 @@ class MergeDriverTest(unittest.TestCase):
             return 0
 
         with (
-            mock.patch("review_passes.load_pull_request", return_value=current),
-            mock.patch("review_passes.check_passes", return_value=0),
+            mock.patch(
+                "tools.review_passes.src.review_passes.load_pull_request",
+                return_value=current,
+            ),
+            mock.patch(
+                "tools.review_passes.src.review_passes.check_passes", return_value=0
+            ),
             mock.patch.object(driver, "push_head_onto_daily") as push,
             mock.patch.object(driver, "run", side_effect=run_driver),
             self.assertRaisesRegex(RunnerError, "differs from the reviewed head"),
@@ -1474,18 +1527,22 @@ class MergeDriverTest(unittest.TestCase):
 
         def run_driver(*, arguments: object) -> int:
             del arguments
-            driver.fetch_pull_request(
-                repository_slug="owner/repository", pull_request_number=7
+            fetch_from_driver(
+                driver=driver,
+                repository_slug="owner/repository",
+                pull_request_number=7,
             )
             driver.push_head_onto_daily(head_sha=current.head_sha)
             return 0
 
         with (
             mock.patch(
-                "review_passes.load_pull_request",
+                "tools.review_passes.src.review_passes.load_pull_request",
                 side_effect=[current, current, changed],
             ),
-            mock.patch("review_passes.check_passes", return_value=0),
+            mock.patch(
+                "tools.review_passes.src.review_passes.check_passes", return_value=0
+            ),
             mock.patch.object(driver, "fetch_pull_request", return_value=payload),
             mock.patch.object(driver, "push_head_onto_daily") as push,
             mock.patch.object(driver, "run", side_effect=run_driver),

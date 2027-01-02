@@ -11,11 +11,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-import local_pipeline
-import review_passes
 from gabarit import pipeline as driver
+from gabarit._shared import (
+    EXIT_CODE_CRITERIA_UNMET,
+    EXIT_CODE_PROTOCOL_FAILURE,
+    EXIT_CODE_SUCCESS,
+)
+
+from tools.review_passes.src import local_pipeline, review_passes
 
 
 class LocalReviewDriverTest(unittest.TestCase):
@@ -41,7 +46,7 @@ class LocalReviewDriverTest(unittest.TestCase):
         def official(*, arguments: list[str]) -> int:
             calls.append("official")
             self.assertEqual(arguments, ["review", "--pr-number", "9"])
-            return driver.EXIT_CODE_SUCCESS
+            return EXIT_CODE_SUCCESS
 
         def run_pass(*, number: int, pass_name: str) -> int:
             self.assertEqual(number, 9)
@@ -60,7 +65,7 @@ class LocalReviewDriverTest(unittest.TestCase):
             mock.patch.object(review_passes, "run_pass", side_effect=run_pass),
         ):
             status = local_pipeline.run_local_review_driver(pr_number=9)
-        self.assertEqual(status, driver.EXIT_CODE_SUCCESS)
+        self.assertEqual(status, EXIT_CODE_SUCCESS)
         self.assertEqual(calls, ["official", "semantic", "experimental"])
 
     def test_official_findings_skip_local_passes(self) -> None:
@@ -68,25 +73,25 @@ class LocalReviewDriverTest(unittest.TestCase):
             mock.patch.object(
                 local_pipeline.official_review,
                 "main",
-                return_value=driver.EXIT_CODE_CRITERIA_UNMET,
+                return_value=EXIT_CODE_CRITERIA_UNMET,
             ),
             mock.patch.object(review_passes, "run_pass") as run_pass,
         ):
             status = local_pipeline.run_local_review_driver(pr_number=9)
-        self.assertEqual(status, driver.EXIT_CODE_CRITERIA_UNMET)
+        self.assertEqual(status, EXIT_CODE_CRITERIA_UNMET)
         run_pass.assert_not_called()
 
     def test_local_pass_failures_map_to_pipeline_outcomes(self) -> None:
         for pass_status, expected in (
-            (review_passes.EXIT_FINDINGS, driver.EXIT_CODE_CRITERIA_UNMET),
-            (review_passes.EXIT_INCONCLUSIVE, driver.EXIT_CODE_PROTOCOL_FAILURE),
+            (review_passes.EXIT_FINDINGS, EXIT_CODE_CRITERIA_UNMET),
+            (review_passes.EXIT_INCONCLUSIVE, EXIT_CODE_PROTOCOL_FAILURE),
         ):
             with self.subTest(pass_status=pass_status):
                 with (
                     mock.patch.object(
                         local_pipeline.official_review,
                         "main",
-                        return_value=driver.EXIT_CODE_SUCCESS,
+                        return_value=EXIT_CODE_SUCCESS,
                     ),
                     mock.patch.object(
                         local_pipeline,
@@ -110,7 +115,7 @@ class LocalReviewDriverTest(unittest.TestCase):
             mock.patch("sys.stderr", new_callable=io.StringIO),
         ):
             status = local_pipeline.run_local_review_driver(pr_number=9)
-        self.assertEqual(status, driver.EXIT_CODE_PROTOCOL_FAILURE)
+        self.assertEqual(status, EXIT_CODE_PROTOCOL_FAILURE)
 
 
 class ReworkPromptTest(unittest.TestCase):
@@ -229,7 +234,7 @@ class PipelineWiringTest(unittest.TestCase):
             mock.patch("sys.stderr", new_callable=io.StringIO),
         ):
             status = local_pipeline.run_local_merge_driver(pr_number=9)
-        self.assertEqual(status, driver.EXIT_CODE_PROTOCOL_FAILURE)
+        self.assertEqual(status, EXIT_CODE_PROTOCOL_FAILURE)
 
     def test_main_installs_and_restores_every_wrapper(self) -> None:
         original_review = driver.run_review_driver
@@ -275,7 +280,7 @@ class PipelineWiringTest(unittest.TestCase):
             status = local_pipeline.main(
                 arguments=["--pr-number", "9", "--heartbeat", "0"]
             )
-        self.assertEqual(status, driver.EXIT_CODE_PROTOCOL_FAILURE)
+        self.assertEqual(status, EXIT_CODE_PROTOCOL_FAILURE)
         self.assertIs(driver.run_review_driver, original_review)
         self.assertIs(driver.run_merge_driver, original_merge)
         self.assertIs(driver.build_rework_prompt, original_prompt)
