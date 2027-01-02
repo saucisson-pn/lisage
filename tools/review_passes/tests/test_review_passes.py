@@ -156,6 +156,26 @@ class ParseVerdictTest(unittest.TestCase):
         verdict, _ = parse_verdict(output_text=output)
         self.assertEqual(verdict, "inconclusive")
 
+    def test_json_info_string_fences_count_toward_contradictions(self) -> None:
+        finding = {"file": "a", "line": 1, "rule": "R8", "evidence": "earlier"}
+        earlier = (
+            "```json title='earlier'\n"
+            + json.dumps({"verdict": "findings", "findings": [finding]})
+            + "\n```\n"
+        )
+        verdict, _ = parse_verdict(
+            output_text=earlier + verdict_block(verdict="green", findings=[])
+        )
+        self.assertEqual(verdict, "inconclusive")
+        green = (
+            "```json title='only'\n"
+            + json.dumps({"verdict": "green", "findings": []})
+            + "\n```\n"
+        )
+        verdict, findings = parse_verdict(output_text=green)
+        self.assertEqual(verdict, "green")
+        self.assertEqual(findings, [])
+
     def test_inconclusive_when_one_block_is_malformed(self) -> None:
         output = verdict_block(verdict="green", findings=[])
         output += "```json\n{not json}\n```\n"
@@ -473,6 +493,46 @@ class SnapshotTest(unittest.TestCase):
                     repository_root=repository, head_sha=head_sha, snapshot=snapshot
                 )
 
+    def test_snapshot_rejects_a_symlinked_prompt_without_reading_its_target(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            repository = root / "repository"
+            repository.mkdir()
+
+            def run_git(*, arguments: list[str]) -> str:
+                completed = subprocess.run(
+                    ["git", *arguments],
+                    cwd=repository,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return completed.stdout.strip()
+
+            run_git(arguments=["init", "-b", "main"])
+            run_git(arguments=["config", "user.email", "tests@example.invalid"])
+            run_git(arguments=["config", "user.name", "Tests"])
+            external = root / "external-prompt.md"
+            external.write_text("mutable external content\n", encoding="utf-8")
+            prompt = repository / ".vibe" / "prompts" / "semantic-review.md"
+            prompt.parent.mkdir(parents=True)
+            prompt.symlink_to(external)
+            run_git(arguments=["add", "."])
+            run_git(arguments=["commit", "-m", "symlinked prompt"])
+            head_sha = run_git(arguments=["rev-parse", "HEAD"])
+            snapshot = root / "snapshot"
+            with self.assertRaisesRegex(RunnerError, "symbolic links"):
+                snapshot_head(
+                    repository_root=repository,
+                    head_sha=head_sha,
+                    snapshot=snapshot,
+                )
+            self.assertFalse(
+                (snapshot / ".vibe" / "prompts" / "semantic-review.md").exists()
+            )
+
 
 class FrozenDiffTest(unittest.TestCase):
     """Diff bytes do not depend on caller Git configuration."""
@@ -651,6 +711,51 @@ class FrozenDiffTest(unittest.TestCase):
                 )
             self.assertEqual(outputs[0], outputs[1])
             self.assertEqual(outputs[0].count("@@ -"), 2)
+
+    def test_info_and_worktree_attributes_cannot_change_the_frozen_diff(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repository = Path(temporary_directory)
+
+            def run_git(*, arguments: list[str]) -> str:
+                completed = subprocess.run(
+                    ["git", *arguments],
+                    cwd=repository,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return completed.stdout.strip()
+
+            run_git(arguments=["init", "-b", "main"])
+            run_git(arguments=["config", "user.email", "tests@example.invalid"])
+            run_git(arguments=["config", "user.name", "Tests"])
+            path = repository / "src" / "kernel.py"
+            path.parent.mkdir()
+            path.write_text("one\n", encoding="utf-8")
+            run_git(arguments=["add", "."])
+            run_git(arguments=["commit", "-m", "base"])
+            base_sha = run_git(arguments=["rev-parse", "HEAD"])
+            path.write_text("two\n", encoding="utf-8")
+            run_git(arguments=["add", "."])
+            run_git(arguments=["commit", "-m", "head"])
+            head_sha = run_git(arguments=["rev-parse", "HEAD"])
+            info_attributes = repository / ".git" / "info" / "attributes"
+            worktree_attributes = repository / ".gitattributes"
+            outputs: list[str] = []
+            for pattern in ("src/kernel.py -diff\n", "* -diff\n"):
+                info_attributes.write_text(pattern, encoding="utf-8")
+                worktree_attributes.write_text(pattern, encoding="utf-8")
+                outputs.append(
+                    frozen_diff(
+                        repository_root=repository,
+                        base_sha=base_sha,
+                        head_sha=head_sha,
+                    )
+                )
+            self.assertEqual(outputs[0], outputs[1])
+            self.assertIn("--- a/src/kernel.py", outputs[0])
+            self.assertIn("+two", outputs[0])
+            self.assertNotIn("Binary files", outputs[0])
 
     def test_non_utf8_blob_bytes_round_trip_through_diff_hash_and_bundle(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

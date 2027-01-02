@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,12 +34,14 @@ BUNDLES_DIRECTORY = REPOSITORY_ROOT / ".review" / "bundles"
 
 PASS_NAMES = ("semantic", "experimental")
 JSON_FENCE_PATTERN = re.compile(
-    r"^[ ]{0,3}(?P<fence>`{3,}|~{3,})[ \t]*json[ \t]*\r?\n"
+    r"^[ ]{0,3}(?P<fence>`{3,}|~{3,})[ \t]*json"
+    r"(?:[ \t]+[^\r\n]*?)?[ \t]*\r?\n"
     r"(.*?)^[ ]{0,3}(?P=fence)[ \t]*\r?$",
     re.DOTALL | re.MULTILINE | re.IGNORECASE,
 )
 JSON_FENCE_START_PATTERN = re.compile(
-    r"^[ ]{0,3}(?:`{3,}|~{3,})[ \t]*json[ \t]*\r?$",
+    r"^[ ]{0,3}(?:`{3,}|~{3,})[ \t]*json"
+    r"(?:[ \t]+[^\r\n]*?)?[ \t]*\r?$",
     re.MULTILINE | re.IGNORECASE,
 )
 CLOSING_DIRECTIVE_PATTERN = re.compile(
@@ -357,50 +360,89 @@ def fetch_head_sha(*, pull_request: PullRequest) -> None:
 def frozen_diff(
     *, repository_root: Path, base_sha: str, head_sha: str, name_only: bool = False
 ) -> str:
-    """Compute diff bytes independently of caller and repository config."""
-    arguments = [
-        "git",
-        "-c",
-        "core.autocrlf=false",
-        "-c",
-        "core.eol=native",
-        "-c",
-        "core.quotePath=false",
-        "-c",
-        f"core.attributesFile={os.devnull}",
-        "-c",
-        "diff.algorithm=myers",
-        "-c",
-        "diff.context=3",
-        "-c",
-        "diff.interHunkContext=0",
-        "-c",
-        f"diff.orderFile={os.devnull}",
-        "-c",
-        "diff.relative=false",
-        "-c",
-        "diff.renames=false",
-        "-c",
-        "diff.external=",
-        "diff",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-renames",
-        "--binary",
-        "--full-index",
-        "--no-color",
-        "--default-prefix",
-        "--unified=3",
-        "--inter-hunk-context=0",
-    ]
-    if name_only:
-        arguments.extend(["--name-only", "-z"])
-    arguments.append(f"{base_sha}...{head_sha}")
-    return run_command(
-        arguments=arguments,
+    """Compute diff bytes without repository config or attribute state."""
+    environment = deterministic_git_environment()
+    object_format = run_command(
+        arguments=["git", "rev-parse", "--show-object-format"],
         cwd=repository_root,
-        environment=deterministic_git_environment(),
-    )
+        environment=environment,
+    ).strip()
+    if object_format not in {"sha1", "sha256"}:
+        raise RunnerError(f"unsupported Git object format {object_format!r}")
+    objects_value = run_command(
+        arguments=["git", "rev-parse", "--git-path", "objects"],
+        cwd=repository_root,
+        environment=environment,
+    ).strip()
+    objects_path = Path(objects_value)
+    if not objects_path.is_absolute():
+        objects_path = repository_root / objects_path
+    objects_path = objects_path.resolve()
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        frozen_git_directory = Path(temporary_directory)
+        (frozen_git_directory / "HEAD").write_text(
+            "ref: refs/heads/main\n", encoding="ascii"
+        )
+        repository_format = "1" if object_format == "sha256" else "0"
+        config = (
+            f"[core]\n\trepositoryformatversion = {repository_format}\n\tbare = true\n"
+        )
+        if object_format == "sha256":
+            config += "[extensions]\n\tobjectformat = sha256\n"
+        (frozen_git_directory / "config").write_text(config, encoding="ascii")
+        (frozen_git_directory / "refs").mkdir()
+        (frozen_git_directory / "objects").symlink_to(
+            objects_path, target_is_directory=True
+        )
+        environment.update(
+            {
+                "GIT_DIR": str(frozen_git_directory),
+                "GIT_WORK_TREE": str(frozen_git_directory),
+            }
+        )
+        arguments = [
+            "git",
+            "-c",
+            "core.autocrlf=false",
+            "-c",
+            "core.eol=native",
+            "-c",
+            "core.quotePath=false",
+            "-c",
+            f"core.attributesFile={os.devnull}",
+            "-c",
+            "diff.algorithm=myers",
+            "-c",
+            "diff.context=3",
+            "-c",
+            "diff.interHunkContext=0",
+            "-c",
+            f"diff.orderFile={os.devnull}",
+            "-c",
+            "diff.relative=false",
+            "-c",
+            "diff.renames=false",
+            "-c",
+            "diff.external=",
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--binary",
+            "--full-index",
+            "--no-color",
+            "--default-prefix",
+            "--unified=3",
+            "--inter-hunk-context=0",
+        ]
+        if name_only:
+            arguments.extend(["--name-only", "-z"])
+        arguments.append(f"{base_sha}...{head_sha}")
+        return run_command(
+            arguments=arguments,
+            cwd=frozen_git_directory,
+            environment=environment,
+        )
 
 
 def local_diff(*, pull_request: PullRequest, name_only: bool = False) -> str:
@@ -541,6 +583,11 @@ def head_snapshot_entries(
             continue
         metadata, raw_path = record.split(b"\t", 1)
         raw_mode, kind, raw_sha = metadata.split(b" ", 2)
+        if raw_mode == b"120000":
+            raise RunnerError(
+                f"symbolic links are forbidden in frozen head snapshots: "
+                f"{os.fsdecode(raw_path)!r}"
+            )
         if kind != b"blob":
             raise RunnerError(
                 f"unsupported non-blob head entry {os.fsdecode(raw_path)!r}"
@@ -597,16 +644,10 @@ def verify_snapshot(*, repository_root: Path, head_sha: str, snapshot: Path) -> 
     ).strip()
     for relative_path, entry in expected.items():
         path = snapshot / relative_path
-        if entry.mode == "120000":
-            if not path.is_symlink():
-                raise RunnerError(f"snapshot symlink mismatch: {relative_path}")
-            content = os.fsencode(os.readlink(path))
-            actual_mode = "120000"
-        else:
-            if not path.is_file() or path.is_symlink():
-                raise RunnerError(f"snapshot file mismatch: {relative_path}")
-            content = path.read_bytes()
-            actual_mode = "100755" if path.stat().st_mode & 0o111 else "100644"
+        if not path.is_file() or path.is_symlink():
+            raise RunnerError(f"snapshot file mismatch: {relative_path}")
+        content = path.read_bytes()
+        actual_mode = "100755" if path.stat().st_mode & 0o111 else "100644"
         if (
             actual_mode != entry.mode
             or blob_digest(content=content, object_format=object_format)
@@ -626,9 +667,7 @@ def snapshot_head(*, repository_root: Path, head_sha: str, snapshot: Path) -> No
         )
         destination = snapshot / entry.path
         destination.parent.mkdir(parents=True, exist_ok=True)
-        if entry.mode == "120000":
-            os.symlink(os.fsdecode(content), destination)
-        elif entry.mode in {"100644", "100755"}:
+        if entry.mode in {"100644", "100755"}:
             destination.write_bytes(content)
             destination.chmod(0o755 if entry.mode == "100755" else 0o644)
         else:
@@ -667,7 +706,7 @@ def build_bundle(
         "\n".join(pull_request.commit_messages) + "\n", encoding="utf-8"
     )
     prompt_snapshot = snapshot / ".vibe" / "prompts" / f"{pass_name}-review.md"
-    if not prompt_snapshot.is_file():
+    if not prompt_snapshot.is_file() or prompt_snapshot.is_symlink():
         raise RunnerError(f"the head snapshot carries no {pass_name}-review.md prompt")
     prompt_path = bundle_directory / "PROMPT.md"
     prompt_path.write_text(
@@ -818,7 +857,7 @@ def verify_session_evidence(
     prompt_snapshot = (
         bundle_path / "repo" / ".vibe" / "prompts" / f"{pass_name}-review.md"
     )
-    if not prompt_snapshot.is_file():
+    if not prompt_snapshot.is_file() or prompt_snapshot.is_symlink():
         return f"pass {pass_name}: no prompt snapshot in {bundle_path}"
     expected_prompt = build_prompt(
         prompt_text=prompt_snapshot.read_text(encoding="utf-8"),
