@@ -92,9 +92,9 @@ modified.
   merge class (ADR-0005 amendment, owner directive of 2026-12-11) only
   with both a sanctioned identity and an explicit mechanical payload:
   exact `dependabot[bot]` authorship on a `dependabot/` branch for
-  dependency manifests/locks, or the owner-authorized `saucisson`
-  identity on a gabarit prefix for pin/lock artifacts only. Quality
-  policy (`gates.yaml`), build configuration, source, empty payloads,
+  lockfiles/pins only, or the owner-authorized `saucisson` identity on
+  a gabarit prefix for pin/lock artifacts only. Dependency manifests,
+  quality policy (`gates.yaml`), build configuration, source, empty payloads,
   near-miss identities, and unknown paths receive the full review.
 - The R8 bundle exclusion (engineering rules) binds the per-commit code
   review walk only; the semantic pass reads tests by design - a

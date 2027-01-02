@@ -323,8 +323,13 @@ The reviewer reviews; it never modifies code, never merges, and its
 report is a recommendation - the merge decision belongs to the
 codified criteria (`docs/protocol.md`), not to the reviewer.
 
-Three review passes apply (owner directive of 2027-01-01, roadmap
-amendment 2.2.2, ADR-0103 draft): the **per-commit code review walk**
+Three review passes are defined (owner directive of 2027-01-01, roadmap
+amendment 2.2.2, ADR-0103 draft). The **per-commit code review walk** and
+the **semantic review pass** apply to every non-bot pull request; the
+**experimental review pass** applies only when the diff touches
+experimental claims (benchmarks, witnesses, catalogs, matrices, or memory
+budgets), so an ordinary documentation-only diff outside those paths does
+not trigger it. The passes are: the **per-commit code review walk**
 described below, the **semantic review pass** (`.vibe/prompts/semantic-review.md`;
 reads the specification, tests, coverage matrices, reversibility
 contracts, and counterexamples - it reads tests, which the R8 bundle
@@ -347,9 +352,14 @@ The reviewer works with **only**: the pull request goal (the PR
 description, whose acceptance-criteria mapping is the spec), one
 commit at a time - that commit's own message and that commit's diff,
 one session per commit - this document, and the ADRs. A change within
-a declared versioned interface is judged against its record
-(`docs/interfaces/`), which rides in the same diff (owner directive of
-2027-01-01, roadmap amendment 2.2.1, ADR-0101). It is **forbidden** from
+a declared versioned interface is judged against the **complete record
+at that commit's tree** (`docs/interfaces/`), inserted as a frozen bundle
+section by the instance-local official-review wrapper; the record does
+not have to ride in the same diff, and unchanged invariants remain
+visible (owner directive of 2027-01-01, roadmap amendment 2.2.1,
+ADR-0101). The composition bundle carries the complete records at the
+reviewed head. These records are frozen Git inputs, not developer
+reasoning. The reviewer is **forbidden** from
 consuming the developer's reasoning: no session transcripts, no design
 chat, no "what the author meant". Judging the diff against the rules -
 not the author's intent against their own hopes - is what makes the
