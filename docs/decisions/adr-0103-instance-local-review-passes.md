@@ -99,6 +99,13 @@ modified.
   paths; a performance claim in an unexpected path could escape it.
   The semantic pass and the code review walk remain the backstop, and
   the applicability list is versioned in the runner.
+- Pass records live in the gitignored `.review/` directory, which is
+  local trusted state: the gate verifies that a green record binds to
+  the frozen session manifest (PR, pass, and head), the stdout verdict,
+  the export exit code, and an empty findings list, but a determined
+  local actor can fabricate a whole bundle. CI cannot verify local
+  records; the gate stops accidental and casual forgery, not
+  adversarial local fabrication.
 - Revert cost: low while draft. After acceptance, removing the passes
   is a new ADR; existing pass records stay as history under
   `.review/`.
