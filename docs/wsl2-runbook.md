@@ -64,11 +64,13 @@ after any host configuration change):
 
 ## The bounded runner
 
-`tools/memory_runner/src/memory_runner.py` (stdlib only) implements the
-safeguards; `make run-bounded CAP_MIB=<n> CMD=<command>` wraps it. The
-Make target passes both values as quoted environment-backed arguments;
-`CMD` is split with `shlex` and executed directly, never through a
-shell, so shell control operators cannot escape the runner. Invalid or
+`tools/memory_runner/src/memory_runner.py` (stdlib only) implements the safeguards;
+`make run-bounded CAP_MIB=<n> CMD=<command>` wraps it. The Make target
+unexports both command-line values and passes their literal `$(value …)`
+forms with shell-safe quoting, so parent Make functions such as
+`$(shell …)` are never evaluated. `CMD` is split with `shlex` and
+executed directly, never through a shell, so shell control operators
+cannot escape the runner. Invalid or
 missing invocation values make the runner exit with code 4, distinct
 from lock refusal (code 2) and memory stop (code 3). These are runner
 codes: GNU make maps every recipe failure to its own generic status 2
@@ -140,19 +142,27 @@ CI runners are separate and do not inherit this machine's numbers.
   `completed`, so a later write failure cannot erase it; `wait()` is
   checked as well as `poll()`, and zombie wait statuses are read from
   `/proc` for descendants in the tracked group/session. The runner
-  distinguishes its own leader cleanup SIGKILL from an external OOM,
-  including when only descendants need the final cleanup signal, so a
-  simultaneous high RSS sample cannot hide the OOM event behind
-  `clean-stop`. Every entry carries `schema_version: 1`; the versioned
+  distinguishes its own leader cleanup SIGKILL from an external OOM
+  observed before the final cleanup signal, including when only
+  descendants need that signal, so a simultaneous high RSS sample cannot
+  hide an observed OOM event behind `clean-stop`. Attribution is
+  best-effort: an external SIGKILL arriving after the last pre-signal
+  observation and before the runner's own SIGKILL cannot be distinguished
+  through `wait()`; that residual race requires an external supervisor
+  for strict attribution. Every entry carries `schema_version: 1`; the versioned
   reader rejects missing, boolean, and unknown versions. Every event
   carries the cap (`cap_mib`); events emitted once sampling has begun
   also carry the peak RSS (`peak_rss_mib`). A descendant OOM already
   reaped by its parent before a sample is not observable through
   `/proc`; an external supervisor is required before claiming a literal
-  guarantee for that unobservable case. The recorded command is
-  redacted: URL credentials never appear, `--flag=value` keeps only the
-  flag name with a redacted value, and any sensitive form without `=`
-  is fully redacted together with the following value.
+  guarantee for that unobservable case. The recorded command and error
+  messages are redacted: URL userinfo and sensitive query/fragment values
+  never appear, `--flag=value` keeps only the flag name with a redacted
+  value, and any sensitive form without `=` is fully redacted together
+  with the following value. A journal write failure is printed without a
+  traceback and never replaces the primary lock-refusal, runner-error,
+  or signal exit code; if the journal itself is unwritable, the missing
+  event is an explicit stderr limitation rather than a false success.
 
 ## Benchmark recording duties
 

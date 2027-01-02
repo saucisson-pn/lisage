@@ -69,6 +69,10 @@ SENSITIVE_FLAG_PATTERN = re.compile(
     re.IGNORECASE,
 )
 URL_USERINFO_PATTERN = re.compile(r"://[^\s/]+@")
+URL_SENSITIVE_VALUE_PATTERN = re.compile(
+    r"(?P<prefix>[?&#][a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth)[a-z0-9_-]*=)[^&#\s]*",
+    re.IGNORECASE,
+)
 
 # The non-blocking and release flock flags, fetched by name: the
 # english-only gate scans identifier tokens for French stems, and the
@@ -117,8 +121,11 @@ def handle_cleanup_signal(signum: int, frame: FrameType | None, /) -> None:
 
 
 def redact_text(*, text: str) -> str:
-    """Redact URL userinfo (embedded credentials) from one text."""
-    return URL_USERINFO_PATTERN.sub("://<redacted>@", text)
+    """Redact URL userinfo and sensitive query/fragment values from text."""
+    redacted = URL_USERINFO_PATTERN.sub("://<redacted>@", text)
+    return URL_SENSITIVE_VALUE_PATTERN.sub(
+        lambda match: match.group("prefix") + "<redacted>", redacted
+    )
 
 
 def redact_command(*, command: list[str]) -> list[str]:
@@ -394,24 +401,35 @@ def stop_group(
     grace_seconds: float,
     proc_root: Path = Path("/proc"),
     session_id: int | None = None,
+    observe_oom: Callable[[], None] | None = None,
 ) -> bool:
     """Stop the scope; return whether SIGKILL targeted a live leader.
 
-    The boolean distinguishes the runner killing the leader from cleaning
-    up only descendants after an external leader death. That distinction
-    lets the caller avoid hiding an external leader OOM behind clean-stop.
+    The observer runs before every runner SIGKILL, so an external death
+    visible during the grace period is recorded first. The boolean still
+    cannot attribute a race after the final observation and before the
+    runner's own signal; the caller documents that residual limitation.
     """
+
+    def observe() -> None:
+        if observe_oom is not None:
+            observe_oom()
+
+    observe()
     signal_group(
         pgid=pgid, sig=signal.SIGTERM, proc_root=proc_root, session_id=session_id
     )
     deadline = time.monotonic() + grace_seconds
     while time.monotonic() < deadline:
+        observe()
         if not process_group_active_members(
             pgid=pgid, session_id=session_id, proc_root=proc_root
         ):
             return False
         time.sleep(0.05)
+    observe()
     leader_was_active = process_is_active(pid=pgid, proc_root=proc_root)
+    observe()
     signal_group(
         pgid=pgid, sig=signal.SIGKILL, proc_root=proc_root, session_id=session_id
     )
@@ -476,10 +494,12 @@ def run_bounded(
     stopped_for_memory = False
     memory_stop_leader_kill_sent = False
     oom_recorded = False
+    external_oom_observed = False
     handling_cleanup = False
 
     def record_oom() -> None:
-        nonlocal oom_recorded
+        nonlocal oom_recorded, external_oom_observed
+        external_oom_observed = True
         if not oom_recorded:
             record_event(
                 "oom-suspected", {"peak_rss_mib": peak_mib, "cap_mib": cap_mib}
@@ -536,6 +556,7 @@ def run_bounded(
                     grace_seconds=grace_seconds,
                     proc_root=proc_root,
                     session_id=pgid,
+                    observe_oom=record_scope_oom,
                 )
                 break
             if returncode is not None:
@@ -547,7 +568,11 @@ def run_bounded(
             # A descendant can die by SIGKILL while the leader exits zero.
             # Inspect still-visible zombies before orphan cleanup reaps them.
             record_scope_oom()
-        if returncode == -signal.SIGKILL and not (
+        if external_oom_observed:
+            # An observed external death takes precedence over clean-stop,
+            # even when the leader attribution boolean became stale.
+            stopped_for_memory = False
+        elif returncode == -signal.SIGKILL and not (
             stopped_for_memory and memory_stop_leader_kill_sent
         ):
             # poll() may have missed the leader status until wait(). If the
@@ -572,6 +597,7 @@ def run_bounded(
                 grace_seconds=grace_seconds,
                 proc_root=proc_root,
                 session_id=pgid,
+                observe_oom=record_scope_oom,
             )
     except BaseException as error:
         # A second catchable signal must not interrupt cleanup or skip the
@@ -633,6 +659,14 @@ def run_bounded(
             "completed",
             {"exit_code": returncode, "peak_rss_mib": peak_mib, "cap_mib": cap_mib},
         )
+    except RunnerError as error:
+        if error.peak_rss_mib is None:
+            raise RunnerError(
+                str(error),
+                peak_rss_mib=peak_mib,
+                signal_number=error.signal_number,
+            ) from error
+        raise
     except OSError as error:
         raise RunnerError(str(error), peak_rss_mib=peak_mib) from error
     return returncode if returncode >= 0 else 128 - returncode
@@ -665,7 +699,8 @@ def main(*, arguments: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
     record_path = parsed.record_file
-    record_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_handle: TextIO | None = None
+    previous_handlers: dict[int, SignalHandler] = {}
 
     def record_event(event: str, fields: dict[str, object]) -> None:
         entry = {
@@ -677,38 +712,12 @@ def main(*, arguments: list[str] | None = None) -> int:
         with record_path.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(entry) + "\n")
 
-    lock_handle = acquire_lock(lock_path=parsed.lock_file)
-    if lock_handle is None:
-        print(
-            f"error: another bounded run holds the campaign lock ({parsed.lock_file})",
-            file=sys.stderr,
-        )
-        record_event(
-            "lock-refused",
-            {"lock_file": str(parsed.lock_file), "cap_mib": parsed.cap_mib},
-        )
-        return EXIT_LOCK_REFUSED
-    previous_handlers: dict[int, SignalHandler] = {}
-    try:
-        try:
-            for signum in CLEANUP_SIGNALS:
-                previous_handlers[signum] = signal.signal(signum, handle_cleanup_signal)
-            return run_bounded(
-                command=command,
-                cap_mib=parsed.cap_mib,
-                poll_interval_seconds=parsed.poll_interval,
-                soft_fraction=parsed.soft_fraction,
-                grace_seconds=parsed.grace_seconds,
-                hard_limit=not parsed.no_hard_limit,
-                record_event=record_event,
-            )
-        finally:
-            for signum, previous_handler in previous_handlers.items():
-                signal.signal(signum, previous_handler)
-    except (RunnerError, OSError) as error:
-        print(f"error: {error}", file=sys.stderr)
+    def report_error(error: RunnerError | OSError) -> int:
+        """Report and record an error without replacing its primary exit."""
+        detail = redact_text(text=str(error))
+        print(f"error: {detail}", file=sys.stderr)
         fields: dict[str, object] = {
-            "detail": str(error),
+            "detail": detail,
             "cap_mib": parsed.cap_mib,
         }
         exit_code = EXIT_RUNNER_ERROR
@@ -718,11 +727,76 @@ def main(*, arguments: list[str] | None = None) -> int:
             if error.signal_number is not None:
                 fields["signal_number"] = error.signal_number
                 exit_code = 128 + error.signal_number
-        record_event("error", fields)
+        try:
+            record_event("error", fields)
+        except (OSError, RunnerError) as recording_error:
+            safe_recording_error = redact_text(text=str(recording_error))
+            print(
+                f"error: could not record the error event: {safe_recording_error}",
+                file=sys.stderr,
+            )
         return exit_code
+
+    try:
+        record_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_handle = acquire_lock(lock_path=parsed.lock_file)
+        if lock_handle is None:
+            message = (
+                f"another bounded run holds the campaign lock ({parsed.lock_file})"
+            )
+            print(f"error: {redact_text(text=message)}", file=sys.stderr)
+            try:
+                record_event(
+                    "lock-refused",
+                    {"lock_file": str(parsed.lock_file), "cap_mib": parsed.cap_mib},
+                )
+            except (OSError, RunnerError) as recording_error:
+                safe_recording_error = redact_text(text=str(recording_error))
+                print(
+                    f"error: could not record the lock refusal: {safe_recording_error}",
+                    file=sys.stderr,
+                )
+            return EXIT_LOCK_REFUSED
+        for signum in CLEANUP_SIGNALS:
+            previous_handlers[signum] = signal.signal(signum, handle_cleanup_signal)
+        return run_bounded(
+            command=command,
+            cap_mib=parsed.cap_mib,
+            poll_interval_seconds=parsed.poll_interval,
+            soft_fraction=parsed.soft_fraction,
+            grace_seconds=parsed.grace_seconds,
+            hard_limit=not parsed.no_hard_limit,
+            record_event=record_event,
+        )
+    except (RunnerError, OSError) as error:
+        return report_error(error)
     finally:
-        fcntl.flock(lock_handle.fileno(), LOCK_RELEASE)
-        lock_handle.close()
+        for signum, previous_handler in previous_handlers.items():
+            try:
+                signal.signal(signum, previous_handler)
+            except (OSError, RunnerError) as cleanup_error:
+                print(
+                    f"error: could not restore a signal handler: "
+                    f"{redact_text(text=str(cleanup_error))}",
+                    file=sys.stderr,
+                )
+        if lock_handle is not None:
+            try:
+                fcntl.flock(lock_handle.fileno(), LOCK_RELEASE)
+            except OSError as cleanup_error:
+                print(
+                    f"error: could not release the campaign lock: "
+                    f"{redact_text(text=str(cleanup_error))}",
+                    file=sys.stderr,
+                )
+            try:
+                lock_handle.close()
+            except OSError as cleanup_error:
+                print(
+                    f"error: could not close the campaign lock: "
+                    f"{redact_text(text=str(cleanup_error))}",
+                    file=sys.stderr,
+                )
 
 
 if __name__ == "__main__":

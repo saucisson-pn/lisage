@@ -9,6 +9,7 @@ with its own lock and record files.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import signal
@@ -101,6 +102,29 @@ def regrouped_child_workload(*, root: Path) -> str:
         f"ready = pathlib.Path({str(ready_file)!r})\n"
         "while not ready.exists() and time.monotonic() < deadline:\n"
         "    time.sleep(0.01)\n"
+    )
+
+
+def regrouped_memory_hog_workload(*, root: Path) -> str:
+    """Build a regrouped child whose RSS must trigger the session monitor."""
+    pid_file = root / "memory-child.pid"
+    ready_file = root / "memory-child.ready"
+    child_code = (
+        "import os, pathlib, time; "
+        "os.setpgid(0, 0); "
+        f"pathlib.Path({str(ready_file)!r}).write_text('ready'); "
+        "block = bytearray(48 * 1024 * 1024); "
+        "time.sleep(30)"
+    )
+    return (
+        "import pathlib, subprocess, sys, time\n"
+        f"child = subprocess.Popen([sys.executable, '-c', {child_code!r}])\n"
+        f"pathlib.Path({str(pid_file)!r}).write_text(str(child.pid))\n"
+        "deadline = time.monotonic() + 5\n"
+        f"ready = pathlib.Path({str(ready_file)!r})\n"
+        "while not ready.exists() and time.monotonic() < deadline:\n"
+        "    time.sleep(0.01)\n"
+        "time.sleep(30)\n"
     )
 
 
@@ -229,24 +253,26 @@ class RunBoundedTest(unittest.TestCase):
         self.assertEqual(self.capture.names(), ["start", "completed"])
 
     def test_hard_limit_refuses_an_allocation_above_the_cap(self) -> None:
-        exit_code = run_bounded(
-            command=[sys.executable, "-c", FIXED_ALLOCATION],
-            cap_mib=256,
-            record_event=self.capture.record,
-        )
+        with mock.patch("memory_runner.process_group_rss_bytes", return_value=0):
+            exit_code = run_bounded(
+                command=[sys.executable, "-c", FIXED_ALLOCATION],
+                cap_mib=256,
+                record_event=self.capture.record,
+            )
         self.assertNotEqual(exit_code, 0)
         self.assertEqual(self.capture.names(), ["start", "completed"])
         self.assertNotEqual(self.capture.fields_of("completed")["exit_code"], 0)
 
     def test_same_allocation_succeeds_without_the_hard_limit(self) -> None:
-        # Contrast case: the 512 MiB allocation fits the machine but not
-        # the 256 MiB cap, so only the hard limit can refuse it.
-        exit_code = run_bounded(
-            command=[sys.executable, "-c", FIXED_ALLOCATION],
-            cap_mib=2048,
-            hard_limit=False,
-            record_event=self.capture.record,
-        )
+        # Same cap and allocation as the refusal arm; only hard_limit changes.
+        # RSS monitoring is disabled in both arms so it cannot confound the contrast.
+        with mock.patch("memory_runner.process_group_rss_bytes", return_value=0):
+            exit_code = run_bounded(
+                command=[sys.executable, "-c", FIXED_ALLOCATION],
+                cap_mib=256,
+                hard_limit=False,
+                record_event=self.capture.record,
+            )
         self.assertEqual(exit_code, 0)
         self.assertNotIn("hard-limit-unavailable", self.capture.names())
 
@@ -322,6 +348,31 @@ class RunBoundedTest(unittest.TestCase):
             ):
                 os.kill(child_pid, signal.SIGKILL)
 
+    def test_setpgid_descendant_rss_triggers_session_memory_stop(self) -> None:
+        workload = regrouped_memory_hog_workload(root=self.root)
+        pgid: int | None = None
+        try:
+            exit_code = run_bounded(
+                command=[sys.executable, "-c", workload],
+                cap_mib=64,
+                soft_fraction=0.5,
+                poll_interval_seconds=0.02,
+                grace_seconds=0.2,
+                hard_limit=False,
+                record_event=self.capture.record,
+            )
+            self.assertEqual(exit_code, EXIT_MEMORY_STOP)
+            self.assertIn("clean-stop", self.capture.names())
+            pgid = int(self.capture.fields_of("start")["pgid"])
+            self.assert_group_empty(pgid=pgid)
+        finally:
+            if pgid is not None:
+                for pid in process_group_members(pgid=pgid, session_id=pgid):
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
     def test_observed_leader_sigkill_records_oom_before_memory_threshold(self) -> None:
         process = mock.Mock()
         process.pid = 4242
@@ -390,6 +441,55 @@ class RunBoundedTest(unittest.TestCase):
         self.assertEqual(exit_code, EXIT_MEMORY_STOP)
         self.assertEqual(self.capture.count("oom-suspected"), 0)
         self.assertIn("clean-stop", self.capture.names())
+
+    def test_oom_observed_during_stop_overrides_clean_stop_and_stale_attribution(
+        self,
+    ) -> None:
+        for leader_kill_sent, wait_status in ((False, 0), (True, -signal.SIGKILL)):
+            with self.subTest(leader_kill_sent=leader_kill_sent):
+                capture = EventCapture()
+                process = mock.Mock()
+                process.pid = 4242
+                process.poll.return_value = None
+                process.wait.return_value = wait_status
+
+                def observing_stop(
+                    _leader_kill_sent: bool = leader_kill_sent, **kwargs: object
+                ) -> bool:
+                    observer = kwargs["observe_oom"]
+                    assert callable(observer)
+                    observer()
+                    return _leader_kill_sent
+
+                with (
+                    mock.patch(
+                        "memory_runner.spawn_command", return_value=(process, False)
+                    ),
+                    mock.patch(
+                        "memory_runner.process_group_rss_bytes",
+                        return_value=64 * MIB,
+                    ),
+                    mock.patch("memory_runner.process_group_members", return_value=[]),
+                    mock.patch(
+                        "memory_runner.process_scope_sigkill_members",
+                        side_effect=[[], [4343]],
+                    ),
+                    mock.patch("memory_runner.stop_group", side_effect=observing_stop),
+                ):
+                    exit_code = run_bounded(
+                        command=["fixture"],
+                        cap_mib=64,
+                        soft_fraction=0.5,
+                        hard_limit=False,
+                        record_event=capture.record,
+                    )
+                self.assertEqual(
+                    exit_code,
+                    128 + signal.SIGKILL if wait_status < 0 else wait_status,
+                )
+                self.assertEqual(capture.count("oom-suspected"), 1)
+                self.assertIn("completed", capture.names())
+                self.assertNotIn("clean-stop", capture.names())
 
     def test_oom_event_precedes_orphan_cleanup_failure(self) -> None:
         process = mock.Mock()
@@ -577,6 +677,56 @@ class MainTest(unittest.TestCase):
         self.assertEqual([event["event"] for event in events], ["error"])
         self.assertIn("finite threshold", str(events[0]["detail"]))
 
+    def test_spawn_error_redacts_url_credentials_in_stderr_and_record(self) -> None:
+        secret_url = "https://user:DUMMY_SECRET@example.invalid/repo?token=DUMMY_SECRET"
+        arguments = self.arguments(command=[secret_url])
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            exit_code = main(arguments=arguments)
+        self.assertEqual(exit_code, EXIT_RUNNER_ERROR)
+        self.assertNotIn("DUMMY_SECRET", stderr.getvalue())
+        self.assertNotIn("DUMMY_SECRET", self.record_file.read_text(encoding="utf-8"))
+
+    def test_lock_refusal_survives_an_unwritable_record_file(self) -> None:
+        handle = acquire_lock(lock_path=self.lock_file)
+        self.assertIsNotNone(handle)
+        arguments = self.arguments(command=[sys.executable, "-c", "pass"])
+        arguments[5] = str(self.root)
+        try:
+            with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                exit_code = main(arguments=arguments)
+        finally:
+            handle.close()
+        self.assertEqual(exit_code, EXIT_LOCK_REFUSED)
+        self.assertIn("could not record the lock refusal", stderr.getvalue())
+        self.assertNotIn("Traceback", stderr.getvalue())
+
+    def test_primary_runner_error_survives_error_recording_failure(self) -> None:
+        arguments = self.arguments(command=[sys.executable, "-c", "pass"])
+        arguments[5] = str(self.root)
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            exit_code = main(arguments=arguments)
+        self.assertEqual(exit_code, EXIT_RUNNER_ERROR)
+        self.assertIn("could not record the error event", stderr.getvalue())
+        self.assertNotIn("Traceback", stderr.getvalue())
+
+    def test_signal_during_final_record_keeps_the_measured_peak(self) -> None:
+        real_dumps = json.dumps
+
+        def signaling_dumps(entry: dict[str, object]) -> str:
+            if entry.get("event") == "completed":
+                os.kill(os.getpid(), signal.SIGTERM)
+            return real_dumps(entry)
+
+        with mock.patch("memory_runner.json.dumps", side_effect=signaling_dumps):
+            exit_code = main(
+                arguments=self.arguments(command=[sys.executable, "-c", "pass"])
+            )
+        self.assertEqual(exit_code, 128 + signal.SIGTERM)
+        events = read_events(path=self.record_file)
+        error = next(event for event in events if event["event"] == "error")
+        self.assertEqual(error["signal_number"], signal.SIGTERM)
+        self.assertIsInstance(error["peak_rss_mib"], float)
+
     def test_command_string_does_not_execute_shell_operators(self) -> None:
         escaped = self.root / "escaped"
         exit_code = main(
@@ -747,6 +897,44 @@ class MakeBoundaryTest(unittest.TestCase):
             events = read_events(path=record_file)
             self.assertEqual(events[0]["schema_version"], EVENT_SCHEMA_VERSION)
 
+    def test_make_functions_are_passed_literally_without_parent_expansion(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            for variable in ("CMD", "CAP_MIB"):
+                with self.subTest(variable=variable):
+                    escaped = root / f"expanded-{variable}"
+                    record_file = root / f"events-{variable}.jsonl"
+                    environment = os.environ.copy()
+                    environment.update(
+                        {
+                            "XDG_CACHE_HOME": str(root / f"cache-{variable}"),
+                            "LISAGE_MEMORY_LOCK_FILE": str(root / f"lock-{variable}"),
+                            "LISAGE_MEMORY_RECORD_FILE": str(record_file),
+                        }
+                    )
+                    assignments = {
+                        "CMD": f"{sys.executable} -c pass",
+                        "CAP_MIB": "256",
+                    }
+                    assignments[variable] = f"$(shell touch {escaped})"
+                    completed = subprocess.run(
+                        [
+                            "make",
+                            "-C",
+                            str(Path(__file__).resolve().parents[3]),
+                            "run-bounded",
+                            f"CAP_MIB={assignments['CAP_MIB']}",
+                            f"CMD={assignments['CMD']}",
+                        ],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        env=environment,
+                    )
+                    self.assertNotEqual(completed.returncode, 0)
+                    self.assertFalse(escaped.exists())
+                    self.assertNotIn("Traceback", completed.stderr)
+
 
 class EventSchemaTest(unittest.TestCase):
     """Persisted events are versioned and readers fail closed."""
@@ -844,6 +1032,8 @@ class RedactionTest(unittest.TestCase):
                 "DUMMY_SECRET",
                 "--url",
                 "https://user:DUMMY_SECRET@example.invalid/repo",
+                "https://example.invalid/repo?token=DUMMY_SECRET",
+                "https://example.invalid/repo#access_token=DUMMY_SECRET",
                 "plain",
             ]
         )
