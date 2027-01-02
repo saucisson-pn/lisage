@@ -195,7 +195,14 @@ def redact_error_text(*, text: str, command: list[str]) -> str:
     safe_command = redact_command(command=command)
     for argument, safe_argument in zip(command, safe_command, strict=True):
         if argument and argument != safe_argument:
-            redacted = redacted.replace(argument, safe_argument)
+            # OSError formats filenames with repr(), so control characters
+            # in argv appear escaped rather than as their original bytes.
+            # Replace both forms; raw replacement alone leaks those secrets.
+            for original, replacement in (
+                (argument, safe_argument),
+                (repr(argument), repr(safe_argument)),
+            ):
+                redacted = redacted.replace(original, replacement)
     return redacted
 
 
@@ -416,11 +423,14 @@ def spawn_command(
         # thread and no thread is started before the spawn - so the
         # child-side setsid + rlimit preparation is safe here.
         process = subprocess.Popen(command, preexec_fn=prepare)  # noqa: PLW1509
-    except subprocess.SubprocessError:
+    except subprocess.SubprocessError as error:
         if not hard_limit:
-            raise
+            raise RunnerError(str(error)) from error
         LOGGER.warning("hard limit refused by the system; monitoring only")
-        process = subprocess.Popen(command, preexec_fn=prepare_group)  # noqa: PLW1509
+        try:
+            process = subprocess.Popen(command, preexec_fn=prepare_group)  # noqa: PLW1509
+        except subprocess.SubprocessError as retry_error:
+            raise RunnerError(str(retry_error)) from retry_error
         return process, False
     return process, hard_limit
 
@@ -558,13 +568,11 @@ def run_bounded(
     stopped_for_memory = False
     memory_stop_leader_kill_sent = False
     oom_recorded = False
-    external_oom_observed = False
     handling_cleanup = False
     runner_sigkill_targets: set[int] = set()
 
     def record_oom() -> None:
-        nonlocal oom_recorded, external_oom_observed
-        external_oom_observed = True
+        nonlocal oom_recorded
         if not oom_recorded:
             oom_recorded = True
             record_event(
@@ -660,12 +668,11 @@ def run_bounded(
                 },
             )
         # Decide attribution only after every cleanup observation. Our own
-        # target zombies are excluded; a late external observation wins over
-        # clean-stop even when the earlier leader attribution became stale.
+        # target zombies are excluded. A descendant observation alone does
+        # not clear a threshold-triggered stop; an external leader SIGKILL
+        # that our cleanup did not send still takes precedence.
         record_scope_oom()
-        if external_oom_observed:
-            stopped_for_memory = False
-        elif returncode == -signal.SIGKILL and not (
+        if returncode == -signal.SIGKILL and not (
             pgid in runner_sigkill_targets
             or (stopped_for_memory and memory_stop_leader_kill_sent)
         ):
@@ -798,35 +805,50 @@ def main(*, arguments: list[str] | None = None) -> int:
     def report_error(error: RunnerError | OSError) -> int:
         """Report and record errors, giving catchable signals precedence."""
         while True:
-            detail = redact_error_text(text=str(error), command=command)
-            print(f"error: {detail}", file=sys.stderr)
-            fields: dict[str, object] = {
-                "detail": detail,
-                "cap_mib": parsed.cap_mib,
-            }
-            exit_code = EXIT_RUNNER_ERROR
-            if isinstance(error, RunnerError):
-                if error.peak_rss_mib is not None:
-                    fields["peak_rss_mib"] = error.peak_rss_mib
-                if error.signal_number is not None:
-                    fields["signal_number"] = error.signal_number
-                    exit_code = 128 + error.signal_number
             try:
-                record_event("error", fields)
-            except (OSError, RunnerError) as recording_error:
-                if (
-                    isinstance(recording_error, RunnerError)
-                    and recording_error.signal_number is not None
-                ):
-                    error = recording_error
-                    continue
-                safe_recording_error = redact_error_text(
-                    text=str(recording_error), command=command
+                detail = redact_error_text(text=str(error), command=command)
+                print(f"error: {detail}", file=sys.stderr)
+                fields: dict[str, object] = {
+                    "detail": detail,
+                    "cap_mib": parsed.cap_mib,
+                }
+                exit_code = EXIT_RUNNER_ERROR
+                if isinstance(error, RunnerError):
+                    if error.peak_rss_mib is not None:
+                        fields["peak_rss_mib"] = error.peak_rss_mib
+                    if error.signal_number is not None:
+                        fields["signal_number"] = error.signal_number
+                        exit_code = 128 + error.signal_number
+                try:
+                    record_event("error", fields)
+                except (OSError, RunnerError) as recording_error:
+                    if (
+                        isinstance(recording_error, RunnerError)
+                        and recording_error.signal_number is not None
+                    ):
+                        raise
+                    safe_recording_error = redact_error_text(
+                        text=str(recording_error), command=command
+                    )
+                    print(
+                        f"error: could not record the error event: "
+                        f"{safe_recording_error}",
+                        file=sys.stderr,
+                    )
+            except RunnerError as reporting_error:
+                if reporting_error.signal_number is None:
+                    raise
+                error = reporting_error
+                # A signal storm must not starve the error journal forever.
+                # Block the transition, ignore duplicates while reporting,
+                # then restore the caller's mask; main restores the handlers.
+                previous_mask = signal.pthread_sigmask(
+                    signal.SIG_BLOCK, CLEANUP_SIGNALS
                 )
-                print(
-                    f"error: could not record the error event: {safe_recording_error}",
-                    file=sys.stderr,
-                )
+                for signum in CLEANUP_SIGNALS:
+                    signal.signal(signum, signal.SIG_IGN)
+                signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
+                continue
             return exit_code
 
     try:

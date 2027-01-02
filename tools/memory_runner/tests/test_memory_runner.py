@@ -46,6 +46,7 @@ from memory_runner import (
     read_events,
     redact_argument_text,
     redact_command,
+    redact_error_text,
     run_bounded,
     spawn_command,
     stop_group,
@@ -447,7 +448,7 @@ class RunBoundedTest(unittest.TestCase):
         self.assertEqual(self.capture.count("oom-suspected"), 0)
         self.assertIn("clean-stop", self.capture.names())
 
-    def test_oom_observed_during_stop_overrides_clean_stop_and_stale_attribution(
+    def test_oom_observed_during_memory_stop_preserves_stop_attribution(
         self,
     ) -> None:
         for leader_kill_sent, wait_status in ((False, 0), (True, -signal.SIGKILL)):
@@ -488,13 +489,10 @@ class RunBoundedTest(unittest.TestCase):
                         hard_limit=False,
                         record_event=capture.record,
                     )
-                self.assertEqual(
-                    exit_code,
-                    128 + signal.SIGKILL if wait_status < 0 else wait_status,
-                )
+                self.assertEqual(exit_code, EXIT_MEMORY_STOP)
                 self.assertEqual(capture.count("oom-suspected"), 1)
-                self.assertIn("completed", capture.names())
-                self.assertNotIn("clean-stop", capture.names())
+                self.assertIn("clean-stop", capture.names())
+                self.assertNotIn("completed", capture.names())
 
     def test_own_orphan_cleanup_sigkill_is_not_an_external_oom(self) -> None:
         process = mock.Mock()
@@ -534,7 +532,7 @@ class RunBoundedTest(unittest.TestCase):
         self.assertEqual(self.capture.count("oom-suspected"), 0)
         self.assertIn("clean-stop", self.capture.names())
 
-    def test_late_external_oom_during_orphan_cleanup_overrides_clean_stop(
+    def test_late_external_oom_during_orphan_cleanup_preserves_memory_stop(
         self,
     ) -> None:
         process = mock.Mock()
@@ -570,13 +568,13 @@ class RunBoundedTest(unittest.TestCase):
                 hard_limit=False,
                 record_event=self.capture.record,
             )
-        self.assertEqual(exit_code, 128 + signal.SIGKILL)
+        self.assertEqual(exit_code, EXIT_MEMORY_STOP)
         self.assertEqual(self.capture.count("oom-suspected"), 1)
-        self.assertIn("completed", self.capture.names())
-        self.assertNotIn("clean-stop", self.capture.names())
+        self.assertIn("clean-stop", self.capture.names())
+        self.assertNotIn("completed", self.capture.names())
         names = self.capture.names()
         self.assertLess(names.index("oom-suspected"), names.index("orphan-cleanup"))
-        self.assertLess(names.index("orphan-cleanup"), names.index("completed"))
+        self.assertLess(names.index("orphan-cleanup"), names.index("clean-stop"))
 
     def test_oom_event_precedes_orphan_cleanup_failure(self) -> None:
         process = mock.Mock()
@@ -768,6 +766,43 @@ class SpawnSignalMaskTest(unittest.TestCase):
                     process.wait()
 
 
+class SpawnErrorTest(unittest.TestCase):
+    """Spawn failures stay typed and preserve their original cause."""
+
+    def test_subprocess_error_without_hard_limit_becomes_runner_error(self) -> None:
+        spawn_error = subprocess.SubprocessError("spawn failed")
+        with (
+            mock.patch("memory_runner.subprocess.Popen", side_effect=spawn_error),
+            self.assertRaises(RunnerError) as context,
+        ):
+            spawn_command(
+                command=["fixture"],
+                cap_bytes=256 * MIB,
+                hard_limit=False,
+                previous_signal_mask=signal.pthread_sigmask(signal.SIG_BLOCK, []),
+            )
+        self.assertIs(context.exception.__cause__, spawn_error)
+
+    def test_subprocess_error_during_hard_limit_retry_becomes_runner_error(
+        self,
+    ) -> None:
+        retry_error = subprocess.SubprocessError("retry spawn failed")
+        with (
+            mock.patch(
+                "memory_runner.subprocess.Popen",
+                side_effect=[subprocess.SubprocessError("limit refused"), retry_error],
+            ),
+            self.assertRaises(RunnerError) as context,
+        ):
+            spawn_command(
+                command=["fixture"],
+                cap_bytes=256 * MIB,
+                hard_limit=True,
+                previous_signal_mask=signal.pthread_sigmask(signal.SIG_BLOCK, []),
+            )
+        self.assertIs(context.exception.__cause__, retry_error)
+
+
 class MainTest(unittest.TestCase):
     """The entry point: campaign lock refusal and the event record file."""
 
@@ -913,6 +948,35 @@ class MainTest(unittest.TestCase):
         self.assertNotIn("DUMMY_SECRET", recorded)
         self.assertIn("<redacted>", recorded)
 
+    def test_spawn_error_redacts_escaped_control_characters(self) -> None:
+        arguments = self.arguments(command=["--api-key=DUMMY_SECRET\nTOKEN"])
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            exit_code = main(arguments=arguments)
+        self.assertEqual(exit_code, EXIT_RUNNER_ERROR)
+        self.assertNotIn("DUMMY_SECRET", stderr.getvalue())
+        self.assertNotIn("TOKEN", stderr.getvalue())
+        recorded = self.record_file.read_text(encoding="utf-8")
+        self.assertNotIn("DUMMY_SECRET", recorded)
+        self.assertNotIn("TOKEN", recorded)
+        self.assertIn("<redacted>", recorded)
+
+    def test_subprocess_error_is_a_typed_main_error(self) -> None:
+        arguments = self.arguments(command=["fixture"])
+        arguments[6:6] = ["--no-hard-limit"]
+        with (
+            mock.patch(
+                "memory_runner.subprocess.Popen",
+                side_effect=subprocess.SubprocessError("spawn failed"),
+            ),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
+            exit_code = main(arguments=arguments)
+        self.assertEqual(exit_code, EXIT_RUNNER_ERROR)
+        self.assertNotIn("Traceback", stderr.getvalue())
+        events = read_events(path=self.record_file)
+        self.assertEqual([event["event"] for event in events], ["error"])
+        self.assertIn("spawn failed", str(events[0]["detail"]))
+
     def test_lock_refusal_survives_an_unwritable_record_file(self) -> None:
         handle = acquire_lock(lock_path=self.lock_file)
         self.assertIsNotNone(handle)
@@ -982,6 +1046,57 @@ class MainTest(unittest.TestCase):
             exit_code = main(arguments=arguments)
         self.assertEqual(exit_code, 128 + signal.SIGTERM)
         self.assertNotIn("could not record the error event", stderr.getvalue())
+        events = read_events(path=self.record_file)
+        error = next(event for event in events if event["event"] == "error")
+        self.assertEqual(error["signal_number"], signal.SIGTERM)
+
+    def test_signal_during_error_redaction_preserves_exit_and_ignores_repeat(
+        self,
+    ) -> None:
+        arguments = self.arguments(command=[sys.executable, "-c", "pass"])
+        arguments[6:6] = ["--poll-interval", "0"]
+        real_redaction = redact_error_text
+        calls = 0
+
+        def signaling_redaction(*, text: str, command: list[str]) -> str:
+            nonlocal calls
+            calls += 1
+            if calls <= 2:
+                os.kill(os.getpid(), signal.SIGTERM)
+            return real_redaction(text=text, command=command)
+
+        with (
+            mock.patch(
+                "memory_runner.redact_error_text", side_effect=signaling_redaction
+            ),
+            mock.patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            exit_code = main(arguments=arguments)
+        self.assertEqual(exit_code, 128 + signal.SIGTERM)
+        self.assertEqual(calls, 2)
+        events = read_events(path=self.record_file)
+        error = next(event for event in events if event["event"] == "error")
+        self.assertEqual(error["signal_number"], signal.SIGTERM)
+
+    def test_signal_during_initial_error_print_preserves_exit_and_event(self) -> None:
+        arguments = self.arguments(command=[sys.executable, "-c", "pass"])
+        arguments[6:6] = ["--poll-interval", "0"]
+        real_print = print
+        signal_sent = False
+
+        def signaling_print(*args: object, **kwargs: object) -> None:
+            nonlocal signal_sent
+            if not signal_sent:
+                signal_sent = True
+                os.kill(os.getpid(), signal.SIGTERM)
+            real_print(*args, **kwargs)
+
+        with (
+            mock.patch("builtins.print", side_effect=signaling_print),
+            mock.patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            exit_code = main(arguments=arguments)
+        self.assertEqual(exit_code, 128 + signal.SIGTERM)
         events = read_events(path=self.record_file)
         error = next(event for event in events if event["event"] == "error")
         self.assertEqual(error["signal_number"], signal.SIGTERM)
@@ -1532,6 +1647,16 @@ class RedactionTest(unittest.TestCase):
                 redacted = redact_argument_text(text=message)
                 self.assertNotIn("DUMMY_SECRET", redacted)
                 self.assertIn("<redacted>", redacted)
+
+    def test_error_text_redaction_covers_repr_control_characters(self) -> None:
+        for control_character in ("\n", "\r", "\t", "\x00"):
+            argument = f"--api-key=DUMMY_SECRET{control_character}TOKEN"
+            for text in (f"failed: {argument}", f"failed: {argument!r}"):
+                with self.subTest(control=repr(control_character), text=text):
+                    redacted = redact_error_text(text=text, command=[argument])
+                    self.assertNotIn("DUMMY_SECRET", redacted)
+                    self.assertNotIn("TOKEN", redacted)
+                    self.assertIn("<redacted>", redacted)
 
     def test_start_event_redacts_secrets_in_the_record_file(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

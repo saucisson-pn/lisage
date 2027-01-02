@@ -103,7 +103,11 @@ CI runners are separate and do not inherit this machine's numbers.
   memory; at the soft threshold (90% of the cap by default) it stops
   the group cleanly - SIGTERM, grace period, then SIGKILL - and exits
   with the distinct code 3, even when the group leader has just exited.
-  The threshold remains a finite positive float, so a tiny valid
+  Once that threshold has triggered the stop, a later descendant SIGKILL
+  observation alone does not change the exit attribution; it still emits
+  `oom-suspected` alongside `clean-stop`. An external leader SIGKILL that
+  the runner did not send still takes precedence. The threshold remains a
+  finite positive float, so a tiny valid
   fraction is never truncated to zero. Polling is best-effort and can
   miss a short-lived spike between two samples, including aggregate RSS
   across processes that each remain below their own `RLIMIT_AS`; no
@@ -149,7 +153,8 @@ CI runners are separate and do not inherit this machine's numbers.
   `oom-suspected` when a leader or visible descendant dies by SIGKILL,
   `orphan-cleanup`, `lock-refused`, `error` with `signal_number` for a
   catchable signal). An observed external leader or descendant SIGKILL
-  is recorded exactly once before `orphan-cleanup` or `completed`;
+  is recorded exactly once before `orphan-cleanup`, `completed`, or
+  `clean-stop`;
   `orphan-cleanup` is emitted after the group stop, so observations made
   during that stop precede it. The recorded flag is set before calling
   the sink, preventing a signal after an append from duplicating the
@@ -160,9 +165,12 @@ CI runners are separate and do not inherit this machine's numbers.
   distinguishes its own cleanup SIGKILL from an external OOM by recording
   the target PIDs before each runner signal and excluding their later
   zombies from external attribution. Observation continues during and
-  after orphan cleanup, and the `clean-stop` decision is made only after
-  those observations, so a simultaneous high RSS sample or a late
-  external death cannot be hidden behind `clean-stop`. Attribution is
+  after orphan cleanup, and the final events are decided only after
+  those observations. A simultaneous high RSS sample or a late external
+  death therefore cannot be hidden: the journal can contain both
+  `oom-suspected` and `clean-stop`, while the threshold-triggered exit
+  remains code 3 unless `wait()` shows an external leader SIGKILL that the
+  runner did not send. Attribution is
   best-effort: an external SIGKILL arriving after the last pre-signal
   observation and before the runner's own SIGKILL cannot be distinguished
   through `wait()`; that residual race requires an external supervisor
@@ -181,11 +189,19 @@ CI runners are separate and do not inherit this machine's numbers.
   `-k`, `-K`, `-t`, and `-T` are redacted in separated and attached forms.
   Argument-error text that requires redaction is fully masked rather than
   guessing original argv boundaries; unparseable quoting is also fully
-  masked. A journal I/O failure is printed without a traceback and never
-  replaces the primary lock-refusal, runner-error, or signal exit code. A
-  catchable signal during error recording takes precedence, exits with
+  masked. Error-text redaction covers both raw argv values and their
+  `repr()` forms, so escaped newlines, tabs, carriage returns, and other
+  control characters cannot disclose a sensitive value through `OSError`.
+  A journal I/O failure is printed without a traceback and never
+  replaces the primary lock-refusal, runner-error, or signal exit code.
+  Spawn failures, including `subprocess.SubprocessError` in monitoring-only
+  mode or during the hard-limit retry, become typed runner errors with
+  their cause preserved. A catchable signal anywhere in error reporting,
+  including redaction and stderr output, takes precedence, exits with
   `128 + signal number`, and records `signal_number` when the journal is
-  writable; an unwritable journal remains an explicit stderr limitation
+  writable. After the first such signal, duplicate catchable signals are
+  ignored until the error event is written so a signal storm cannot starve
+  reporting; an unwritable journal remains an explicit stderr limitation
   rather than a false success.
 - **Hard-limit refusal is not an observed OOM kill**: an `RLIMIT_AS`
   allocation refusal, such as a Python `MemoryError`, reaches the parent
@@ -210,9 +226,9 @@ victory conclusion.
 On an observed OOM kill, budget exceedance, or excessive memory pressure:
 
 1. Record the observation immediately and preserve it; the runner emits
-   `oom-suspected` for an observable SIGKILL before orphan cleanup or
-   `completed`. A hard-limit allocation refusal instead keeps its honest
-   nonzero `completed` record, as distinguished above.
+   `oom-suspected` for an observable SIGKILL before orphan cleanup,
+   `completed`, or `clean-stop`. A hard-limit allocation refusal instead
+   keeps its honest nonzero `completed` record, as distinguished above.
 2. Stop the workloads and clean up the processes (the runner's group and
    session cleanup; verify with `process_group_members` that nothing
    survives).
