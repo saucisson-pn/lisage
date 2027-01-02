@@ -2,7 +2,7 @@
 
 Owner directive of 2027-01-01, roadmap section 2.2 item 7, recorded in
 ADR-0101 and drafted as ADR-0102. This document is the normative
-policy; the tools that enforce it live in `tools/witnesses/`.
+policy; the tools that enforce it live in `tools/` and `tools/witnesses/`.
 
 ## The rule
 
@@ -18,7 +18,7 @@ outside Git tracking, always.
 Only original artifacts:
 
 - original scripts and adapters written for lisage;
-- the URL and commit manifest (`tools/witnesses/witnesses-manifest.txt`);
+- the URL and commit manifest (`tools/witnesses-manifest.txt`);
 - configurations and configuration grids;
 - raw measurement results;
 - measurement notes.
@@ -27,7 +27,7 @@ No patch containing third-party code is ever committed.
 
 ## Fetching and pinning
 
-`make fetch-witnesses` runs `tools/witnesses/src/fetch_witnesses.py`:
+`make fetch-witnesses` runs `tools/fetch_witnesses.py`:
 it clones each manifest entry into `.witnesses/<name>`, checks out the
 pinned commit, and verifies that the path is the clone's own root, that
 its `origin` URL and checked-out commit match the manifest. Re-running

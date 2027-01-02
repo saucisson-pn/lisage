@@ -89,7 +89,7 @@ GABARIT_MECHANICAL_PATHS = frozenset(
         "uv.lock",
         ".python-version",
         "platform-lock.txt",
-        "tools/witnesses/witnesses-manifest.txt",
+        "tools/witnesses-manifest.txt",
     }
 )
 

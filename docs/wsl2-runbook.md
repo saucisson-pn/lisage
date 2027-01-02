@@ -64,7 +64,7 @@ after any host configuration change):
 
 ## The bounded runner
 
-`tools/memory_runner/src/memory_runner.py` (stdlib only) implements the safeguards;
+`tools/memory_runner.py` (stdlib only) implements the safeguards;
 `make run-bounded CAP_MIB=<n> CMD=<command>` wraps it. The Make target
 unexports both command-line values and passes their literal `$(value …)`
 forms with shell-safe quoting, so parent Make functions such as

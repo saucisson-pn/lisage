@@ -61,7 +61,7 @@ class FindTrackedWitnessPathsTest(unittest.TestCase):
                 ".witnesses/libsdd/src/sdd.c",
                 ".witnesses",
                 "tools/witnesses/.witnesses/libsdd/sdd.c",
-                "tools/witnesses/src/fetch_witnesses.py",
+                "tools/fetch_witnesses.py",
             ]
         )
         self.assertEqual(

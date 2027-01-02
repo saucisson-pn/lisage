@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from fetch_witnesses import (
     REQUIRED_WITNESS_NAMES,
@@ -146,7 +146,7 @@ class LoadManifestTest(unittest.TestCase):
             load_manifest(manifest_path=self.manifest)
 
     def test_real_manifest_contains_all_four_required_pins(self) -> None:
-        manifest = Path(__file__).resolve().parents[1] / "witnesses-manifest.txt"
+        manifest = Path(__file__).resolve().parents[2] / "witnesses-manifest.txt"
         witnesses = load_manifest(manifest_path=manifest)
         self.assertEqual(
             {witness.name for witness in witnesses}, REQUIRED_WITNESS_NAMES

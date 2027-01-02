@@ -22,7 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from memory_runner import (
     CLEANUP_SIGNALS,
@@ -750,7 +750,7 @@ class MainTest(unittest.TestCase):
         first = subprocess.Popen(
             [
                 sys.executable,
-                str(Path(__file__).resolve().parents[1] / "src" / "memory_runner.py"),
+                str(Path(__file__).resolve().parents[2] / "memory_runner.py"),
                 *self.arguments(
                     command=[sys.executable, "-c", "import time; time.sleep(30)"]
                 ),
@@ -791,7 +791,7 @@ class MainTest(unittest.TestCase):
         first = subprocess.Popen(
             [
                 sys.executable,
-                str(Path(__file__).resolve().parents[1] / "src" / "memory_runner.py"),
+                str(Path(__file__).resolve().parents[2] / "memory_runner.py"),
                 *self.arguments(command=[sys.executable, "-c", SIGNAL_WORKLOAD]),
             ],
             stdout=subprocess.DEVNULL,

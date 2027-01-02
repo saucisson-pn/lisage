@@ -57,7 +57,7 @@ Two repository-shape decisions follow:
 
 - Witness clones live in `.witnesses/` at the repository root, ignored
   by `.gitignore`; `make fetch-witnesses` clones and pin-verifies each
-  entry of `tools/witnesses/witnesses-manifest.txt`.
+  entry of `tools/witnesses-manifest.txt`.
 - The normative policy is `docs/witnesses.md`: versioned artifacts are
   original only; local instrumentation records base commit,
   modification nature, local diff fingerprint, and measurement impact;
@@ -65,10 +65,12 @@ Two repository-shape decisions follow:
   artifacts only, otherwise it is exploratory.
 - CI runs `tools/witnesses/src/check_witness_tracking.py` and fails
   when any tracked path sits under `.witnesses/`.
-- Original instance tooling lives under `tools/<tool>/src/` and
-  `tools/<tool>/tests/`, stdlib-only Python tested with `unittest`
-  (no new dependency, engineering rule N2); `make tools-test` runs the
-  suites. This refines ADR-0100's "template-only, never copied:
+- Original instance tooling is stdlib-only Python tested with
+  `unittest` (no new dependency, engineering rule N2); `make tools-test`
+  runs the suites under `tools/<tool>/tests/`. The issue-frozen public
+  entry points are exactly `tools/fetch_witnesses.py`,
+  `tools/witnesses-manifest.txt`, and `tools/memory_runner.py`; other
+  tool implementations may remain under `tools/<tool>/src/`. This refines ADR-0100's "template-only, never copied:
   the `tools/` tree" clause: that clause forbids copies of the
   template drivers (ADR-0018), never original instance scripts.
 - Pins change only through a pull request editing the manifest.

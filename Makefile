@@ -50,11 +50,11 @@ security: ## Secret scan of the whole history (gitleaks, ADR-0004).
 day-start: ## Tag the morning restore point on `daily` (docs/protocol.md).
 	git tag "$(DAY_TAG)"
 
-review: ## Run the per-commit review of pull request PR=N (ADR-0006).
-	$(GABARIT) review --pr-number $(PR)
+review: ## Run the per-commit review of pull request PR=N with complete interface records (ADR-0006, issue #1).
+	$(UV) run python tools/review_passes/src/official_review.py review --pr-number $(PR)
 
-review-commit: ## Post the birth verdict of the local HEAD commit on pull request PR=N (ADR-0026).
-	$(GABARIT) review-commit --pr-number $(PR)
+review-commit: ## Post the birth verdict of local HEAD with complete interface records on PR=N (ADR-0026, issue #1).
+	$(UV) run python tools/review_passes/src/official_review.py review-commit --pr-number $(PR)
 
 pipeline: ## Run pull request PR=N to landed: review, rework on findings, merge (ADR-0025).
 	$(GABARIT) pipeline --pr-number $(PR)
@@ -84,7 +84,7 @@ loop-pool: ## Run ONE loop agent across the sibling instances under PARENT (rota
 	$(GABARIT) loop-pool --parent "$(PARENT)"
 
 fetch-witnesses: ## Clone and pin-verify the local witnesses into .witnesses/ (docs/witnesses.md).
-	$(UV) run python tools/witnesses/src/fetch_witnesses.py
+	$(UV) run python tools/fetch_witnesses.py
 
 tools-test: ## Run the stdlib unittest suites of the instance tools (ADR-0102).
 	$(UV) run python -m unittest discover -s tools/witnesses/tests
@@ -98,8 +98,9 @@ matrices-check: ## Validate the normative coverage matrices (docs/coverage/, ame
 witnesses-check: ## Refuse any tracked path under .witnesses/ (docs/witnesses.md, amendment 2.2.7).
 	$(UV) run python tools/witnesses/src/check_witness_tracking.py
 
-run-bounded: ## Run CMD under the bounded-memory runner: make run-bounded CAP_MIB=4096 CMD="..." (docs/wsl2-runbook.md).
-	$(UV) run python tools/memory_runner/src/memory_runner.py --cap-mib "$$CAP_MIB" --command-string "$$CMD"
+unexport CMD CAP_MIB
+run-bounded: ## Run CMD under the bounded-memory runner: make run-bounded CAP_MIB=768 CMD="..." (docs/wsl2-runbook.md).
+	$(UV) run python tools/memory_runner.py --cap-mib '$(subst ','\'',$(value CAP_MIB))' --command-string '$(subst ','\'',$(value CMD))'
 
 clean: ## Remove caches, build outputs and gate run records.
 	rm -rf .pytest_cache .mypy_cache .ruff_cache .mutmut-cache htmlcov \

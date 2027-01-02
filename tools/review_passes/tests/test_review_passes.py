@@ -262,8 +262,8 @@ class ApplicablePassesTest(unittest.TestCase):
             "docs/witnesses.md",
             "docs/wsl2-runbook.md",
             "docs/coverage/reduction-matrix.md",
-            "tools/witnesses/src/fetch_witnesses.py",
-            "tools/memory_runner/src/memory_runner.py",
+            "tools/fetch_witnesses.py",
+            "tools/memory_runner.py",
             "benchmarks/run.py",
         ):
             self.assertEqual(
@@ -327,7 +327,7 @@ class BotPullRequestTest(unittest.TestCase):
                     head_ref=head_ref,
                     file_names=[
                         "platform-lock.txt",
-                        "tools/witnesses/witnesses-manifest.txt",
+                        "tools/witnesses-manifest.txt",
                     ],
                 )
                 self.assertIsNotNone(reason)

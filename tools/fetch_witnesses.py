@@ -20,7 +20,7 @@ from pathlib import Path
 
 LOGGER = logging.getLogger(__name__)
 
-DEFAULT_MANIFEST = Path("tools/witnesses/witnesses-manifest.txt")
+DEFAULT_MANIFEST = Path("tools/witnesses-manifest.txt")
 DEFAULT_TARGET_DIRECTORY = Path(".witnesses")
 COMMIT_LENGTH = 40
 HEX_DIGITS = frozenset("0123456789abcdef")
