@@ -33,7 +33,7 @@ REQUIRED_WITNESS_NAMES = frozenset({"libsdd", "sylvan", "oxidd", "pnmc"})
 # redacted everywhere the URL is logged or printed.
 URL_USERINFO_PATTERN = re.compile(r"://[^\s/]+@")
 URL_SENSITIVE_VALUE_PATTERN = re.compile(
-    r"(?P<prefix>[?&#][a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth)[a-z0-9_-]*=)[^&#\s]*",
+    r"(?P<prefix>[?&#][a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth|sig|signature)[a-z0-9_-]*=)[^&#\s]*",
     re.IGNORECASE,
 )
 

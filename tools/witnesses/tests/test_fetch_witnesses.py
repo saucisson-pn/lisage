@@ -381,6 +381,7 @@ class RedactionTest(unittest.TestCase):
             "https://example.invalid/repo?access_token=DUMMY_SECRET",
             "https://example.invalid/repo?plain=1&token=DUMMY_SECRET",
             "https://example.invalid/repo#private-key=DUMMY_SECRET",
+            "https://account.blob.core.windows.net/c?sv=2024-01-01&sig=DUMMY_SECRET",
         ):
             with self.subTest(url=url):
                 redacted = redact_url(url=url)
