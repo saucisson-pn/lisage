@@ -61,6 +61,40 @@ class InterfaceRecordsTest(unittest.TestCase):
             self.assertIn("record.md", section)
             self.assertIn("CHANGELOG.md", section)
 
+    def test_interface_records_reject_a_symlinked_record(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repository = Path(temporary_directory)
+
+            def run_git(*, arguments: list[str]) -> str:
+                completed = subprocess.run(
+                    ["git", *arguments],
+                    cwd=repository,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return completed.stdout.strip()
+
+            run_git(arguments=["init", "-b", "main"])
+            run_git(arguments=["config", "user.email", "tests@example.invalid"])
+            run_git(arguments=["config", "user.name", "Tests"])
+            records = repository / "docs" / "interfaces"
+            records.mkdir(parents=True)
+            (repository / "docs" / "sdd-record.md").write_text(
+                "External invariant\n", encoding="utf-8"
+            )
+            (records / "sdd.md").symlink_to("../sdd-record.md")
+            run_git(arguments=["add", "."])
+            run_git(arguments=["commit", "-m", "symlinked record"])
+            head_sha = run_git(arguments=["rev-parse", "HEAD"])
+            with (
+                mock.patch.object(official_review, "REPOSITORY_ROOT", repository),
+                self.assertRaisesRegex(
+                    official_review.OfficialReviewError, "regular blob"
+                ),
+            ):
+                official_review.interface_records_section(commit_sha=head_sha)
+
     def test_commit_batch_and_composition_builders_append_records(self) -> None:
         reviewed_head = official_review.driver.CommitWalkEntry(
             sha="reviewed-head", subject="head", message="head"

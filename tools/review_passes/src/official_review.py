@@ -72,23 +72,32 @@ def interface_records_section(*, commit_sha: str) -> str:
         arguments=[
             "ls-tree",
             "-r",
-            "--name-only",
             "-z",
             commit_sha,
             "--",
             INTERFACE_DIRECTORY,
         ]
     )
-    raw_paths = [path for path in listing.split(b"\0") if path]
-    if not raw_paths:
+    paths: list[str] = []
+    for record in listing.split(b"\0"):
+        if not record:
+            continue
+        metadata, raw_path = record.split(b"\t", 1)
+        mode, kind, _ = metadata.split(b" ", 2)
+        path = os.fsdecode(raw_path)
+        if mode not in {b"100644", b"100755"} or kind != b"blob":
+            raise OfficialReviewError(
+                f"declared interface record {path} is not a regular blob"
+            )
+        paths.append(path)
+    if not paths:
         return ""
     sections = [
         "## DECLARED INTERFACE RECORDS AT THE REVIEWED COMMIT TREE",
         "",
         f"Commit: {commit_sha}",
     ]
-    for raw_path in raw_paths:
-        path = os.fsdecode(raw_path)
+    for path in paths:
         content = run_git_bytes(arguments=["show", f"{commit_sha}:{path}"])
         try:
             text = content.decode("utf-8")
