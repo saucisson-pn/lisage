@@ -378,6 +378,41 @@ class FetchWitnessesTest(unittest.TestCase):
             verify_clone(witness=witness, repository=clone)
         self.assertIn("rev-parse", str(context.exception))
 
+    def test_rejects_a_shared_clone_with_external_alternates(self) -> None:
+        self.target.mkdir()
+        clone = self.target / "fixture"
+        run_git(
+            arguments=["clone", "--shared", str(self.origin), str(clone)],
+            cwd=self.root,
+        )
+        self.write_manifest(commit=self.first_commit)
+        self.assertTrue((clone / ".git" / "objects" / "info" / "alternates").is_file())
+        witness = load_manifest(
+            manifest_path=self.manifest, required_names=frozenset({"fixture"})
+        )[0]
+        with self.assertRaises(WitnessError) as context:
+            verify_clone(witness=witness, repository=clone)
+        self.assertIn("external object store", str(context.exception))
+
+    def test_rejects_a_symlinked_object_directory(self) -> None:
+        self.write_manifest(commit=self.first_commit)
+        fetch_witnesses(
+            manifest_path=self.manifest,
+            target_directory=self.target,
+            required_names=frozenset({"fixture"}),
+        )
+        clone = self.target / "fixture"
+        objects = clone / ".git" / "objects"
+        external = self.root / "external-objects"
+        objects.rename(external)
+        objects.symlink_to(external, target_is_directory=True)
+        witness = load_manifest(
+            manifest_path=self.manifest, required_names=frozenset({"fixture"})
+        )[0]
+        with self.assertRaises(WitnessError) as context:
+            verify_clone(witness=witness, repository=clone)
+        self.assertIn("self-contained", str(context.exception))
+
     def test_rejects_a_pin_the_origin_does_not_have(self) -> None:
         self.write_manifest(commit="0" * 40)
         with self.assertRaises(WitnessError):

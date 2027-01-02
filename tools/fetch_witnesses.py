@@ -173,8 +173,43 @@ def checked_out_commit(*, repository: Path) -> str:
     return run_git(arguments=["rev-parse", "--verify", "HEAD^{commit}"], cwd=repository)
 
 
+def verify_object_store(
+    *, witness: Witness, repository: Path, git_directory: Path
+) -> None:
+    """Require every witness object to be stored inside the clone itself."""
+    objects = git_directory / "objects"
+    try:
+        if (
+            not objects.is_dir()
+            or objects.is_symlink()
+            or objects.resolve().parent != git_directory.resolve()
+        ):
+            raise WitnessError(
+                f"witness {witness.name}: {repository} does not have a direct, "
+                "self-contained object directory"
+            )
+        for name in ("alternates", "http-alternates"):
+            alternate = objects / "info" / name
+            if alternate.exists() or alternate.is_symlink():
+                raise WitnessError(
+                    f"witness {witness.name}: {repository} uses an external "
+                    f"object store through {name}"
+                )
+        for candidate in objects.rglob("*"):
+            if candidate.is_symlink():
+                raise WitnessError(
+                    f"witness {witness.name}: {repository} contains an object-store "
+                    f"symlink at {candidate}"
+                )
+    except OSError as error:
+        raise WitnessError(
+            f"witness {witness.name}: could not inspect the self-contained "
+            f"object store at {objects}: {error}"
+        ) from error
+
+
 def verify_clone(*, witness: Witness, repository: Path) -> None:
-    """Verify the clone root, origin URL, and checked-out commit."""
+    """Verify the clone root, origin URL, object store, and checked-out commit."""
     top_level = Path(
         os.path.abspath(
             run_git(arguments=["rev-parse", "--show-toplevel"], cwd=repository)
@@ -195,6 +230,9 @@ def verify_clone(*, witness: Witness, repository: Path) -> None:
             f"witness {witness.name}: {repository} is not a self-contained clone "
             "with its own .git directory"
         )
+    verify_object_store(
+        witness=witness, repository=repository, git_directory=git_directory
+    )
     origin_url = run_git(arguments=["remote", "get-url", "origin"], cwd=repository)
     if origin_url != witness.url:
         raise WitnessError(
