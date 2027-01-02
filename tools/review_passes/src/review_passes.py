@@ -336,16 +336,22 @@ def write_record(
     return path
 
 
-def verify_session_evidence(*, record: dict[str, object], pass_name: str) -> str | None:
-    """Bind a green record to an actual session output; return an error or None.
+def verify_session_evidence(
+    *,
+    record: dict[str, object],
+    pull_request_number: int,
+    head_sha: str,
+    pass_name: str,
+) -> str | None:
+    """Bind a green record to its actual session output; return an error or None.
 
-    A green record must point at a bundle that contains the session
-    stdout (parsed to the same verdict) and, for green, a session
-    export with exit code 0 - a hand-written record without a run
-    behind it is refused. The `.review/` directory stays local trusted
-    state: a determined local actor can fabricate a whole bundle, which
-    ADR-0103 records as a known limitation; this check stops accidental
-    and casual forgery, not adversarial local fabrication.
+    A green record must point at a bundle whose frozen manifest names
+    the same pull request, pass, and head, whose stdout parses to the
+    same verdict, and whose session export has exit code 0. The
+    `.review/` directory stays local trusted state: a determined local
+    actor can fabricate a whole bundle, which ADR-0103 records as a
+    known limitation; this check stops accidental and casual forgery,
+    not adversarial local fabrication.
     """
     bundle = record.get("bundle")
     if not isinstance(bundle, str) or not bundle:
@@ -360,6 +366,17 @@ def verify_session_evidence(*, record: dict[str, object], pass_name: str) -> str
             f"pass {pass_name}: record verdict {record.get('verdict')!r} "
             f"does not match the session output ({verdict!r})"
         )
+    prompt_path = bundle_path / "PROMPT.md"
+    if not prompt_path.is_file():
+        return f"pass {pass_name}: no session manifest in {bundle_path}"
+    prompt_lines = prompt_path.read_text(encoding="utf-8").splitlines()
+    pull_request_marker = f"- Pull request: #{pull_request_number} - "
+    if not any(line.startswith(pull_request_marker) for line in prompt_lines):
+        return f"pass {pass_name}: session manifest pull request mismatch"
+    if f"- Head SHA (frozen): {head_sha}" not in prompt_lines:
+        return f"pass {pass_name}: session manifest head mismatch"
+    if f"- Pass: {pass_name}" not in prompt_lines:
+        return f"pass {pass_name}: session manifest pass mismatch"
     if record.get("verdict") == "green":
         export_path = bundle_path / "out" / "export.json"
         if not export_path.is_file():
@@ -414,8 +431,15 @@ def evaluate_records(
                 f"pass {pass_name}: verdict {record.get('verdict')!r} "
                 f"with {count} finding(s)"
             )
+        elif record.get("findings") != []:
+            errors.append(f"pass {pass_name}: green record findings list is not empty")
         else:
-            evidence_error = verify_session_evidence(record=record, pass_name=pass_name)
+            evidence_error = verify_session_evidence(
+                record=record,
+                pull_request_number=pull_request_number,
+                head_sha=head_sha,
+                pass_name=pass_name,
+            )
             if evidence_error is not None:
                 errors.append(evidence_error)
     return errors

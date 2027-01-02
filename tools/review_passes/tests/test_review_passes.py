@@ -229,6 +229,14 @@ class EvaluateRecordsTest(unittest.TestCase):
             # A green record must bind to a session output: stdout with
             # the same verdict and an export with exit code 0.
             bundle.mkdir(parents=True, exist_ok=True)
+            (bundle / "PROMPT.md").write_text(
+                build_prompt(
+                    prompt_text="# Fixture review\n",
+                    pull_request=pull_request,
+                    pass_name=pass_name,
+                ),
+                encoding="utf-8",
+            )
             (bundle / "vibe-stdout.txt").write_text(
                 verdict_block(verdict="green", findings=[]), encoding="utf-8"
             )
@@ -356,6 +364,32 @@ class EvaluateRecordsTest(unittest.TestCase):
         errors = self.errors(file_names=["src/kernel.rs"])
         self.assertEqual(len(errors), 1)
         self.assertIn("session export exit code", errors[0])
+
+    def test_refuses_a_green_record_from_another_session_manifest(self) -> None:
+        self.write_fixture_record(pass_name="semantic", verdict="green")
+        prompt_path = self.records / "bundle-semantic-7" / "PROMPT.md"
+        original = prompt_path.read_text(encoding="utf-8")
+        replacements = (
+            ("#7 -", "#8 -"),
+            (self.head_sha, "c" * 40),
+            ("Pass: semantic", "Pass: experimental"),
+        )
+        for old, new in replacements:
+            with self.subTest(old=old):
+                prompt_path.write_text(original.replace(old, new), encoding="utf-8")
+                errors = self.errors(file_names=["src/kernel.rs"])
+                self.assertEqual(len(errors), 1)
+                self.assertIn("manifest", errors[0])
+
+    def test_refuses_a_green_record_with_a_nonempty_findings_list(self) -> None:
+        self.write_fixture_record(pass_name="semantic", verdict="green")
+        path = self.records / f"7-semantic-{self.head_sha}.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        record["findings"] = [{"file": "a", "line": 1}]
+        path.write_text(json.dumps(record), encoding="utf-8")
+        errors = self.errors(file_names=["src/kernel.rs"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("findings list is not empty", errors[0])
 
     def test_experimental_is_checked_only_when_applicable(self) -> None:
         self.write_fixture_record(pass_name="semantic", verdict="green")
