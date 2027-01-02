@@ -14,6 +14,7 @@ import argparse
 import fcntl
 import json
 import logging
+import math
 import os
 import re
 import resource
@@ -29,12 +30,30 @@ from typing import NoReturn, TextIO
 
 LOGGER = logging.getLogger(__name__)
 
+
 # The default campaign lock is per-user and machine-wide (shared across
 # checkouts), so two checkouts cannot consume the memory budget
 # together; --lock-file overrides it (tests use temporary paths).
-CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
-DEFAULT_LOCK_FILE = CACHE_HOME / "lisage" / "memory-campaign.lock"
-DEFAULT_RECORD_FILE = Path(".loop/memory-events.jsonl")
+def default_cache_home() -> Path:
+    """Resolve the cache home, anchoring relative overrides at home."""
+    configured = os.environ.get("XDG_CACHE_HOME")
+    if not configured:
+        return (Path.home() / ".cache").resolve()
+    path = Path(configured).expanduser()
+    if not path.is_absolute():
+        path = Path.home() / path
+    return path.resolve()
+
+
+CACHE_HOME = default_cache_home()
+DEFAULT_LOCK_FILE = Path(
+    os.environ.get("LISAGE_MEMORY_LOCK_FILE")
+    or str(CACHE_HOME / "lisage" / "memory-campaign.lock")
+)
+DEFAULT_RECORD_FILE = Path(
+    os.environ.get("LISAGE_MEMORY_RECORD_FILE") or ".loop/memory-events.jsonl"
+)
+EVENT_SCHEMA_VERSION = 1
 DEFAULT_POLL_INTERVAL_SECONDS = 0.5
 DEFAULT_SOFT_FRACTION = 0.9
 DEFAULT_GRACE_SECONDS = 5.0
@@ -45,11 +64,7 @@ EXIT_MEMORY_STOP = 3
 EXIT_RUNNER_ERROR = 4
 
 SENSITIVE_FLAG_PATTERN = re.compile(
-    r"^--?(api[-_]?key|token|secret|password|passwd|credential|auth)",
-    re.IGNORECASE,
-)
-SENSITIVE_FLAG_EXACT_PATTERN = re.compile(
-    r"^--?(?:api[-_]?key|token|secret|password|passwd|credential|auth)$",
+    r"^--?[a-z0-9_-]*(?:api[-_]?key|token|secret|password|passwd|credential|auth)[a-z0-9_-]*",
     re.IGNORECASE,
 )
 URL_USERINFO_PATTERN = re.compile(r"://[^/@\s]+@")
@@ -122,11 +137,9 @@ def redact_command(*, command: list[str]) -> list[str]:
             flag, separator, _ = argument.partition("=")
             if separator:
                 redacted.append(f"{flag}=<redacted>")
-            elif SENSITIVE_FLAG_EXACT_PATTERN.fullmatch(argument):
-                redacted.append(argument)
-                hide_next = True
             else:
                 redacted.append("<redacted>")
+                hide_next = True
         else:
             redacted.append(redact_text(text=argument))
     return redacted
@@ -150,6 +163,31 @@ def parse_command(*, arguments: list[str], command_string: str | None) -> list[s
     return command
 
 
+def read_events(*, path: Path) -> list[dict[str, object]]:
+    """Read JSONL events and reject missing or unknown schema versions."""
+    events: list[dict[str, object]] = []
+    for line_number, line in enumerate(
+        path.read_text(encoding="utf-8").splitlines(), start=1
+    ):
+        if not line.strip():
+            continue
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError as error:
+            raise RunnerError(
+                f"{path}:{line_number}: malformed event: {error}"
+            ) from error
+        if not isinstance(payload, dict):
+            raise RunnerError(f"{path}:{line_number}: event is not an object")
+        version = payload.get("schema_version")
+        if type(version) is not int or version != EVENT_SCHEMA_VERSION:
+            raise RunnerError(
+                f"{path}:{line_number}: unsupported event schema version {version!r}"
+            )
+        events.append(payload)
+    return events
+
+
 def process_group_members(*, pgid: int, proc_root: Path = Path("/proc")) -> list[int]:
     """Return the pids currently in the process group."""
     members: list[int] = []
@@ -158,7 +196,7 @@ def process_group_members(*, pgid: int, proc_root: Path = Path("/proc")) -> list
             continue
         try:
             stat = (entry / "stat").read_text(encoding="utf-8")
-        except FileNotFoundError, ProcessLookupError, PermissionError:
+        except FileNotFoundError, ProcessLookupError:
             continue
         # comm may contain spaces or parentheses: the numeric fields
         # resume after the last ')'. fields[0]=state, [1]=ppid, [2]=pgrp.
@@ -170,11 +208,27 @@ def process_group_members(*, pgid: int, proc_root: Path = Path("/proc")) -> list
     return members
 
 
+def process_group_active_members(
+    *, pgid: int, proc_root: Path = Path("/proc")
+) -> list[int]:
+    """Return group members that are not zombies or already gone."""
+    active: list[int] = []
+    for pid in process_group_members(pgid=pgid, proc_root=proc_root):
+        try:
+            stat = (proc_root / str(pid) / "stat").read_text(encoding="utf-8")
+        except FileNotFoundError, ProcessLookupError:
+            continue
+        fields = stat[stat.rfind(")") + 1 :].split()
+        if fields and fields[0] != "Z":
+            active.append(pid)
+    return active
+
+
 def process_rss_bytes(*, pid: int, proc_root: Path = Path("/proc")) -> int:
     """Return one process's resident set size in bytes (0 when gone)."""
     try:
         status = (proc_root / str(pid) / "status").read_text(encoding="utf-8")
-    except FileNotFoundError, ProcessLookupError, PermissionError:
+    except FileNotFoundError, ProcessLookupError:
         return 0
     for line in status.splitlines():
         if line.startswith("VmRSS:"):
@@ -244,14 +298,22 @@ def signal_group(*, pgid: int, sig: signal.Signals) -> None:
 def stop_group(
     *, pgid: int, grace_seconds: float, proc_root: Path = Path("/proc")
 ) -> None:
-    """Terminate the whole group: SIGTERM, grace period, then SIGKILL."""
+    """Terminate the group and fail if an active member survives."""
     signal_group(pgid=pgid, sig=signal.SIGTERM)
     deadline = time.monotonic() + grace_seconds
     while time.monotonic() < deadline:
-        if not process_group_members(pgid=pgid, proc_root=proc_root):
+        if not process_group_active_members(pgid=pgid, proc_root=proc_root):
             return
         time.sleep(0.05)
     signal_group(pgid=pgid, sig=signal.SIGKILL)
+    deadline = time.monotonic() + max(grace_seconds, DEFAULT_GRACE_SECONDS)
+    while time.monotonic() < deadline:
+        if not process_group_active_members(pgid=pgid, proc_root=proc_root):
+            return
+        time.sleep(0.05)
+    remaining = process_group_active_members(pgid=pgid, proc_root=proc_root)
+    if remaining:
+        raise RunnerError(f"active processes survived group cleanup: {remaining}")
 
 
 def run_bounded(
@@ -276,22 +338,26 @@ def run_bounded(
     """
     if cap_mib <= 0:
         raise RunnerError("cap_mib must be positive")
-    if poll_interval_seconds <= 0:
-        raise RunnerError("poll_interval_seconds must be positive")
-    if not 0 < soft_fraction <= 1:
-        raise RunnerError("soft_fraction must be in (0, 1]")
-    if grace_seconds < 0:
-        raise RunnerError("grace_seconds must not be negative")
+    if not math.isfinite(poll_interval_seconds) or poll_interval_seconds <= 0:
+        raise RunnerError("poll_interval_seconds must be finite and positive")
+    if not math.isfinite(soft_fraction) or not 0 < soft_fraction <= 1:
+        raise RunnerError("soft_fraction must be finite and in (0, 1]")
+    if not math.isfinite(grace_seconds) or grace_seconds < 0:
+        raise RunnerError("grace_seconds must be finite and non-negative")
     cap_bytes = cap_mib * MIB
     soft_bytes = int(cap_bytes * soft_fraction)
-    process, hard_limit_applied = spawn_command(
-        command=command, cap_bytes=cap_bytes, hard_limit=hard_limit
-    )
-    pgid = process.pid
+    previous_signal_mask = signal.pthread_sigmask(signal.SIG_BLOCK, CLEANUP_SIGNALS)
+    process: subprocess.Popen | None = None
+    pgid: int | None = None
     peak_bytes = 0
     peak_mib: float | None = None
     stopped_for_memory = False
     try:
+        process, hard_limit_applied = spawn_command(
+            command=command, cap_bytes=cap_bytes, hard_limit=hard_limit
+        )
+        pgid = process.pid
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous_signal_mask)
         record_event(
             "start",
             {
@@ -337,11 +403,12 @@ def run_bounded(
         # monitoring errors included): the group must not outlive the
         # run, and the direct child is reaped. Typed errors keep the
         # original exception as their cause and carry the measured peak.
-        try:
-            stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
-            process.wait(timeout=grace_seconds + 1)
-        except Exception:
-            LOGGER.exception("group cleanup after a failure failed")
+        if process is not None and pgid is not None:
+            try:
+                stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
+                process.wait(timeout=grace_seconds + 1)
+            except Exception:
+                LOGGER.exception("group cleanup after a failure failed")
         if isinstance(error, RunnerError):
             raise RunnerError(
                 str(error),
@@ -351,6 +418,8 @@ def run_bounded(
         if isinstance(error, OSError):
             raise RunnerError(str(error), peak_rss_mib=peak_mib) from error
         raise
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous_signal_mask)
     if stopped_for_memory:
         record_event("clean-stop", {"peak_rss_mib": peak_mib, "cap_mib": cap_mib})
         return EXIT_MEMORY_STOP
@@ -393,7 +462,12 @@ def main(*, arguments: list[str] | None = None) -> int:
     record_path.parent.mkdir(parents=True, exist_ok=True)
 
     def record_event(event: str, fields: dict[str, object]) -> None:
-        entry = {"event": event, "timestamp": time.time(), **fields}
+        entry = {
+            "schema_version": EVENT_SCHEMA_VERSION,
+            "event": event,
+            "timestamp": time.time(),
+            **fields,
+        }
         with record_path.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(entry) + "\n")
 

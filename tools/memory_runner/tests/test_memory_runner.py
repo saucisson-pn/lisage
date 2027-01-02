@@ -17,21 +17,27 @@ import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from memory_runner import (
     DEFAULT_LOCK_FILE,
+    EVENT_SCHEMA_VERSION,
     EXIT_LOCK_REFUSED,
     EXIT_MEMORY_STOP,
     EXIT_RUNNER_ERROR,
     RunnerError,
     acquire_lock,
+    default_cache_home,
     main,
     parse_command,
     process_group_members,
     process_group_rss_bytes,
+    process_rss_bytes,
+    read_events,
     redact_command,
     run_bounded,
 )
@@ -100,6 +106,15 @@ class ProcessGroupScanTest(unittest.TestCase):
             process.kill()
             process.wait()
         self.assertEqual(process_group_members(pgid=process.pid), [])
+
+    def test_proc_permission_errors_propagate(self) -> None:
+        with mock.patch(
+            "pathlib.Path.read_text", side_effect=PermissionError("denied")
+        ):
+            with self.assertRaises(PermissionError):
+                process_rss_bytes(pid=123)
+            with self.assertRaises(PermissionError):
+                process_group_members(pgid=123)
 
 
 class RunBoundedTest(unittest.TestCase):
@@ -357,21 +372,102 @@ class MainTest(unittest.TestCase):
                 except ProcessLookupError:
                     pass
 
+    def test_signal_during_spawn_still_cleans_the_process(self) -> None:
+        real_popen = subprocess.Popen
+        created_pgids: list[int] = []
 
-def child_pids_of_current_process() -> set[int]:
-    """Return the pids whose parent is this test process."""
-    children: set[int] = set()
-    for entry in Path("/proc").iterdir():
-        if not entry.name.isdigit():
-            continue
-        try:
-            stat = (entry / "stat").read_text(encoding="utf-8")
-        except FileNotFoundError, ProcessLookupError, PermissionError:
-            continue
-        fields = stat[stat.rfind(")") + 1 :].split()
-        if len(fields) >= 2 and int(fields[1]) == os.getpid():
-            children.add(int(entry.name))
-    return children
+        def signaling_popen(
+            command: list[str], *, preexec_fn: Callable[[], None]
+        ) -> subprocess.Popen:
+            process = real_popen(command, preexec_fn=preexec_fn)
+            created_pgids.append(process.pid)
+            os.kill(os.getpid(), signal.SIGTERM)
+            return process
+
+        with mock.patch("memory_runner.subprocess.Popen", side_effect=signaling_popen):
+            exit_code = main(
+                arguments=self.arguments(
+                    command=[sys.executable, "-c", "import time; time.sleep(30)"]
+                )
+            )
+        self.assertEqual(exit_code, 128 + signal.SIGTERM)
+        self.assertEqual(len(created_pgids), 1)
+        self.assertTrue(group_is_empty_eventually(pgid=created_pgids[0]))
+
+
+class MakeBoundaryTest(unittest.TestCase):
+    """The real Make recipe keeps shell operators inside the runner."""
+
+    def test_make_recipe_cannot_escape_the_command_string(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            escaped = root / "escaped"
+            record_file = root / "events.jsonl"
+            environment = os.environ.copy()
+            environment.update(
+                {
+                    "XDG_CACHE_HOME": str(root / "cache"),
+                    "LISAGE_MEMORY_LOCK_FILE": str(root / "lock"),
+                    "LISAGE_MEMORY_RECORD_FILE": str(record_file),
+                }
+            )
+            completed = subprocess.run(
+                [
+                    "make",
+                    "-C",
+                    str(Path(__file__).resolve().parents[3]),
+                    "run-bounded",
+                    "CAP_MIB=256",
+                    f"CMD=sleep 0.01; touch {escaped}",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                env=environment,
+            )
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertFalse(escaped.exists())
+            events = read_events(path=record_file)
+            self.assertEqual(events[0]["schema_version"], EVENT_SCHEMA_VERSION)
+
+
+class EventSchemaTest(unittest.TestCase):
+    """Persisted events are versioned and readers fail closed."""
+
+    def test_main_writes_events_the_versioned_reader_accepts(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            record_file = root / "events.jsonl"
+            exit_code = main(
+                arguments=[
+                    "--cap-mib",
+                    "256",
+                    "--lock-file",
+                    str(root / "lock"),
+                    "--record-file",
+                    str(record_file),
+                    "--",
+                    sys.executable,
+                    "-c",
+                    "pass",
+                ]
+            )
+            self.assertEqual(exit_code, 0)
+            events = read_events(path=record_file)
+            self.assertEqual(events[0]["schema_version"], EVENT_SCHEMA_VERSION)
+
+    def test_reader_rejects_missing_unknown_and_boolean_versions(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            record_file = Path(temporary_directory) / "events.jsonl"
+            for payload in (
+                {"event": "start"},
+                {"schema_version": 2, "event": "start"},
+                {"schema_version": True, "event": "start"},
+            ):
+                with self.subTest(payload=payload):
+                    record_file.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+                    with self.assertRaises(RunnerError):
+                        read_events(path=record_file)
 
 
 class ContractTest(unittest.TestCase):
@@ -384,6 +480,10 @@ class ContractTest(unittest.TestCase):
 
     def test_default_lock_file_is_machine_wide(self) -> None:
         self.assertTrue(DEFAULT_LOCK_FILE.is_absolute())
+
+    def test_relative_cache_home_is_anchored_at_home(self) -> None:
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": ".cache"}):
+            self.assertEqual(default_cache_home(), (Path.home() / ".cache").resolve())
 
     def test_usage_errors_use_the_runner_error_exit_code(self) -> None:
         for arguments in (
@@ -430,7 +530,7 @@ class RedactionTest(unittest.TestCase):
         self.assertNotIn("DUMMY_SECRET", joined)
         self.assertIn("<redacted>", joined)
         self.assertIn("plain", joined)
-        self.assertIn("--api-key", joined)
+        self.assertEqual(redacted[1], "<redacted>")
 
     def test_redact_command_hides_equals_and_attached_flag_values(self) -> None:
         redacted = redact_command(
@@ -439,6 +539,9 @@ class RedactionTest(unittest.TestCase):
                 "--api-key=DUMMY_SECRET",
                 "plain",
                 "--tokenDUMMY_SECRET",
+                "--access-token=DUMMY_SECRET",
+                "--client-secret",
+                "DUMMY_SECRET",
                 "last",
             ]
         )
@@ -477,9 +580,11 @@ class CleanupOnFailureTest(unittest.TestCase):
     """No process of the group outlives the run, even on failure."""
 
     def test_group_is_stopped_when_recording_fails(self) -> None:
-        before = child_pids_of_current_process()
+        pgids: list[int] = []
 
         def failing_sink(event: str, fields: dict[str, object]) -> None:
+            if event == "start":
+                pgids.append(int(fields["pgid"]))
             if event == "orphan-cleanup":
                 raise OSError("record sink failed")
 
@@ -493,12 +598,8 @@ class CleanupOnFailureTest(unittest.TestCase):
             )
         self.assertIsInstance(context.exception.__cause__, OSError)
         self.assertIsNotNone(context.exception.peak_rss_mib)
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline:
-            if not (child_pids_of_current_process() - before):
-                break
-            time.sleep(0.05)
-        self.assertEqual(child_pids_of_current_process() - before, set())
+        self.assertEqual(len(pgids), 1)
+        self.assertTrue(group_is_empty_eventually(pgid=pgids[0]))
 
 
 class InputValidationTest(unittest.TestCase):
@@ -512,6 +613,10 @@ class InputValidationTest(unittest.TestCase):
             {"cap_mib": 256, "soft_fraction": 0.0},
             {"cap_mib": 256, "soft_fraction": 1.5},
             {"cap_mib": 256, "grace_seconds": -1.0},
+            {"cap_mib": 256, "poll_interval_seconds": float("nan")},
+            {"cap_mib": 256, "poll_interval_seconds": float("inf")},
+            {"cap_mib": 256, "soft_fraction": float("nan")},
+            {"cap_mib": 256, "grace_seconds": float("inf")},
         ):
             with self.assertRaises(RunnerError, msg=str(overrides)):
                 run_bounded(

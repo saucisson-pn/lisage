@@ -54,10 +54,11 @@ after any host configuration change):
   job only from a measured job peak, with the reason recorded.
 - **Sequential defaults**: 1 build job, 1 test thread, no background
   heavy work, one campaign at a time.
-- **Enforcement**: `memory.max` is not exposed at the cgroup root here,
-  so the per-job hard limit is `RLIMIT_AS` applied by the runner, plus
-  the monitoring loop below; the global budget is enforced by the
-  campaign lock and sequential mode, not by the kernel.
+- **Enforcement**: `memory.max` is not exposed at the cgroup root here.
+  The runner applies `RLIMIT_AS` independently to each process plus the
+  monitoring loop below; neither mechanism is an aggregate kernel cap
+  on group RSS. The global budget is enforced by the campaign lock and
+  sequential mode, not by the kernel.
 
 ## The bounded runner
 
@@ -71,20 +72,26 @@ from lock refusal (code 2) and memory stop (code 3). These are runner
 codes: GNU make maps every recipe failure to its own generic status 2
 and prints the runner code in its diagnostic, so make consumers use the
 event record, not make's status, to distinguish failure classes.
+On WSL2, `make check` and `make tools-test` are building blocks: invoke
+them as `CMD` inside `make run-bounded`, never directly for heavy work.
+CI runners are separate and do not inherit this machine's numbers.
 
 - **Process group**: the command runs in its own process group; memory
-  is summed over the whole group (children included) from `/proc`.
-- **Hard limit when permitted**: `RLIMIT_AS` at the cap, applied in the
-  child before exec; when the system refuses it, the run continues
-  under monitoring only and a `hard-limit-unavailable` event is
-  recorded.
+  is summed over members of that group from `/proc`. A descendant that
+  deliberately calls `setsid` leaves the group and escapes this
+  accounting and cleanup; an external supervisor is required for such
+  workloads.
+- **Hard limit when permitted**: `RLIMIT_AS` at the cap is applied
+  independently to each process before exec; it is not an aggregate
+  group-RSS limit. When the system refuses it, the run continues under
+  monitoring only and a `hard-limit-unavailable` event is recorded.
 - **Monitoring and clean stop**: the runner polls the group's resident
   memory; at the soft threshold (90% of the cap by default) it stops
   the group cleanly - SIGTERM, grace period, then SIGKILL - and exits
   with the distinct code 3, even when the group leader has just exited.
-  Without an effective hard limit, polling is best-effort and can miss
-  a short-lived spike between two samples; a strict cap requires the
-  hard limit.
+  Polling is best-effort and can miss a short-lived spike between two
+  samples, including aggregate RSS across processes that each remain
+  below their own `RLIMIT_AS`; no strict aggregate cap is claimed.
 - **Child cleanup**: no process of the group may outlive a handled exit
   - including recording or monitoring failures, where the group is
   stopped best-effort and the direct child reaped before the error
@@ -92,22 +99,32 @@ event record, not make's status, to distinguish failure classes.
   `orphan-cleanup` event is recorded. `SIGTERM`, `SIGHUP`, and `SIGINT`
   enter the same cleanup path and exit with `128 + signal number`.
   `SIGKILL` cannot be caught in user space: an external supervisor must
-  kill the recorded process group after such a kill.
+  kill the recorded process group after such a kill. The runner waits
+  for active members after `SIGKILL` and raises an error if any survive;
+  zombies are distinguished from live processes.
 - **Campaign lock**: an exclusive `flock` on the default lock file
   (`$XDG_CACHE_HOME/lisage/memory-campaign.lock`, or
   `~/.cache/lisage/memory-campaign.lock`) refuses a second concurrent
   bounded run (exit code 2, `lock-refused` event). The default path is
   per-user and **machine-wide** - shared across checkouts - so two
-  checkouts cannot consume the budget together; `--lock-file`
-  overrides it (tests use temporary paths).
+  checkouts cannot consume the budget together. A relative
+  `XDG_CACHE_HOME` is anchored at the user's home, not at each checkout.
+  `--lock-file` overrides it; `LISAGE_MEMORY_LOCK_FILE` and
+  `LISAGE_MEMORY_RECORD_FILE` isolate test runs.
 - **OOM recording**: every run appends JSON-lines events to
   `.loop/memory-events.jsonl` (`start`, `completed`, `clean-stop`,
-  `oom-suspected` when the command dies by SIGKILL, `orphan-cleanup`,
-  `lock-refused`, `error` with `signal_number` for a catchable signal).
-  Every event carries the cap (`cap_mib`);
-  events emitted once sampling has begun also carry the peak RSS
-  (`peak_rss_mib`). The recorded command is redacted: secret-flag
-  values and URL credentials never appear in the record.
+  `oom-suspected` when the group leader dies by SIGKILL,
+  `orphan-cleanup`, `lock-refused`, `error` with `signal_number` for a
+  catchable signal). Every entry carries `schema_version: 1`; the
+  versioned reader rejects missing, boolean, and unknown versions.
+  Every event carries the cap (`cap_mib`); events emitted once sampling
+  has begun also carry the peak RSS (`peak_rss_mib`). A descendant OOM
+  already reaped by its parent is not observable through `/proc`; an
+  external supervisor is required before claiming that every descendant
+  OOM was recorded. The recorded command is redacted: URL credentials
+  never appear, `--flag=value` keeps only the flag name with a redacted
+  value, and any sensitive form without `=` is fully redacted together
+  with the following value.
 
 ## Benchmark recording duties
 
@@ -133,7 +150,8 @@ comparison is inconclusive.
 
 ## Safeguard evidence
 
-- `make tools-test` runs the runner's unittest suite: lock refusal
+- `make run-bounded CAP_MIB=4096 CMD="make tools-test"` runs the
+  runner's unittest suite under a recorded cap: lock refusal
   (held handle and a real concurrent process), hard limit refusing an
   allocation above the cap with the contrast case succeeding without
   it, clean stop near an artificially low cap with a `sleep` grandchild
