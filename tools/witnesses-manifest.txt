@@ -1,0 +1,7 @@
+# Witness pins (docs/witnesses.md, roadmap amendment 2.2.7, ADR-0102 draft).
+# Format: <name> <url> <commit> - one entry per line, 40 lowercase hex
+# commit. Pins change only through a pull request editing this file.
+libsdd https://github.com/ahamez/libsdd 5c3deb43523d062929f169c3d7a301240f0fb811
+sylvan https://github.com/trolando/sylvan bba8c51494e7dac9a349c7095335b80b2c4398d8
+oxidd https://github.com/oxidd/oxidd 504f5fe1d405cbf23ea46f720119014b584fb467
+pnmc https://github.com/ahamez/pnmc 5409057d26d4d2a97cfefdd1bd09ffe6d5a64d57

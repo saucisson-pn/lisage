@@ -16,6 +16,38 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.18",
+    "mypy>=2.5.0",
     "pre-commit>=4.2",
     "ruff>=0.17.6",
+]
+
+[tool.mypy]
+python_version = "3.15"
+strict = true
+files = "tools"
+explicit_package_bases = true
+mypy_path = "."
+
+[tool.importlinter]
+root_packages = ["tools"]
+
+[[tool.importlinter.contracts]]
+name = "Core tool families stay independent"
+type = "independence"
+modules = [
+    "tools.memory_runner",
+    "tools.matrices",
+    "tools.witnesses",
+    "tools.review_passes",
+]
+
+[[tool.importlinter.contracts]]
+name = "Witness fetch stays outside other tool families"
+type = "independence"
+modules = [
+    "tools.fetch_witnesses",
+    "tools.memory_runner",
+    "tools.matrices",
+    "tools.review_passes",
 ]

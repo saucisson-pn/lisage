@@ -54,3 +54,6 @@ are not copied here. Reservations are recorded in `numbering-map.md`.
 | -------- | ------------------------------------------------------------- |
 | [0100](adr-0100-instance-adaptation-of-the-gabarit-mechanics.md) | Instance adaptation of the gabarit mechanics at the seed (draft) |
 | [0101](adr-0101-g0-scoping-decisions.md) | G0 scoping decisions for the lisage rebuild (draft, owner rulings recorded 2027-01-01, acceptance pending) |
+| [0102](adr-0102-local-witness-clones-and-instance-tooling.md) | Local witness clones under an ignored directory, and original instance tooling under `tools/` (draft) |
+| [0103](adr-0103-instance-local-review-passes.md) | Instance-local semantic and experimental review passes (draft) |
+| [0104](adr-0104-python-tooling-and-rust-product-gates.md) | Python tooling gates, Rust product gates, and the memory-runner test-layout exception (draft) |

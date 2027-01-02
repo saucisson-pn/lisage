@@ -107,8 +107,12 @@ ports-and-adapters ceremony.
 - **A7.** The escalation list is the inventory of durable boundaries:
   security and secrets; architecture changes; schema and data
   migrations; constitutional files; ADR-worthy decisions. Everything
-  on it requires the human before work starts. Dependencies are not
-  on it: N2 owns the dependency loop end to end. Shared-platform
+  on it requires the human before work starts. The declared
+  versioned-interface carve-out in `docs/protocol.md` is an explicit
+  exception outside this list; every excluded boundary still requires
+  prior escalation. A new dependency is on the list and requires prior
+  escalation under N2; upgrading an existing dependency follows N2's
+  mechanical gates as normal agent work. Shared-platform
   freeze (ADR-0010): a domain listed as shared in the platform
   registry is frozen in every instance. While its status is pending,
   the only admissible change is an adapter boundary behind an
@@ -412,6 +416,11 @@ ports-and-adapters ceremony.
   never inflate the size of the commit that carries them, and the
   anchor-test rule itself applies only to bundle-visible files (code
   and documents).
+  Instance carve-out (owner directive of 2027-01-01, roadmap amendment
+  2.2.2, ADR-0103 draft): this bundle exclusion binds the per-commit
+  code review walk (H5) only. The semantic review pass reads tests,
+  specifications, and the coverage matrices by design - a separate
+  pass with its own frozen bundle, not an enlargement of the walk.
   Review locality is the one constraint the whole chain depends on (H3).
 
 ---

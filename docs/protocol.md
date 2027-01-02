@@ -66,16 +66,22 @@ works" and "the product is updated".
    appears), freezes merges, then tests, runs `make audit-cards` (it
    lists every commit on `daily` since the morning restore point that
    is neither covered by a merged pull request nor carrying its
-   worklog card, issue #22), audits the day's cards in
-   `docs/worklog/` and their pull requests (one card per pull request
-   or direct commit, none missing), runs `make verify-protection`
-   (the GitHub settings and branch protections match the merge
-   protocol, ADR-0016), runs `make sync-main PR=N` (the coverage
-   gate: every commit on `main..daily` covered by a posted review
-   walk or its worklog card, the record posted on the daily-to-main
-   pull request, ADR-0016), and merges `daily` into `main` - by the
-   GitHub merge button, or by an explicit order to the agent
-   (`make sync-main PR=N MERGE=1`).
+   worklog card, issue #22), and verifies the day's cards in
+   `docs/worklog/` and their pull requests are complete (one card per
+   pull request or direct commit, none missing). This daily audit is
+   mechanical completeness, not a semantic review of every daily
+   merge. The human then runs `make verify-protection` (the GitHub
+   settings and branch protections match the merge protocol, ADR-0016)
+   and `make sync-main PR=N` (the coverage gate: every commit on
+   `main..daily` covered by a posted review walk or its worklog card,
+   the record posted on the daily-to-main pull request, ADR-0016). At
+   milestone and release boundaries the human audits the **grouped
+   evidence package** and merges `daily` into `main` - by the GitHub
+   merge button, or by an explicit order to the agent
+   (`make sync-main PR=N MERGE=1`) - under the grouped cadence ("How
+   `main` moves" below); on ordinary days the mechanical audit and
+   freeze happen without a grouped package audit or a `main` merge
+   (owner directive of 2027-01-01, roadmap amendment 2.2.6, ADR-0101).
 5. **Mutation testing** runs on `daily` at EOD (`make mutate`,
    workflow `mutation.yml`) - surviving mutants become issues.
 
@@ -120,21 +126,52 @@ On a clean verdict the merge driver lands the branch via
 `make merge-pr PR=N`: one fast-forward push of the reviewed head onto
 `daily` (ADR-0016) - the reviewed SHAs are the landed SHAs, nothing is
 rewritten, and a head that is not a fast-forward is refused, never
-rebased by the driver. The driver merges only when **all three** hold:
+rebased by the driver. The driver merges only when **all three base
+criteria** hold (the instance wrapper additionally requires every
+applicable pass record documented below):
 
 1. CI is green on the PR head,
 2. the review report contains **zero BLOCKING findings** and was
    written for THIS pull request and its CURRENT head,
-3. the change is not on the escalation list - with the sanctioned
-   exception of a new draft ADR numbered by repository role
-   (`docs/rules.md`), drafted inside the pull request (see the review
-   preconditions above): it is not an escalation violation and merges
-   in `draft` status, the feature behind a flag, default off
-   (engineering-rules N1).
+3. the change is not on the strict escalation list - with two explicit
+   exceptions: a change within a declared versioned interface follows
+   the no-prior-approval carve-out in "Versioned interface records"
+   (structural changes carry a draft ADR inside the pull request), and
+   a new draft ADR numbered by repository role (`docs/rules.md`),
+   drafted inside the pull request (see the review preconditions
+   above), is not an escalation violation and merges in `draft` status,
+   the feature behind a flag, default off (engineering-rules N1).
 
 The reviewer session never merges: it writes the report; the merge
 driver reads it. If any criterion is unmet, the PR waits: stalled PRs
 are the honest state, silent rule-bending is not.
+
+**Instance addition - the two specialized passes** (owner directive of
+2027-01-01, roadmap amendment 2.2.2, ADR-0103 draft): besides the
+per-commit code review walk, two specialized reviewer passes run as
+isolated headless sessions over a frozen bundle of the pull request
+head - the **semantic review** (specification, tests, coverage
+matrices, reversibility contracts, counterexamples; it reads tests,
+which the R8 bundle exclusion hides from the per-commit walk) and the
+**experimental review** (catalogs, cost/benefit records, comparability
+matrices, witness configurations, provenance, naming, WSL2 memory
+budget). `make review-semantic PR=N` and `make review-experimental
+PR=N` run them; their verdicts are recorded under `.review/passes/`
+and parsed fail-closed (an unparseable verdict is inconclusive, never
+green). `make merge-pr` refuses before delegating to the driver unless
+every applicable pass holds a green record on the current head and base
+SHAs, diff hash, and acceptance-specification hash. Its single-process
+wrapper rechecks that identity and the complete gate at driver fetch and
+immediately before the fast-forward; ADR-0103 records the residual
+GitHub body-mutation window that no atomic primitive eliminates. The
+semantic pass applies to every pull request, the experimental pass
+when the diff touches experimental claims. A pull request merges into
+`daily` only if CI and all applicable passes are green; the passes are
+isolated sessions, never additional human interactions. Bot pull
+requests (Dependabot, gabarit template updates) keep their review-free
+merge class (ADR-0005 amendment, owner directive of 2026-12-11) only
+with an explicit mechanical lockfile/pin diff: the pass gate skips them
+with a recorded reason; empty or unknown payloads get the full review.
 
 When the incremental review walk (`GABARIT_INCREMENTAL_REVIEW`,
 ADR-0021) stops at a commit carrying findings, the fix lands in
@@ -146,6 +183,39 @@ again. The feature branch is
 rewritable for exactly this contract - and history surgery is the
 rework session's act alone (ADR-0025), never a loop session's;
 `daily` and `main` never are.
+
+## Coverage matrices
+
+The structural coverage matrix
+(`docs/coverage/structural-coverage-matrix.md`) and the reduction
+matrix (`docs/coverage/reduction-matrix.md`) are **normative artifacts
+and CI controls** (owner directive of 2027-01-01, roadmap amendment
+2.2.3, ADR-0101): `make matrices-check` validates them and runs in
+`make check` and in CI. The mechanical gate checks cleaned nonempty
+fields, unique fields and identifiers, controlled statuses, provisional
+or explicitly negative evidence, formal non-applicability justification,
+and family-reference integrity. It does not claim to prove semantics;
+the dedicated reviews and product milestones supply those proofs.
+
+- Every claimed family has a coverage row documenting representation,
+  reduction, reconstruction, and a canonicity status. An encoding that
+  hides the graph in arbitrary residues does not satisfy the
+  requirement; a family claimed as covered without its four properties
+  blocks that claim, not independent merges.
+- Every reduction in scope has a matrix row with its semantic
+  condition, positive and negative tests, counterexample, mutation,
+  trace, parameter functions, reversibility contract, operations, and
+  measurements. A reduction in scope without proof, justification, or
+  a measurement record blocks CI; non-applicability is a formal
+  justification recorded in the row, never a silent omission; a
+  disabled rule that makes no test fail reveals a coverage hole.
+- The **dedicated reduction review** reads both matrices with the
+  example catalog and the reversibility contracts, seeking
+  counterexamples. The matrices, the catalog's stratified coverage,
+  family counterexamples, reversibility contracts, non-applicability
+  justifications, canonicity exceptions, and first cost/benefit records
+  are presented to the human in the **G1 package** (after M1, without
+  blocking M2).
 
 ## The developer contract
 
@@ -246,7 +316,13 @@ missing (ADR-0025).
      a fork's branch would run a stranger's code in the sessions.
    - **The review walk** (`make review`, ADR-0026): one isolated
      reviewer session per commit plus the composition pass
-     (ADR-0021, `docs/rules.md`).
+     (ADR-0021, `docs/rules.md`), with complete declared-interface
+     records from each reviewed tree.
+   - **Instance-local passes**: after a clean official walk, the
+     semantic pass and every applicable experimental pass run through
+     the local pipeline wrapper. Their non-green frozen records are
+     appended to the rework prompt; the shared driver never bypasses
+     them.
    - **Findings**: ONE rework session (`.vibe/prompts/rework-session.md`,
      ADR-0025) - the loop's single history-surgery actor. An already
      coherent history the walk faulted in one commit is fixed in
@@ -259,11 +335,16 @@ missing (ADR-0025).
      (owner directive of 2026-12-09, issue #183): the cycle runs
      until the verdict is clean or a protocol failure parks the pull
      request.
-   - **Clean verdict**: the merge driver lands the branch
-     (`make merge-pr`) - one fast-forward push, nothing rewritten.
+   - **Clean verdict**: the local merge guard rechecks every applicable
+     pass and the frozen specification, then the merge driver lands the
+     branch (`make merge-pr`) - one fast-forward push, nothing rewritten.
    - **Preconditions unmet** (exit 3): the pipeline waits actively for
      the head's checks, then re-runs the walk once; a head that stays
-     red or pending parks honestly.
+     red or pending parks honestly. The instance-local wrapper makes one
+     narrow exception: when the pinned functions confirm a size-only
+     refusal and no other precondition, its exact reasons go to the
+     shared rework session through the criteria-unmet path. The size
+     gates are evaluated again after that rework; they are never skipped.
    - **Protocol failure** (exit 2): park and label `needs-human` - a
      blocker is reported, never routed around.
 
@@ -321,16 +402,41 @@ cannot finish is the honest blocked state, never a count.
   inside your PR, never accept one; number it by repository role,
   `docs/rules.md`), lint/type/coverage configuration, branch
   protections.
-- Add a dependency, change architecture, or touch security-relevant
-  code without an approved escalation.
+- Add a dependency, touch security-relevant code, or change architecture
+  outside the declared-interface carve-out below without an approved
+  escalation. Architecture changes within a declared record follow that
+  carve-out (structural changes carry a draft ADR); new dependencies and
+  security-relevant changes are never carved out.
 - Weaken a test, a rule, or a threshold to make a check pass.
+
+## Research prototypes
+
+Every research prototype declares, in its issue body before work
+starts (owner directive of 2027-01-01, roadmap amendment 2.2.5,
+ADR-0101):
+
+- **Question**: the one question the prototype answers.
+- **Deliverable**: the artifact that answers it.
+- **Validation protocol**: how the answer is checked.
+- **Stopping condition**: when the prototype stops.
+
+The bound concerns the **scope of the question**, never a number of
+correction attempts: the no-work-budgets rule (owner directive of
+2026-12-09, issue #183) is unchanged, and a prototype that genuinely
+cannot answer its question ends in the honest blocked state with a
+`needs-human` escalation, never in a spent budget.
 
 ## How `main` moves
 
 Everything lands in `daily`; `main` receives nothing else. Template
 syncs and hotfixes are pull requests into `daily` like any other
 change, and the day's reviewed work reaches `main` through the
-coverage-proven sync (ADR-0016). The branches therefore never
+coverage-proven sync (ADR-0016). Merges into `main` are **grouped at
+milestones and releases** while `daily` advances continuously: the
+human audits a grouped package of evidence instead of following every
+daily merge (owner directive of 2027-01-01, roadmap amendment 2.2.6,
+ADR-0101). Merge authority is unchanged - `main` is merged by the
+human only. The branches therefore never
 diverge:
 
 - `daily` is never rewritten and never force-pushed: with nothing
@@ -456,6 +562,36 @@ directive file:
   `POOL_LOG_FILE`), the idle cadence is `POOL_POLL_SECONDS`
   (default 120).
 
+## Versioned interface records
+
+An important interface is declared by a versioned record in
+`docs/interfaces/<name>.md`, following the contract of
+`docs/interfaces/README.md`. The record carries: purpose, types and
+signatures, semantic invariants, reads/writes and effects, errors, a
+usage example, conformance tests, the reductions concerned, the
+performance impact, the rejected alternatives, and the cost of
+reverting. Every change to a declared interface updates its record and
+appends a `docs/interfaces/CHANGELOG.md` entry in the same pull
+request.
+
+Changes within a declared interface need **no prior approval**: they
+land on green CI and applicable reviews, and are presented after the
+fact in the next human package. The package contains the before/after
+diff, the motivation, the semantic and performance impacts, the tests,
+the compatibility or migration notes, and the cost of a revert. The
+presentation does not freeze the interface; the human may request a
+correction or a revert (owner directive of 2027-01-01, roadmap
+amendment 2.2.1, ADR-0101).
+
+Structural changes within the declared interface still carry a draft
+ADR inside the pull request (the sanctioned exception of the review
+preconditions), including a change to a port or layer boundary declared
+by that record; they do not require a separate prior escalation.
+Architecture changes outside the declared record remain prior
+escalations. The carve-out never covers security, secrets,
+constitutional files, schema or data migrations, or new dependencies:
+those remain prior escalations under the list below.
+
 ## Escalation and human contact
 
 GitHub is the whole channel (ADR-0006 as amended): a structured
@@ -477,22 +613,40 @@ are `needs-human` escalations at minimum, before any code is written:
 - an architecture change (layer boundaries, new layers, ports reshuffle),
 - a schema or data migration,
 - any constitutional file: `AGENTS.md`, `docs/protocol.md`,
-  `docs/rules.md`, `docs/decisions/`, lint/type/coverage config, the
-  `.vibe/` runtime profile, branch protections,
+  `docs/rules.md`, `docs/engineering-rules.md`, `docs/decisions/`,
+  lint/type/coverage config, the `.vibe/` runtime profile, branch
+  protections,
 - any decision worth an ADR (rule of thumb: would a future agent ask
   "why?" → draft an ADR in the PR and label it `needs-human`; number
   it by repository role, `docs/rules.md`).
 
+**Declared-interface exception (outside the strict list).** Changes
+within a declared versioned interface need no prior approval and are
+presented after the fact per "Versioned interface records" above.
+Structural changes within that record carry their draft ADR inside the
+pull request; architecture changes outside the record remain on the
+strict list. This carve-out never covers security, secrets,
+constitutional files, schema or data migrations, or new dependencies;
+those remain prior escalations under the strict list (owner directive
+of 2027-01-01, roadmap amendment 2.2.1, ADR-0101).
+
 ### Making a request
 
 1. Comment on the relevant issue (or open one if the question is
-   generic). The comment is **structured**:
+   generic). The comment is **structured** - copy this template and
+   fill every field (owner directive of 2027-01-01, roadmap amendment
+   2.2.4, ADR-0101):
    - **Context**: what work is blocked, with links.
-   - **Question**: one precise, answerable question.
-   - **Options**: each with its trade-offs; a recommendation is welcome,
-     the decision is not.
-   - **Blocked**: what stops, and what continues meanwhile.
+   - **Expected decision**: the one precise, answerable question.
+   - **Options**: each with its trade-offs.
+   - **Recommendation**: the reasoned recommendation - the decision
+     stays the human's.
+   - **Evidence**: the available evidence, with links.
    - **Impact**: what happens if unanswered at end of day.
+   - **Revert cost**: what undoing the decision would cost.
+   - **Resumption point**: the exact point the next session resumes
+     from once answered.
+   - **Blocked**: what stops, and what continues meanwhile.
 2. Apply the label `needs-human`, remove any `in-progress` label.
 
 The label and the structured comment are the whole channel: GitHub
@@ -504,7 +658,10 @@ what continues meanwhile. There is no other doorbell.
 
 ### Answering and resuming
 
-The human answers by commenting the issue. The loop watches the
+The human answers by commenting the issue. While the request waits,
+independent issues may continue; the answer reopens the blocked item
+automatically under the watching rule below (owner directive of
+2027-01-01, roadmap amendment 2.2.4, ADR-0101). The loop watches the
 items it parked: a later authorized comment on the item itself is
 the answer, and the next pass works the item again, ahead of new
 references. An answered issue is un-labeled, taken with priority,

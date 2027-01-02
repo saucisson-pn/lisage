@@ -237,6 +237,10 @@ pruning pass, it is never graded down (ADR-0026).
       by tests.
 - [ ] Domain logic has property tests (the suite's `property` tier).
 - [ ] No test weakened or deleted to make CI pass.
+- [ ] Every claimed family has a structural coverage row and every
+      reduction in scope a reduction-matrix row (`docs/coverage/`),
+      and `make matrices-check` passes on the diff (owner directive of
+      2027-01-01, roadmap amendment 2.2.3, ADR-0101).
 
 ### 6. HTTP APIs (when the diff exposes or changes one)
 
@@ -259,14 +263,30 @@ pruning pass, it is never graded down (ADR-0026).
       major) needs no escalation (owner directive 2026-12-11,
       issue #202) but must pass the license gate and
       `pip-audit --strict` on the locked graph in CI.
+- [ ] No third-party source code or local patch is tracked: witness
+      clones stay under the ignored `.witnesses/` directory and every
+      added file is original or declared in `docs/witnesses.md`
+      (owner directive of 2027-01-01, roadmap amendment 2.2.7,
+      ADR-0101).
 - [ ] The worklog entry (`docs/worklog/<date>-pr-<N>.md`) is present
       in the pull request's file list - any commit on the branch
       carries it - and its title is coherent with the change; for a
       direct commit on `daily`, the entry follows
       `docs/worklog/_template.md`.
-- [ ] No constitutional file touched: `AGENTS.md`, `docs/protocol.md`,
-      `docs/rules.md`, `docs/decisions/`, lint/type/coverage
-      configuration.
+- [ ] No constitutional file touched without an approved escalation:
+      `AGENTS.md`, `docs/protocol.md`, `docs/rules.md`,
+      `docs/engineering-rules.md`, `docs/decisions/`, lint/type/coverage
+      configuration, the `.vibe/` runtime profile, or branch
+      protections. One sanctioned exception: a new draft ADR numbered
+      by repository role, drafted inside the pull request with its
+      index entry, is not an escalation violation; review proceeds and
+      acceptance remains the separate ADR-0011 driver step (aligned
+      with `docs/protocol.md` review precondition 5; owner directive of
+      2027-01-01, roadmap amendment 2.2.1, ADR-0101).
+- [ ] A change within a declared versioned interface updates its
+      record and the `docs/interfaces/CHANGELOG.md` entry in the same
+      pull request; structural changes carry a draft ADR inside the
+      pull request (docs/protocol.md "Versioned interface records").
 - [ ] Pull request under ~500 changed lines, or split proposed in the
       pull request body via `gh pr edit <N> --body-file ...` (the
       only body-update path).
@@ -303,12 +323,43 @@ The reviewer reviews; it never modifies code, never merges, and its
 report is a recommendation - the merge decision belongs to the
 codified criteria (`docs/protocol.md`), not to the reviewer.
 
+Three review passes are defined (owner directive of 2027-01-01, roadmap
+amendment 2.2.2, ADR-0103 draft). The **per-commit code review walk** and
+the **semantic review pass** apply to every non-bot pull request; the
+**experimental review pass** applies only when the diff touches
+experimental claims (benchmarks, witnesses, catalogs, matrices, or memory
+budgets), so an ordinary documentation-only diff outside those paths does
+not trigger it. The passes are: the **per-commit code review walk**
+described below, the **semantic review pass** (`.vibe/prompts/semantic-review.md`;
+reads the specification, tests, coverage matrices, reversibility
+contracts, and counterexamples - it reads tests, which the R8 bundle
+exclusion hides from the per-commit walk), and the **experimental
+review pass** (`.vibe/prompts/experimental-review.md`; verifies
+catalogs, cost/benefit records, comparability matrices, witness
+configurations, provenance, naming, and the WSL2 memory budget). The
+two specialized passes run as isolated headless sessions over a frozen
+bundle of the head (`make review-semantic PR=N`,
+`make review-experimental PR=N`), record their verdicts under
+`.review/passes/`, and gate `make merge-pr` together with CI. Bot pull
+requests keep their review-free merge class (ADR-0005 amendment) only
+with a sanctioned identity and mechanical lockfile/pin payload; the
+pass gate skips them with a recorded reason, while near-miss identities,
+quality-policy changes, and unknown payloads receive full review.
+
 ### Context isolation
 
 The reviewer works with **only**: the pull request goal (the PR
 description, whose acceptance-criteria mapping is the spec), one
 commit at a time - that commit's own message and that commit's diff,
-one session per commit - this document, and the ADRs. It is **forbidden** from
+one session per commit - this document, and the ADRs. A change within
+a declared versioned interface is judged against the **complete record
+at that commit's tree** (`docs/interfaces/`), inserted as a frozen bundle
+section by the instance-local official-review wrapper; the record does
+not have to ride in the same diff, and unchanged invariants remain
+visible (owner directive of 2027-01-01, roadmap amendment 2.2.1,
+ADR-0101). The composition bundle carries the complete records at the
+reviewed head. These records are frozen Git inputs, not developer
+reasoning. The reviewer is **forbidden** from
 consuming the developer's reasoning: no session transcripts, no design
 chat, no "what the author meant". Judging the diff against the rules -
 not the author's intent against their own hopes - is what makes the
