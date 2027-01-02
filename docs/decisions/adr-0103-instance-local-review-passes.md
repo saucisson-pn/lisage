@@ -101,7 +101,11 @@ modified.
   passes run only after it is clean, non-green pass records feed the
   shared rework prompt, and the local merge guard runs before the
   pinned merge driver. The shared driver still owns checkpoints,
-  rework sessions, and merge mechanics.
+  rework sessions, and merge mechanics. A size-only exit 3 is
+  re-evaluated with the pinned precondition functions: only when no
+  other refusal remains do the exact size reasons feed the shared
+  rework prompt through the criteria-unmet path. Other preconditions
+  keep their original status, and the size gates run again after rework.
 - The R8 bundle exclusion (engineering rules) binds the per-commit code
   review walk only; the semantic pass reads tests by design - a
   separate pass with its own frozen bundle, not an enlargement of the

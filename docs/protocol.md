@@ -340,7 +340,11 @@ missing (ADR-0025).
      branch (`make merge-pr`) - one fast-forward push, nothing rewritten.
    - **Preconditions unmet** (exit 3): the pipeline waits actively for
      the head's checks, then re-runs the walk once; a head that stays
-     red or pending parks honestly.
+     red or pending parks honestly. The instance-local wrapper makes one
+     narrow exception: when the pinned functions confirm a size-only
+     refusal and no other precondition, its exact reasons go to the
+     shared rework session through the criteria-unmet path. The size
+     gates are evaluated again after that rework; they are never skipped.
    - **Protocol failure** (exit 2): park and label `needs-human` - a
      blocker is reported, never routed around.
 
