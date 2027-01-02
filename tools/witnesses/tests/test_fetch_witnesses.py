@@ -7,6 +7,7 @@ every fetch path is exercised without any network access.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -113,7 +114,7 @@ class LoadManifestTest(unittest.TestCase):
     def test_manifest_errors_redact_url_credentials(self) -> None:
         self.write_manifest(
             content=(
-                "libsdd https://user:DUMMY_SECRET@example.invalid/repo extra field\n"
+                "libsdd https://user:DUMMY_SECRET@example.invalid/repo?access_token=DUMMY_SECRET extra field\n"
             )
         )
         with self.assertRaises(WitnessError) as context:
@@ -295,6 +296,26 @@ class FetchWitnessesTest(unittest.TestCase):
                 required_names=frozenset({"fixture"}),
             )
 
+    def test_verify_clone_ignores_an_inherited_git_directory(self) -> None:
+        self.write_manifest(commit=self.first_commit)
+        fetch_witnesses(
+            manifest_path=self.manifest,
+            target_directory=self.target,
+            required_names=frozenset({"fixture"}),
+        )
+        witness = load_manifest(
+            manifest_path=self.manifest, required_names=frozenset({"fixture"})
+        )[0]
+        empty = self.root / "empty"
+        empty.mkdir()
+        with (
+            mock.patch.dict(
+                os.environ, {"GIT_DIR": str(self.target / "fixture" / ".git")}
+            ),
+            self.assertRaises(WitnessError),
+        ):
+            verify_clone(witness=witness, repository=empty)
+
     def test_rejects_an_existing_clone_on_the_wrong_commit(self) -> None:
         second_commit = commit_file(
             repository=self.origin,
@@ -354,6 +375,17 @@ class RedactionTest(unittest.TestCase):
         )
         self.assertEqual(redacted, "https://<redacted>@example.invalid/repo")
         self.assertNotIn("DUMMY_SECRET", redacted)
+
+    def test_redact_url_strips_query_and_fragment_credentials(self) -> None:
+        for url in (
+            "https://example.invalid/repo?access_token=DUMMY_SECRET",
+            "https://example.invalid/repo?plain=1&token=DUMMY_SECRET",
+            "https://example.invalid/repo#private-key=DUMMY_SECRET",
+        ):
+            with self.subTest(url=url):
+                redacted = redact_url(url=url)
+                self.assertNotIn("DUMMY_SECRET", redacted)
+                self.assertIn("<redacted>", redacted)
 
     def test_clone_errors_redact_credentials(self) -> None:
         # Port 1 on loopback refuses the connection immediately: the

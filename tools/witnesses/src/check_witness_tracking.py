@@ -8,6 +8,7 @@ control is itself a failure.
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -17,6 +18,25 @@ WITNESS_DIRECTORY = ".witnesses"
 # The trailing slash asks Git about the directory itself, even when it
 # does not exist. File-specific ignore rules cannot satisfy this probe.
 IGNORE_PROBE = f"{WITNESS_DIRECTORY}/"
+
+
+def deterministic_git_environment() -> dict[str, str]:
+    """Strip caller Git repository, index, worktree, and config overrides."""
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("GIT_") and key not in {"LC_ALL", "LANG"}
+    }
+    environment.update(
+        {
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_ATTR_NOSYSTEM": "1",
+            "GIT_NO_REPLACE_OBJECTS": "1",
+            "LC_ALL": "C",
+        }
+    )
+    return environment
 
 
 class TrackingCheckError(Exception):
@@ -31,26 +51,52 @@ def find_tracked_witness_paths(*, tracked_paths: Iterable[str]) -> list[str]:
 
 
 def list_tracked_paths(*, repository: Path) -> list[str]:
-    """Return the tracked paths of the repository, zero-byte separated.
+    """Return the union of index and HEAD paths, without path quoting.
 
-    `git ls-files -z` disables path quoting (core.quotePath) and
-    terminates paths with zero bytes, so unusual names - non-ASCII
-    bytes, embedded newlines - cannot bypass the prefix check through
-    quoting.
+    The index catches staged additions; the HEAD tree prevents an emptied
+    or alternate index from hiding already committed third-party source.
+    An unborn branch has no HEAD tree and intentionally uses the index only.
     """
-    completed = subprocess.run(
+    environment = deterministic_git_environment()
+    index = subprocess.run(
         ["git", "ls-files", "-z"],
         cwd=repository,
+        env=environment,
         capture_output=True,
         check=False,
     )
-    if completed.returncode != 0:
+    if index.returncode != 0:
         raise TrackingCheckError(
-            f"git ls-files failed: {completed.stderr.decode().strip()}"
+            f"git ls-files failed: {index.stderr.decode().strip()}"
         )
+    references = subprocess.run(
+        ["git", "show-ref", "--head"],
+        cwd=repository,
+        env=environment,
+        capture_output=True,
+        check=False,
+    )
+    if references.returncode not in (0, 1):
+        raise TrackingCheckError(
+            f"git show-ref failed: {references.stderr.decode().strip()}"
+        )
+    raw_paths = index.stdout
+    if references.returncode == 0:
+        head = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", "-z", "HEAD"],
+            cwd=repository,
+            env=environment,
+            capture_output=True,
+            check=False,
+        )
+        if head.returncode != 0:
+            raise TrackingCheckError(
+                f"git ls-tree failed: {head.stderr.decode().strip()}"
+            )
+        raw_paths += b"\0" + head.stdout
     return [
         path.decode("utf-8", errors="surrogateescape")
-        for path in completed.stdout.split(b"\0")
+        for path in raw_paths.split(b"\0")
         if path
     ]
 
@@ -60,6 +106,7 @@ def require_witness_directory_ignored(*, repository: Path) -> None:
     completed = subprocess.run(
         ["git", "check-ignore", "--no-index", IGNORE_PROBE],
         cwd=repository,
+        env=deterministic_git_environment(),
         capture_output=True,
         text=True,
         check=False,

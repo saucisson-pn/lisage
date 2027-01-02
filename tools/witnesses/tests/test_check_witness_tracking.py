@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -127,6 +128,34 @@ class MainTest(unittest.TestCase):
         self.assertEqual(exit_code, 1)
         self.assertIn("tools/witnesses/.witnesses/libsdd/sdd.c", stderr)
 
+    def test_ignores_an_alternate_index_environment_override(self) -> None:
+        repository = self.root / "alternate-index"
+        make_repository(directory=repository, gitignore="/.witnesses/\n")
+        witness_file = repository / ".witnesses" / "libsdd" / "sdd.c"
+        witness_file.parent.mkdir(parents=True)
+        witness_file.write_text("third-party source\n", encoding="utf-8")
+        run_git(arguments=["add", "-f", ".witnesses/libsdd/sdd.c"], cwd=repository)
+        run_git(arguments=["commit", "-m", "smuggled source"], cwd=repository)
+        alternate = self.root / "alternate-index-file"
+        with mock.patch.dict(os.environ, {"GIT_INDEX_FILE": str(alternate)}):
+            run_git(arguments=["read-tree", "--empty"], cwd=repository)
+            exit_code, _, stderr = self.run_main(repository=repository)
+        self.assertEqual(exit_code, 1)
+        self.assertIn(".witnesses/libsdd/sdd.c", stderr)
+
+    def test_head_tree_defeats_an_emptied_default_index(self) -> None:
+        repository = self.root / "emptied-index"
+        make_repository(directory=repository, gitignore="/.witnesses/\n")
+        witness_file = repository / ".witnesses" / "libsdd" / "sdd.c"
+        witness_file.parent.mkdir(parents=True)
+        witness_file.write_text("third-party source\n", encoding="utf-8")
+        run_git(arguments=["add", "-f", ".witnesses/libsdd/sdd.c"], cwd=repository)
+        run_git(arguments=["commit", "-m", "smuggled source"], cwd=repository)
+        run_git(arguments=["read-tree", "--empty"], cwd=repository)
+        exit_code, _, stderr = self.run_main(repository=repository)
+        self.assertEqual(exit_code, 1)
+        self.assertIn(".witnesses/libsdd/sdd.c", stderr)
+
     def test_passes_on_a_clean_repository(self) -> None:
         repository = self.root / "clean"
         make_repository(directory=repository, gitignore=".witnesses/\n")
@@ -188,6 +217,7 @@ class MainTest(unittest.TestCase):
             capture_output: bool,
             check: bool,
             text: bool = False,
+            env: dict[str, str] | None = None,
         ) -> subprocess.CompletedProcess:
             if arguments == ["git", "ls-files", "-z"]:
                 return subprocess.CompletedProcess(
@@ -202,6 +232,7 @@ class MainTest(unittest.TestCase):
                 capture_output=capture_output,
                 check=check,
                 text=text,
+                env=env,
             )
 
         with mock.patch(

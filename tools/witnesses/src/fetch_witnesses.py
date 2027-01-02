@@ -29,9 +29,13 @@ HEX_DIGITS = frozenset("0123456789abcdef")
 # directory (path traversal through `../` or `/` is refused).
 NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 REQUIRED_WITNESS_NAMES = frozenset({"libsdd", "sylvan", "oxidd", "pnmc"})
-# Credentials embedded in a URL (userinfo) are redacted everywhere the
-# URL is logged or printed: no secret ever appears in an error.
+# Credentials embedded in URL userinfo, query, or fragment values are
+# redacted everywhere the URL is logged or printed.
 URL_USERINFO_PATTERN = re.compile(r"://[^\s/]+@")
+URL_SENSITIVE_VALUE_PATTERN = re.compile(
+    r"(?P<prefix>[?&#][a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth)[a-z0-9_-]*=)[^&#\s]*",
+    re.IGNORECASE,
+)
 
 
 class WitnessError(Exception):
@@ -48,8 +52,11 @@ class Witness:
 
 
 def redact_url(*, url: str) -> str:
-    """Redact URL userinfo (embedded credentials) from one URL."""
-    return URL_USERINFO_PATTERN.sub("://<redacted>@", url)
+    """Redact URL userinfo and sensitive query/fragment values."""
+    redacted = URL_USERINFO_PATTERN.sub("://<redacted>@", url)
+    return URL_SENSITIVE_VALUE_PATTERN.sub(
+        lambda match: match.group("prefix") + "<redacted>", redacted
+    )
 
 
 def load_manifest(
@@ -97,6 +104,25 @@ def load_manifest(
     return witnesses
 
 
+def deterministic_git_environment() -> dict[str, str]:
+    """Strip caller Git repository, index, worktree, and config overrides."""
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("GIT_") and key not in {"LC_ALL", "LANG"}
+    }
+    environment.update(
+        {
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_ATTR_NOSYSTEM": "1",
+            "GIT_NO_REPLACE_OBJECTS": "1",
+            "LC_ALL": "C",
+        }
+    )
+    return environment
+
+
 def run_git(*, arguments: list[str], cwd: Path | None = None) -> str:
     """Run one git command; raise WitnessError on failure.
 
@@ -112,7 +138,12 @@ def run_git(*, arguments: list[str], cwd: Path | None = None) -> str:
         "running git", extra={"command": ["git", *safe_arguments], "cwd": str(cwd)}
     )
     completed = subprocess.run(
-        command, cwd=cwd, capture_output=True, text=True, check=False
+        command,
+        cwd=cwd,
+        env=deterministic_git_environment(),
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if completed.returncode != 0:
         raise WitnessError(

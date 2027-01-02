@@ -68,9 +68,10 @@ Any result that depends on a local patch not replayable that way is
 ## Controls
 
 - CI runs `tools/witnesses/src/check_witness_tracking.py`, which fails
-  if any path with a `.witnesses` component at any depth appears in
-  `git ls-files` and probes the root `.witnesses/` directory itself
-  with `git check-ignore --no-index`;
+  if any path with a `.witnesses` component at any depth appears in the
+  union of `git ls-files` and the `HEAD` tree, ignoring caller Git
+  environment overrides, and probes the root `.witnesses/` directory
+  itself with `git check-ignore --no-index`;
   file-specific ignore rules cannot satisfy that directory probe
   (fail-closed: the control errors when it cannot run or the directory
   is not ignored).
