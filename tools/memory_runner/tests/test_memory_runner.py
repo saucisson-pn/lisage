@@ -252,7 +252,7 @@ class RunBoundedTest(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(self.capture.names(), ["start", "completed"])
 
-    def test_hard_limit_refuses_an_allocation_above_the_cap(self) -> None:
+    def test_hard_limit_refusal_is_not_mislabeled_as_an_observed_oom(self) -> None:
         with mock.patch("memory_runner.process_group_rss_bytes", return_value=0):
             exit_code = run_bounded(
                 command=[sys.executable, "-c", FIXED_ALLOCATION],
@@ -262,6 +262,9 @@ class RunBoundedTest(unittest.TestCase):
         self.assertNotEqual(exit_code, 0)
         self.assertEqual(self.capture.names(), ["start", "completed"])
         self.assertNotEqual(self.capture.fields_of("completed")["exit_code"], 0)
+        # RLIMIT_AS refusal is an ordinary child exit to the parent, not an
+        # observable OOM kill. The nonzero completed event is the honest record.
+        self.assertNotIn("oom-suspected", self.capture.names())
 
     def test_same_allocation_succeeds_without_the_hard_limit(self) -> None:
         # Same cap and allocation as the refusal arm; only hard_limit changes.
@@ -472,7 +475,7 @@ class RunBoundedTest(unittest.TestCase):
                     mock.patch("memory_runner.process_group_members", return_value=[]),
                     mock.patch(
                         "memory_runner.process_scope_sigkill_members",
-                        side_effect=[[], [4343]],
+                        side_effect=[[], [4343], [4343]],
                     ),
                     mock.patch("memory_runner.stop_group", side_effect=observing_stop),
                 ):
@@ -490,6 +493,85 @@ class RunBoundedTest(unittest.TestCase):
                 self.assertEqual(capture.count("oom-suspected"), 1)
                 self.assertIn("completed", capture.names())
                 self.assertNotIn("clean-stop", capture.names())
+
+    def test_own_orphan_cleanup_sigkill_is_not_an_external_oom(self) -> None:
+        process = mock.Mock()
+        process.pid = 4242
+        process.poll.return_value = None
+        process.wait.return_value = -signal.SIGKILL
+
+        def cleanup_stop(**kwargs: object) -> bool:
+            targets = kwargs["sigkill_targets"]
+            assert isinstance(targets, set)
+            if not targets:
+                targets.update({4242, 4343})
+                return True
+            observer = kwargs["observe_oom"]
+            assert callable(observer)
+            observer()
+            return False
+
+        with (
+            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
+            mock.patch("memory_runner.process_group_rss_bytes", return_value=64 * MIB),
+            mock.patch("memory_runner.process_group_members", return_value=[4343]),
+            mock.patch(
+                "memory_runner.process_scope_sigkill_members",
+                side_effect=[[], [4343], [4343]],
+            ),
+            mock.patch("memory_runner.stop_group", side_effect=cleanup_stop),
+        ):
+            exit_code = run_bounded(
+                command=["fixture"],
+                cap_mib=64,
+                soft_fraction=0.5,
+                hard_limit=False,
+                record_event=self.capture.record,
+            )
+        self.assertEqual(exit_code, EXIT_MEMORY_STOP)
+        self.assertEqual(self.capture.count("oom-suspected"), 0)
+        self.assertIn("clean-stop", self.capture.names())
+
+    def test_late_external_oom_during_orphan_cleanup_overrides_clean_stop(
+        self,
+    ) -> None:
+        process = mock.Mock()
+        process.pid = 4242
+        process.poll.return_value = None
+        process.wait.return_value = -signal.SIGKILL
+
+        def cleanup_stop(**kwargs: object) -> bool:
+            targets = kwargs["sigkill_targets"]
+            assert isinstance(targets, set)
+            if not targets:
+                targets.update({4242, 4343})
+                return True
+            observer = kwargs["observe_oom"]
+            assert callable(observer)
+            observer()
+            return False
+
+        with (
+            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
+            mock.patch("memory_runner.process_group_rss_bytes", return_value=64 * MIB),
+            mock.patch("memory_runner.process_group_members", return_value=[4343]),
+            mock.patch(
+                "memory_runner.process_scope_sigkill_members",
+                side_effect=[[], [4444], [4444]],
+            ),
+            mock.patch("memory_runner.stop_group", side_effect=cleanup_stop),
+        ):
+            exit_code = run_bounded(
+                command=["fixture"],
+                cap_mib=64,
+                soft_fraction=0.5,
+                hard_limit=False,
+                record_event=self.capture.record,
+            )
+        self.assertEqual(exit_code, 128 + signal.SIGKILL)
+        self.assertEqual(self.capture.count("oom-suspected"), 1)
+        self.assertIn("completed", self.capture.names())
+        self.assertNotIn("clean-stop", self.capture.names())
 
     def test_oom_event_precedes_orphan_cleanup_failure(self) -> None:
         process = mock.Mock()
@@ -574,6 +656,26 @@ class StopGroupTest(unittest.TestCase):
         self.assertEqual(signal_scope.call_count, 2)
         self.assertEqual(signal_scope.call_args_list[0].kwargs["sig"], signal.SIGTERM)
         self.assertEqual(signal_scope.call_args_list[1].kwargs["sig"], signal.SIGKILL)
+
+    def test_sigkill_targets_are_recorded_before_the_runner_signal(self) -> None:
+        targets: set[int] = set()
+        with (
+            mock.patch("memory_runner.process_is_active", return_value=True),
+            mock.patch("memory_runner.process_group_active_members", return_value=[]),
+            mock.patch(
+                "memory_runner.process_group_members", return_value=[4242, 4343]
+            ),
+            mock.patch("memory_runner.signal_group") as signal_scope,
+        ):
+            leader_kill_sent = stop_group(
+                pgid=4242,
+                grace_seconds=0,
+                session_id=4242,
+                sigkill_targets=targets,
+            )
+        self.assertTrue(leader_kill_sent)
+        self.assertEqual(targets, {4242, 4343})
+        self.assertEqual(signal_scope.call_args_list[-1].kwargs["sig"], signal.SIGKILL)
 
 
 class SpawnSignalMaskTest(unittest.TestCase):
@@ -686,6 +788,17 @@ class MainTest(unittest.TestCase):
         self.assertNotIn("DUMMY_SECRET", stderr.getvalue())
         self.assertNotIn("DUMMY_SECRET", self.record_file.read_text(encoding="utf-8"))
 
+    def test_spawn_error_redacts_a_sensitive_positional_argument(self) -> None:
+        arguments = self.arguments(command=["--api-key=DUMMY_SECRET"])
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            exit_code = main(arguments=arguments)
+        self.assertEqual(exit_code, EXIT_RUNNER_ERROR)
+        self.assertNotIn("DUMMY_SECRET", stderr.getvalue())
+        self.assertIn("<redacted>", stderr.getvalue())
+        recorded = self.record_file.read_text(encoding="utf-8")
+        self.assertNotIn("DUMMY_SECRET", recorded)
+        self.assertIn("<redacted>", recorded)
+
     def test_lock_refusal_survives_an_unwritable_record_file(self) -> None:
         handle = acquire_lock(lock_path=self.lock_file)
         self.assertIsNotNone(handle)
@@ -726,6 +839,43 @@ class MainTest(unittest.TestCase):
         error = next(event for event in events if event["event"] == "error")
         self.assertEqual(error["signal_number"], signal.SIGTERM)
         self.assertIsInstance(error["peak_rss_mib"], float)
+
+    def test_cleanup_signals_during_directory_and_lock_setup_are_journaled(
+        self,
+    ) -> None:
+        for signum in CLEANUP_SIGNALS:
+            for stage in ("directory", "lock"):
+                with self.subTest(signal=signum, stage=stage):
+                    self.record_file.unlink(missing_ok=True)
+                    self.lock_file.unlink(missing_ok=True)
+
+                    def interrupt(
+                        *args: object, _signum: int = signum, **kwargs: object
+                    ) -> None:
+                        del args, kwargs
+                        os.kill(os.getpid(), _signum)
+
+                    patcher = (
+                        mock.patch("pathlib.Path.mkdir", side_effect=interrupt)
+                        if stage == "directory"
+                        else mock.patch(
+                            "memory_runner.acquire_lock", side_effect=interrupt
+                        )
+                    )
+                    with (
+                        patcher,
+                        mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                    ):
+                        exit_code = main(
+                            arguments=self.arguments(
+                                command=[sys.executable, "-c", "pass"]
+                            )
+                        )
+                    self.assertEqual(exit_code, 128 + signum)
+                    self.assertNotIn("Traceback", stderr.getvalue())
+                    events = read_events(path=self.record_file)
+                    error = next(event for event in events if event["event"] == "error")
+                    self.assertEqual(error["signal_number"], signum)
 
     def test_command_string_does_not_execute_shell_operators(self) -> None:
         escaped = self.root / "escaped"
@@ -1034,6 +1184,7 @@ class RedactionTest(unittest.TestCase):
                 "https://user:DUMMY_SECRET@example.invalid/repo",
                 "https://example.invalid/repo?token=DUMMY_SECRET",
                 "https://example.invalid/repo#access_token=DUMMY_SECRET",
+                "https://account.blob.core.windows.net/c?sv=2024-01-01&sig=DUMMY_SECRET",
                 "plain",
             ]
         )

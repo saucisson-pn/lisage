@@ -117,7 +117,8 @@ CI runners are separate and do not inherit this machine's numbers.
   the parent's original signal mask before exec, allowing its SIGTERM
   handler to run during the grace period. `SIGTERM`, `SIGHUP`, and
   `SIGINT` enter the same cleanup path and exit with
-  `128 + signal number`. On an exception, further catchable signals are
+  `128 + signal number`; handlers are installed before record-directory
+  and lock setup. On an exception, further catchable signals are
   blocked and pending duplicates ignored until group cleanup and the
   direct-child reap finish, so a second signal cannot skip cleanup. `SIGKILL` cannot be caught in user space: an
   external supervisor must kill the recorded process group and session
@@ -142,10 +143,12 @@ CI runners are separate and do not inherit this machine's numbers.
   `completed`, so a later write failure cannot erase it; `wait()` is
   checked as well as `poll()`, and zombie wait statuses are read from
   `/proc` for descendants in the tracked group/session. The runner
-  distinguishes its own leader cleanup SIGKILL from an external OOM
-  observed before the final cleanup signal, including when only
-  descendants need that signal, so a simultaneous high RSS sample cannot
-  hide an observed OOM event behind `clean-stop`. Attribution is
+  distinguishes its own cleanup SIGKILL from an external OOM by recording
+  the target PIDs before each runner signal and excluding their later
+  zombies from external attribution. Observation continues during and
+  after orphan cleanup, and the `clean-stop` decision is made only after
+  those observations, so a simultaneous high RSS sample or a late
+  external death cannot be hidden behind `clean-stop`. Attribution is
   best-effort: an external SIGKILL arriving after the last pre-signal
   observation and before the runner's own SIGKILL cannot be distinguished
   through `wait()`; that residual race requires an external supervisor
@@ -163,6 +166,15 @@ CI runners are separate and do not inherit this machine's numbers.
   traceback and never replaces the primary lock-refusal, runner-error,
   or signal exit code; if the journal itself is unwritable, the missing
   event is an explicit stderr limitation rather than a false success.
+- **Hard-limit refusal is not an observed OOM kill**: an `RLIMIT_AS`
+  allocation refusal, such as a Python `MemoryError`, reaches the parent
+  only as an ordinary nonzero child exit, indistinguishable from any
+  other nonzero exit without child instrumentation. The runner records
+  `hard_limit: true` at `start` and the nonzero `exit_code` at `completed`;
+  it does not mislabel that refusal as `oom-suspected`. This is the
+  required low-cap refusal before OOM, not proof that an OOM kill occurred.
+  Attributing such allocation failures to memory requires child
+  instrumentation or an external supervisor.
 
 ## Benchmark recording duties
 
@@ -174,10 +186,12 @@ victory conclusion.
 
 ## OOM response procedure
 
-On an OOM, budget exceedance, or excessive memory pressure:
+On an observed OOM kill, budget exceedance, or excessive memory pressure:
 
-1. Record the OOM event immediately and preserve it; the runner emits
-   `oom-suspected` before orphan cleanup or `completed`.
+1. Record the observation immediately and preserve it; the runner emits
+   `oom-suspected` for an observable SIGKILL before orphan cleanup or
+   `completed`. A hard-limit allocation refusal instead keeps its honest
+   nonzero `completed` record, as distinguished above.
 2. Stop the workloads and clean up the processes (the runner's group and
    session cleanup; verify with `process_group_members` that nothing
    survives).

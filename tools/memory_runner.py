@@ -65,12 +65,12 @@ EXIT_MEMORY_STOP = 3
 EXIT_RUNNER_ERROR = 4
 
 SENSITIVE_FLAG_PATTERN = re.compile(
-    r"^--?[a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth)[a-z0-9_-]*",
+    r"^--?[a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth|sig|signature)[a-z0-9_-]*",
     re.IGNORECASE,
 )
 URL_USERINFO_PATTERN = re.compile(r"://[^\s/]+@")
 URL_SENSITIVE_VALUE_PATTERN = re.compile(
-    r"(?P<prefix>[?&#][a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth)[a-z0-9_-]*=)[^&#\s]*",
+    r"(?P<prefix>[?&#][a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth|sig|signature)[a-z0-9_-]*=)[^&#\s]*",
     re.IGNORECASE,
 )
 
@@ -154,6 +154,16 @@ def redact_command(*, command: list[str]) -> list[str]:
             continue
         redacted.append(redact_text(text=argument))
         hide_next = False
+    return redacted
+
+
+def redact_error_text(*, text: str, command: list[str]) -> str:
+    """Redact URL credentials and sensitive argv values from error text."""
+    redacted = redact_text(text=text)
+    safe_command = redact_command(command=command)
+    for argument, safe_argument in zip(command, safe_command, strict=True):
+        if argument and argument != safe_argument:
+            redacted = redacted.replace(argument, safe_argument)
     return redacted
 
 
@@ -323,12 +333,16 @@ def acquire_lock(*, lock_path: Path) -> TextIO | None:
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     handle = lock_path.open("w", encoding="utf-8")
     try:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | LOCK_NONBLOCK)
-    except BlockingIOError:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | LOCK_NONBLOCK)
+        except BlockingIOError:
+            handle.close()
+            return None
+        LOGGER.debug("campaign lock acquired", extra={"lock_path": str(lock_path)})
+        return handle
+    except BaseException:
         handle.close()
-        return None
-    LOGGER.debug("campaign lock acquired", extra={"lock_path": str(lock_path)})
-    return handle
+        raise
 
 
 def spawn_command(
@@ -402,13 +416,15 @@ def stop_group(
     proc_root: Path = Path("/proc"),
     session_id: int | None = None,
     observe_oom: Callable[[], None] | None = None,
+    sigkill_targets: set[int] | None = None,
 ) -> bool:
     """Stop the scope; return whether SIGKILL targeted a live leader.
 
-    The observer runs before every runner SIGKILL, so an external death
-    visible during the grace period is recorded first. The boolean still
-    cannot attribute a race after the final observation and before the
-    runner's own signal; the caller documents that residual limitation.
+    The observer runs before and after every runner SIGKILL. Target PIDs
+    are recorded before our signal so later zombies from that signal are
+    not mislabeled as external OOMs. The boolean still cannot attribute
+    a race after the final pre-signal observation and before our signal;
+    the caller documents that residual limitation.
     """
 
     def observe() -> None:
@@ -430,16 +446,22 @@ def stop_group(
     observe()
     leader_was_active = process_is_active(pid=pgid, proc_root=proc_root)
     observe()
+    if sigkill_targets is not None:
+        sigkill_targets.update(
+            process_group_members(pgid=pgid, session_id=session_id, proc_root=proc_root)
+        )
     signal_group(
         pgid=pgid, sig=signal.SIGKILL, proc_root=proc_root, session_id=session_id
     )
     deadline = time.monotonic() + max(grace_seconds, DEFAULT_GRACE_SECONDS)
     while time.monotonic() < deadline:
+        observe()
         if not process_group_active_members(
             pgid=pgid, session_id=session_id, proc_root=proc_root
         ):
             return leader_was_active
         time.sleep(0.05)
+    observe()
     remaining = process_group_active_members(
         pgid=pgid, session_id=session_id, proc_root=proc_root
     )
@@ -496,6 +518,7 @@ def run_bounded(
     oom_recorded = False
     external_oom_observed = False
     handling_cleanup = False
+    runner_sigkill_targets: set[int] = set()
 
     def record_oom() -> None:
         nonlocal oom_recorded, external_oom_observed
@@ -507,10 +530,13 @@ def run_bounded(
             oom_recorded = True
 
     def record_scope_oom() -> None:
-        """Record any visible leader/descendant SIGKILL exactly once."""
-        if pgid is not None and process_scope_sigkill_members(
+        """Record visible SIGKILLs not targeted by our own cleanup."""
+        if pgid is None:
+            return
+        sigkill_members = process_scope_sigkill_members(
             pgid=pgid, session_id=pgid, proc_root=proc_root
-        ):
+        )
+        if any(pid not in runner_sigkill_targets for pid in sigkill_members):
             record_oom()
 
     try:
@@ -557,6 +583,7 @@ def run_bounded(
                     proc_root=proc_root,
                     session_id=pgid,
                     observe_oom=record_scope_oom,
+                    sigkill_targets=runner_sigkill_targets,
                 )
                 break
             if returncode is not None:
@@ -568,17 +595,6 @@ def run_bounded(
             # A descendant can die by SIGKILL while the leader exits zero.
             # Inspect still-visible zombies before orphan cleanup reaps them.
             record_scope_oom()
-        if external_oom_observed:
-            # An observed external death takes precedence over clean-stop,
-            # even when the leader attribution boolean became stale.
-            stopped_for_memory = False
-        elif returncode == -signal.SIGKILL and not (
-            stopped_for_memory and memory_stop_leader_kill_sent
-        ):
-            # poll() may have missed the leader status until wait(). If the
-            # runner killed only descendants, the leader's SIGKILL was external.
-            stopped_for_memory = False
-            record_oom()
         # Child cleanup: no process of the group/session may outlive the run.
         remaining = process_group_members(
             pgid=pgid, session_id=pgid, proc_root=proc_root
@@ -598,7 +614,22 @@ def run_bounded(
                 proc_root=proc_root,
                 session_id=pgid,
                 observe_oom=record_scope_oom,
+                sigkill_targets=runner_sigkill_targets,
             )
+        # Decide attribution only after every cleanup observation. Our own
+        # target zombies are excluded; a late external observation wins over
+        # clean-stop even when the earlier leader attribution became stale.
+        record_scope_oom()
+        if external_oom_observed:
+            stopped_for_memory = False
+        elif returncode == -signal.SIGKILL and not (
+            pgid in runner_sigkill_targets
+            or (stopped_for_memory and memory_stop_leader_kill_sent)
+        ):
+            # poll() may have missed the leader status until wait(). If the
+            # runner killed only descendants, the leader's SIGKILL was external.
+            stopped_for_memory = False
+            record_oom()
     except BaseException as error:
         # A second catchable signal must not interrupt cleanup or skip the
         # direct-child reap. Pending duplicates are ignored until the mask
@@ -619,6 +650,8 @@ def run_bounded(
                     grace_seconds=grace_seconds,
                     proc_root=proc_root,
                     session_id=pgid,
+                    observe_oom=record_scope_oom,
+                    sigkill_targets=runner_sigkill_targets,
                 )
             except Exception as stop_error:
                 cleanup_error = stop_error
@@ -714,7 +747,7 @@ def main(*, arguments: list[str] | None = None) -> int:
 
     def report_error(error: RunnerError | OSError) -> int:
         """Report and record an error without replacing its primary exit."""
-        detail = redact_text(text=str(error))
+        detail = redact_error_text(text=str(error), command=command)
         print(f"error: {detail}", file=sys.stderr)
         fields: dict[str, object] = {
             "detail": detail,
@@ -730,7 +763,9 @@ def main(*, arguments: list[str] | None = None) -> int:
         try:
             record_event("error", fields)
         except (OSError, RunnerError) as recording_error:
-            safe_recording_error = redact_text(text=str(recording_error))
+            safe_recording_error = redact_error_text(
+                text=str(recording_error), command=command
+            )
             print(
                 f"error: could not record the error event: {safe_recording_error}",
                 file=sys.stderr,
@@ -738,27 +773,32 @@ def main(*, arguments: list[str] | None = None) -> int:
         return exit_code
 
     try:
+        for signum in CLEANUP_SIGNALS:
+            previous_handlers[signum] = signal.signal(signum, handle_cleanup_signal)
         record_path.parent.mkdir(parents=True, exist_ok=True)
         lock_handle = acquire_lock(lock_path=parsed.lock_file)
         if lock_handle is None:
             message = (
                 f"another bounded run holds the campaign lock ({parsed.lock_file})"
             )
-            print(f"error: {redact_text(text=message)}", file=sys.stderr)
+            print(
+                f"error: {redact_error_text(text=message, command=command)}",
+                file=sys.stderr,
+            )
             try:
                 record_event(
                     "lock-refused",
                     {"lock_file": str(parsed.lock_file), "cap_mib": parsed.cap_mib},
                 )
             except (OSError, RunnerError) as recording_error:
-                safe_recording_error = redact_text(text=str(recording_error))
+                safe_recording_error = redact_error_text(
+                    text=str(recording_error), command=command
+                )
                 print(
                     f"error: could not record the lock refusal: {safe_recording_error}",
                     file=sys.stderr,
                 )
             return EXIT_LOCK_REFUSED
-        for signum in CLEANUP_SIGNALS:
-            previous_handlers[signum] = signal.signal(signum, handle_cleanup_signal)
         return run_bounded(
             command=command,
             cap_mib=parsed.cap_mib,
@@ -777,7 +817,7 @@ def main(*, arguments: list[str] | None = None) -> int:
             except (OSError, RunnerError) as cleanup_error:
                 print(
                     f"error: could not restore a signal handler: "
-                    f"{redact_text(text=str(cleanup_error))}",
+                    f"{redact_error_text(text=str(cleanup_error), command=command)}",
                     file=sys.stderr,
                 )
         if lock_handle is not None:
@@ -786,7 +826,7 @@ def main(*, arguments: list[str] | None = None) -> int:
             except OSError as cleanup_error:
                 print(
                     f"error: could not release the campaign lock: "
-                    f"{redact_text(text=str(cleanup_error))}",
+                    f"{redact_error_text(text=str(cleanup_error), command=command)}",
                     file=sys.stderr,
                 )
             try:
@@ -794,7 +834,7 @@ def main(*, arguments: list[str] | None = None) -> int:
             except OSError as cleanup_error:
                 print(
                     f"error: could not close the campaign lock: "
-                    f"{redact_text(text=str(cleanup_error))}",
+                    f"{redact_error_text(text=str(cleanup_error), command=command)}",
                     file=sys.stderr,
                 )
 
