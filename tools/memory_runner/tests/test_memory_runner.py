@@ -50,6 +50,10 @@ PARENT_EXITS_WITH_HOG = (
     "'import time; block = bytearray(48 * 1024 * 1024); time.sleep(30)'])\n"
 )
 PARENT_EXITS_WITH_SLEEP = "import subprocess\nsubprocess.Popen(['sleep', '30'])\n"
+SIGNAL_WORKLOAD = (
+    "import subprocess, time\nsubprocess.Popen(['sleep', '60'])\ntime.sleep(30)\n"
+)
+GROUP_CLEANUP_TIMEOUT_SECONDS = 5.0
 
 
 class EventCapture:
@@ -69,6 +73,16 @@ class EventCapture:
             if name == event:
                 return fields
         raise AssertionError(f"event {event} not recorded")
+
+
+def group_is_empty_eventually(*, pgid: int) -> bool:
+    """Return whether every group member disappears before the deadline."""
+    deadline = time.monotonic() + GROUP_CLEANUP_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        if not process_group_members(pgid=pgid):
+            return True
+        time.sleep(0.05)
+    return not process_group_members(pgid=pgid)
 
 
 class ProcessGroupScanTest(unittest.TestCase):
@@ -98,12 +112,7 @@ class RunBoundedTest(unittest.TestCase):
 
     def assert_group_empty(self, *, pgid: int) -> None:
         """Poll until the init process reaps every member of the group."""
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline:
-            if not process_group_members(pgid=pgid):
-                break
-            time.sleep(0.05)
-        self.assertEqual(process_group_members(pgid=pgid), [])
+        self.assertTrue(group_is_empty_eventually(pgid=pgid))
 
     def test_returns_the_command_exit_code_when_it_completes(self) -> None:
         exit_code = run_bounded(
@@ -277,6 +286,58 @@ class MainTest(unittest.TestCase):
                             os.killpg(int(entry["pgid"]), signal.SIGKILL)
                         except ProcessLookupError:
                             pass
+
+    def test_sigterm_cleans_the_group_and_releases_the_lock(self) -> None:
+        first = subprocess.Popen(
+            [
+                sys.executable,
+                str(Path(__file__).resolve().parents[1] / "src" / "memory_runner.py"),
+                *self.arguments(command=[sys.executable, "-c", SIGNAL_WORKLOAD]),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        pgid: int | None = None
+        try:
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                if self.record_file.exists() and "start" in self.record_file.read_text(
+                    encoding="utf-8"
+                ):
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail("the first bounded run never recorded its start")
+            recorded = [
+                json.loads(line)
+                for line in self.record_file.read_text(encoding="utf-8").splitlines()
+            ]
+            start = next(entry for entry in recorded if entry["event"] == "start")
+            pgid = int(start["pgid"])
+            time.sleep(0.2)
+            first.send_signal(signal.SIGTERM)
+            self.assertEqual(first.wait(timeout=10), 128 + signal.SIGTERM)
+            recorded = [
+                json.loads(line)
+                for line in self.record_file.read_text(encoding="utf-8").splitlines()
+            ]
+            error = next(entry for entry in recorded if entry["event"] == "error")
+            self.assertEqual(error["signal_number"], signal.SIGTERM)
+            self.assertEqual(error["cap_mib"], 256)
+            self.assertTrue(group_is_empty_eventually(pgid=pgid))
+            second_exit = main(
+                arguments=self.arguments(command=[sys.executable, "-c", "pass"])
+            )
+            self.assertEqual(second_exit, 0)
+        finally:
+            if first.poll() is None:
+                first.kill()
+                first.wait()
+            if pgid is not None:
+                try:
+                    os.killpg(pgid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
 
 
 def child_pids_of_current_process() -> set[int]:

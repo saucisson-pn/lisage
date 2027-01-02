@@ -2,10 +2,10 @@
 
 Stdlib only. Runs one command in its own process group under a memory
 cap: an RLIMIT_AS hard limit when the system permits it, a monitoring
-loop that stops the whole group cleanly near the cap, child cleanup so
-no orphan process outlives the run, an exclusive campaign lock that
-refuses a second concurrent run, and a JSON-lines event record that
-includes every OOM suspicion.
+loop that stops the whole group cleanly near the cap, child cleanup on
+every handled exit so no orphan process outlives the run, an exclusive
+campaign lock that refuses a second concurrent run, and a JSON-lines
+event record that includes every OOM suspicion.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from types import FrameType
 from typing import TextIO
 
 LOGGER = logging.getLogger(__name__)
@@ -62,17 +63,31 @@ URL_USERINFO_PATTERN = re.compile(r"://[^/@\s]+@")
 # access (B009).
 LOCK_NONBLOCK = getattr(fcntl, "LOCK_NB")  # noqa: B009
 LOCK_RELEASE = getattr(fcntl, "LOCK_UN")  # noqa: B009
+CLEANUP_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 
 EventSink = Callable[[str, dict[str, object]], None]
+SignalHandler = Callable[[int, FrameType | None], object] | int | None
 
 
 class RunnerError(Exception):
     """The bounded run could not start or be monitored."""
 
-    def __init__(self, message: str, *, peak_rss_mib: float | None = None) -> None:
-        """Keep the measured peak when sampling had started."""
+    def __init__(
+        self,
+        message: str,
+        *,
+        peak_rss_mib: float | None = None,
+        signal_number: int | None = None,
+    ) -> None:
+        """Keep the measured peak and the catchable signal, when present."""
         super().__init__(message)
         self.peak_rss_mib = peak_rss_mib
+        self.signal_number = signal_number
+
+
+def handle_cleanup_signal(signum: int, frame: FrameType | None, /) -> None:
+    """Raise a typed error from a signal callback invoked positionally."""
+    raise RunnerError(f"received signal {signum}", signal_number=signum)
 
 
 def redact_text(*, text: str) -> str:
@@ -227,8 +242,9 @@ def run_bounded(
     Returns the command's own exit code when it completes, or
     EXIT_MEMORY_STOP when the monitor stopped the group near the cap.
     Every section narrates an event through the record sink. No process
-    of the group outlives the run, including when recording or
-    monitoring fails: the group is stopped on every exit path.
+    of the group outlives a handled exit, including recording or
+    monitoring failures; main routes catchable termination signals
+    through the same cleanup path.
     """
     if cap_mib <= 0:
         raise RunnerError("cap_mib must be positive")
@@ -298,7 +314,13 @@ def run_bounded(
             process.wait(timeout=grace_seconds + 1)
         except Exception:
             LOGGER.exception("group cleanup after a failure failed")
-        if isinstance(error, (RunnerError, OSError)):
+        if isinstance(error, RunnerError):
+            raise RunnerError(
+                str(error),
+                peak_rss_mib=peak_mib,
+                signal_number=error.signal_number,
+            ) from error
+        if isinstance(error, OSError):
             raise RunnerError(str(error), peak_rss_mib=peak_mib) from error
         raise
     if stopped_for_memory:
@@ -355,26 +377,38 @@ def main(*, arguments: list[str] | None = None) -> int:
             {"lock_file": str(parsed.lock_file), "cap_mib": parsed.cap_mib},
         )
         return EXIT_LOCK_REFUSED
+    previous_handlers: dict[int, SignalHandler] = {}
     try:
-        return run_bounded(
-            command=command,
-            cap_mib=parsed.cap_mib,
-            poll_interval_seconds=parsed.poll_interval,
-            soft_fraction=parsed.soft_fraction,
-            grace_seconds=parsed.grace_seconds,
-            hard_limit=not parsed.no_hard_limit,
-            record_event=record_event,
-        )
+        try:
+            for signum in CLEANUP_SIGNALS:
+                previous_handlers[signum] = signal.signal(signum, handle_cleanup_signal)
+            return run_bounded(
+                command=command,
+                cap_mib=parsed.cap_mib,
+                poll_interval_seconds=parsed.poll_interval,
+                soft_fraction=parsed.soft_fraction,
+                grace_seconds=parsed.grace_seconds,
+                hard_limit=not parsed.no_hard_limit,
+                record_event=record_event,
+            )
+        finally:
+            for signum, previous_handler in previous_handlers.items():
+                signal.signal(signum, previous_handler)
     except (RunnerError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         fields: dict[str, object] = {
             "detail": str(error),
             "cap_mib": parsed.cap_mib,
         }
-        if isinstance(error, RunnerError) and error.peak_rss_mib is not None:
-            fields["peak_rss_mib"] = error.peak_rss_mib
+        exit_code = EXIT_RUNNER_ERROR
+        if isinstance(error, RunnerError):
+            if error.peak_rss_mib is not None:
+                fields["peak_rss_mib"] = error.peak_rss_mib
+            if error.signal_number is not None:
+                fields["signal_number"] = error.signal_number
+                exit_code = 128 + error.signal_number
         record_event("error", fields)
-        return EXIT_RUNNER_ERROR
+        return exit_code
     finally:
         fcntl.flock(lock_handle.fileno(), LOCK_RELEASE)
         lock_handle.close()

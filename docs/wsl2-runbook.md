@@ -73,12 +73,18 @@ safeguards; `make run-bounded CAP_MIB=<n> CMD=<command>` wraps it.
 - **Monitoring and clean stop**: the runner polls the group's resident
   memory; at the soft threshold (90% of the cap by default) it stops
   the group cleanly - SIGTERM, grace period, then SIGKILL - and exits
-  with the distinct code 3.
-- **Child cleanup**: no process of the group may outlive the run, on
-  every exit path - including recording or monitoring failures, where
-  the group is stopped best-effort and the direct child reaped before
-  the error propagates; survivors on the normal path are killed and an
-  `orphan-cleanup` event is recorded.
+  with the distinct code 3, even when the group leader has just exited.
+  Without an effective hard limit, polling is best-effort and can miss
+  a short-lived spike between two samples; a strict cap requires the
+  hard limit.
+- **Child cleanup**: no process of the group may outlive a handled exit
+  - including recording or monitoring failures, where the group is
+  stopped best-effort and the direct child reaped before the error
+  propagates; survivors on the normal path are killed and an
+  `orphan-cleanup` event is recorded. `SIGTERM`, `SIGHUP`, and `SIGINT`
+  enter the same cleanup path and exit with `128 + signal number`.
+  `SIGKILL` cannot be caught in user space: an external supervisor must
+  kill the recorded process group after such a kill.
 - **Campaign lock**: an exclusive `flock` on the default lock file
   (`$XDG_CACHE_HOME/lisage/memory-campaign.lock`, or
   `~/.cache/lisage/memory-campaign.lock`) refuses a second concurrent
@@ -89,7 +95,8 @@ safeguards; `make run-bounded CAP_MIB=<n> CMD=<command>` wraps it.
 - **OOM recording**: every run appends JSON-lines events to
   `.loop/memory-events.jsonl` (`start`, `completed`, `clean-stop`,
   `oom-suspected` when the command dies by SIGKILL, `orphan-cleanup`,
-  `lock-refused`, `error`). Every event carries the cap (`cap_mib`);
+  `lock-refused`, `error` with `signal_number` for a catchable signal).
+  Every event carries the cap (`cap_mib`);
   events emitted once sampling has begun also carry the peak RSS
   (`peak_rss_mib`). The recorded command is redacted: secret-flag
   values and URL credentials never appear in the record.
@@ -122,7 +129,9 @@ comparison is inconclusive.
   (held handle and a real concurrent process), hard limit refusing an
   allocation above the cap with the contrast case succeeding without
   it, clean stop near an artificially low cap with a `sleep` grandchild
-  proving no orphan process survives, and the `/proc` group scanning.
+  proving no orphan process survives, a real `SIGTERM` sent to the
+  runner alone proving group cleanup and lock release, and the `/proc`
+  group scanning.
 - Live demonstration on this machine (2027-01-01): a disposable memory
   hog under an artificially low cap was stopped cleanly by the monitor
   (exit 3, `clean-stop` event, no surviving process), and a second
