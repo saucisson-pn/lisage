@@ -40,6 +40,7 @@ from memory_runner import (
     process_group_members,
     process_group_rss_bytes,
     process_rss_bytes,
+    process_wait_exit_code,
     read_events,
     redact_command,
     run_bounded,
@@ -62,10 +63,45 @@ PARENT_EXITS_WITH_HOG = (
     "'import time; block = bytearray(48 * 1024 * 1024); time.sleep(30)'])\n"
 )
 PARENT_EXITS_WITH_SLEEP = "import subprocess\nsubprocess.Popen(['sleep', '30'])\n"
+DESCENDANT_SIGKILL_THEN_LEADER_EXIT = (
+    "import pathlib, subprocess, sys, time\n"
+    "child = subprocess.Popen([sys.executable, '-c', "
+    "'import os, signal; os.kill(os.getpid(), signal.SIGKILL)'])\n"
+    "stat = pathlib.Path(f'/proc/{child.pid}/stat')\n"
+    "deadline = time.monotonic() + 5\n"
+    "while time.monotonic() < deadline:\n"
+    "    raw = stat.read_text() if stat.exists() else ''\n"
+    "    fields = raw[raw.rfind(')') + 1:].split()\n"
+    "    if fields and fields[0] == 'Z':\n"
+    "        break\n"
+    "    time.sleep(0.01)\n"
+    "time.sleep(1)\n"
+)
 SIGNAL_WORKLOAD = (
     "import subprocess, time\nsubprocess.Popen(['sleep', '60'])\ntime.sleep(30)\n"
 )
 GROUP_CLEANUP_TIMEOUT_SECONDS = 5.0
+
+
+def regrouped_child_workload(*, root: Path) -> str:
+    """Build a parent that exits after its child moves to a new group."""
+    pid_file = root / "child.pid"
+    ready_file = root / "child.ready"
+    child_code = (
+        "import os, pathlib, time; "
+        "os.setpgid(0, 0); "
+        f"pathlib.Path({str(ready_file)!r}).write_text('ready'); "
+        "time.sleep(30)"
+    )
+    return (
+        "import pathlib, subprocess, sys, time\n"
+        f"child = subprocess.Popen([sys.executable, '-c', {child_code!r}])\n"
+        f"pathlib.Path({str(pid_file)!r}).write_text(str(child.pid))\n"
+        "deadline = time.monotonic() + 5\n"
+        f"ready = pathlib.Path({str(ready_file)!r})\n"
+        "while not ready.exists() and time.monotonic() < deadline:\n"
+        "    time.sleep(0.01)\n"
+    )
 
 
 class EventCapture:
@@ -85,6 +121,9 @@ class EventCapture:
             if name == event:
                 return fields
         raise AssertionError(f"event {event} not recorded")
+
+    def count(self, event: str) -> int:
+        return sum(name == event for name, _ in self.events)
 
 
 def group_is_empty_eventually(*, pgid: int) -> bool:
@@ -112,6 +151,24 @@ class ProcessGroupScanTest(unittest.TestCase):
             process.wait()
         self.assertEqual(process_group_members(pgid=process.pid), [])
 
+    def test_reads_a_visible_zombie_sigkill_wait_status(self) -> None:
+        child = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                "import os, signal; os.kill(os.getpid(), signal.SIGKILL)",
+            ]
+        )
+        try:
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                if process_wait_exit_code(pid=child.pid) is not None:
+                    break
+                time.sleep(0.01)
+            self.assertEqual(process_wait_exit_code(pid=child.pid), -signal.SIGKILL)
+        finally:
+            child.wait()
+
     def test_proc_permission_errors_propagate(self) -> None:
         with mock.patch(
             "pathlib.Path.read_text", side_effect=PermissionError("denied")
@@ -132,8 +189,13 @@ class RunBoundedTest(unittest.TestCase):
         self.capture = EventCapture()
 
     def assert_group_empty(self, *, pgid: int) -> None:
-        """Poll until the init process reaps every member of the group."""
-        self.assertTrue(group_is_empty_eventually(pgid=pgid))
+        """Poll until the init process reaps the whole workload session."""
+        deadline = time.monotonic() + GROUP_CLEANUP_TIMEOUT_SECONDS
+        while time.monotonic() < deadline:
+            if not process_group_members(pgid=pgid, session_id=pgid):
+                return
+            time.sleep(0.05)
+        self.assertEqual(process_group_members(pgid=pgid, session_id=pgid), [])
 
     def test_returns_the_command_exit_code_when_it_completes(self) -> None:
         exit_code = run_bounded(
@@ -218,6 +280,48 @@ class RunBoundedTest(unittest.TestCase):
         pgid = int(self.capture.fields_of("start")["pgid"])
         self.assert_group_empty(pgid=pgid)
 
+    def test_descendant_sigkill_is_recorded_once_when_leader_exits_zero(self) -> None:
+        exit_code = run_bounded(
+            command=[sys.executable, "-c", DESCENDANT_SIGKILL_THEN_LEADER_EXIT],
+            cap_mib=256,
+            poll_interval_seconds=0.02,
+            grace_seconds=0.2,
+            hard_limit=False,
+            record_event=self.capture.record,
+        )
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(self.capture.count("oom-suspected"), 1)
+        self.assertEqual(self.capture.fields_of("completed")["exit_code"], 0)
+        pgid = int(self.capture.fields_of("start")["pgid"])
+        self.assert_group_empty(pgid=pgid)
+
+    def test_setpgid_descendant_is_cleaned_after_the_leader_exits(self) -> None:
+        workload = regrouped_child_workload(root=self.root)
+        pgid: int | None = None
+        child_pid: int | None = None
+        try:
+            exit_code = run_bounded(
+                command=[sys.executable, "-c", workload],
+                cap_mib=256,
+                poll_interval_seconds=0.02,
+                grace_seconds=0.2,
+                hard_limit=False,
+                record_event=self.capture.record,
+            )
+            self.assertEqual(exit_code, 0)
+            pgid = int(self.capture.fields_of("start")["pgid"])
+            child_pid = int((self.root / "child.pid").read_text(encoding="utf-8"))
+            cleanup = self.capture.fields_of("orphan-cleanup")
+            self.assertIn(child_pid, cleanup["pids"])
+            self.assert_group_empty(pgid=pgid)
+        finally:
+            if (
+                pgid is not None
+                and child_pid is not None
+                and child_pid in process_group_members(pgid=pgid, session_id=pgid)
+            ):
+                os.kill(child_pid, signal.SIGKILL)
+
     def test_observed_leader_sigkill_records_oom_before_memory_threshold(self) -> None:
         process = mock.Mock()
         process.pid = 4242
@@ -237,7 +341,7 @@ class RunBoundedTest(unittest.TestCase):
                 record_event=self.capture.record,
             )
         self.assertEqual(exit_code, 128 + signal.SIGKILL)
-        self.assertIn("oom-suspected", self.capture.names())
+        self.assertEqual(self.capture.count("oom-suspected"), 1)
         self.assertNotIn("clean-stop", self.capture.names())
         stop.assert_not_called()
 
@@ -260,10 +364,32 @@ class RunBoundedTest(unittest.TestCase):
                 record_event=self.capture.record,
             )
         self.assertEqual(exit_code, 128 + signal.SIGKILL)
-        self.assertIn("oom-suspected", self.capture.names())
+        self.assertEqual(self.capture.count("oom-suspected"), 1)
         self.assertIn("completed", self.capture.names())
         self.assertNotIn("clean-stop", self.capture.names())
         stop.assert_called_once()
+
+    def test_runner_leader_sigkill_during_memory_stop_is_not_external_oom(self) -> None:
+        process = mock.Mock()
+        process.pid = 4242
+        process.poll.return_value = None
+        process.wait.return_value = -signal.SIGKILL
+        with (
+            mock.patch("memory_runner.spawn_command", return_value=(process, False)),
+            mock.patch("memory_runner.process_group_rss_bytes", return_value=64 * MIB),
+            mock.patch("memory_runner.process_group_members", return_value=[]),
+            mock.patch("memory_runner.stop_group", return_value=True),
+        ):
+            exit_code = run_bounded(
+                command=["fixture"],
+                cap_mib=64,
+                soft_fraction=0.5,
+                hard_limit=False,
+                record_event=self.capture.record,
+            )
+        self.assertEqual(exit_code, EXIT_MEMORY_STOP)
+        self.assertEqual(self.capture.count("oom-suspected"), 0)
+        self.assertIn("clean-stop", self.capture.names())
 
     def test_oom_event_precedes_orphan_cleanup_failure(self) -> None:
         process = mock.Mock()
@@ -287,6 +413,7 @@ class RunBoundedTest(unittest.TestCase):
                 record_event=self.capture.record,
             )
         self.assertEqual(self.capture.names()[:2], ["start", "oom-suspected"])
+        self.assertEqual(self.capture.count("oom-suspected"), 1)
 
     def test_oom_event_precedes_completed_write_failure(self) -> None:
         process = mock.Mock()
@@ -313,6 +440,7 @@ class RunBoundedTest(unittest.TestCase):
                 record_event=failing_sink,
             )
         self.assertEqual(self.capture.names()[:2], ["start", "oom-suspected"])
+        self.assertEqual(self.capture.count("oom-suspected"), 1)
 
     def test_orphan_cleanup_event_carries_the_measured_peak(self) -> None:
         exit_code = run_bounded(
@@ -330,6 +458,22 @@ class RunBoundedTest(unittest.TestCase):
         self.assertGreaterEqual(cleanup["peak_rss_mib"], 0.0)
         pgid = int(self.capture.fields_of("start")["pgid"])
         self.assert_group_empty(pgid=pgid)
+
+
+class StopGroupTest(unittest.TestCase):
+    """Cleanup distinguishes an external leader death from its own kill."""
+
+    def test_descendant_only_sigkill_does_not_claim_the_leader_was_killed(self) -> None:
+        with (
+            mock.patch("memory_runner.process_is_active", return_value=False),
+            mock.patch("memory_runner.process_group_active_members", return_value=[]),
+            mock.patch("memory_runner.signal_group") as signal_scope,
+        ):
+            leader_kill_sent = stop_group(pgid=4242, grace_seconds=0, session_id=4242)
+        self.assertFalse(leader_kill_sent)
+        self.assertEqual(signal_scope.call_count, 2)
+        self.assertEqual(signal_scope.call_args_list[0].kwargs["sig"], signal.SIGTERM)
+        self.assertEqual(signal_scope.call_args_list[1].kwargs["sig"], signal.SIGKILL)
 
 
 class SpawnSignalMaskTest(unittest.TestCase):
@@ -423,6 +567,15 @@ class MainTest(unittest.TestCase):
             for line in self.record_file.read_text(encoding="utf-8").splitlines()
         ]
         self.assertEqual([entry["event"] for entry in recorded], ["start", "completed"])
+
+    def test_huge_cap_is_a_typed_runner_error_with_an_error_event(self) -> None:
+        arguments = self.arguments(command=[sys.executable, "-c", "pass"])
+        arguments[1] = str(10**400)
+        exit_code = main(arguments=arguments)
+        self.assertEqual(exit_code, EXIT_RUNNER_ERROR)
+        events = read_events(path=self.record_file)
+        self.assertEqual([event["event"] for event in events], ["error"])
+        self.assertIn("finite threshold", str(events[0]["detail"]))
 
     def test_command_string_does_not_execute_shell_operators(self) -> None:
         escaped = self.root / "escaped"
@@ -685,6 +838,10 @@ class RedactionTest(unittest.TestCase):
                 "prog",
                 "--api-key",
                 "DUMMY_SECRET",
+                "--private-key",
+                "DUMMY_SECRET",
+                "--key",
+                "DUMMY_SECRET",
                 "--url",
                 "https://user:DUMMY_SECRET@example.invalid/repo",
                 "plain",
@@ -829,6 +986,7 @@ class InputValidationTest(unittest.TestCase):
         capture = EventCapture()
         for overrides in (
             {"cap_mib": 0},
+            {"cap_mib": 10**400},
             {"cap_mib": 256, "poll_interval_seconds": 0.0},
             {"cap_mib": 256, "soft_fraction": 0.0},
             {"cap_mib": 256, "soft_fraction": 1.5},

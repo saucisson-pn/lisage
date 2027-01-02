@@ -1,9 +1,10 @@
 """Bounded-memory runner for heavy jobs under WSL2 (docs/wsl2-runbook.md).
 
-Stdlib only. Runs one command in its own process group under a memory
-cap: an RLIMIT_AS hard limit when the system permits it, a monitoring
-loop that stops the whole group cleanly near the cap, child cleanup on
-every handled exit so no orphan process outlives the run, an exclusive
+Stdlib only. Runs one command in its own session and process group under
+a memory cap: an RLIMIT_AS hard limit when the system permits it, a
+monitoring loop that stops the whole group/session cleanly near the cap,
+child cleanup on every handled exit so no tracked orphan process
+outlives the run, an exclusive
 campaign lock that refuses a second concurrent run, and a JSON-lines
 event record that includes every OOM suspicion.
 """
@@ -64,7 +65,7 @@ EXIT_MEMORY_STOP = 3
 EXIT_RUNNER_ERROR = 4
 
 SENSITIVE_FLAG_PATTERN = re.compile(
-    r"^--?[a-z0-9_-]*(?:api[-_]?key|token|secret|password|passwd|credential|auth)[a-z0-9_-]*",
+    r"^--?[a-z0-9_-]*(?:api[-_]?key|private[-_]?key|key|token|secret|password|passwd|credential|auth)[a-z0-9_-]*",
     re.IGNORECASE,
 )
 URL_USERINFO_PATTERN = re.compile(r"://[^\s/]+@")
@@ -192,40 +193,95 @@ def read_events(*, path: Path) -> list[dict[str, object]]:
     return events
 
 
-def process_group_members(*, pgid: int, proc_root: Path = Path("/proc")) -> list[int]:
-    """Return the pids currently in the process group."""
+def process_stat_fields(
+    *, pid: int, proc_root: Path = Path("/proc")
+) -> list[str] | None:
+    """Return numeric /proc stat fields after comm, or None when gone."""
+    try:
+        stat = (proc_root / str(pid) / "stat").read_text(encoding="utf-8")
+    except FileNotFoundError, ProcessLookupError:
+        return None
+    # comm may contain spaces or parentheses: numeric fields resume after
+    # the last ')'. fields[0]=state, [1]=ppid, [2]=pgrp, [3]=session.
+    fields = stat[stat.rfind(")") + 1 :].split()
+    return fields or None
+
+
+def process_group_members(
+    *,
+    pgid: int,
+    proc_root: Path = Path("/proc"),
+    session_id: int | None = None,
+) -> list[int]:
+    """Return pids in the original group or the workload's whole session.
+
+    A descendant can call setpgid and move to another group without
+    leaving the session created for the workload. Tracking both IDs keeps
+    such a descendant under accounting and cleanup; setsid still escapes.
+    """
     members: list[int] = []
     for entry in proc_root.iterdir():
         if not entry.name.isdigit():
             continue
-        try:
-            stat = (entry / "stat").read_text(encoding="utf-8")
-        except FileNotFoundError, ProcessLookupError:
+        pid = int(entry.name)
+        fields = process_stat_fields(pid=pid, proc_root=proc_root)
+        if fields is None or len(fields) < 3:
             continue
-        # comm may contain spaces or parentheses: the numeric fields
-        # resume after the last ')'. fields[0]=state, [1]=ppid, [2]=pgrp.
-        fields = stat[stat.rfind(")") + 1 :].split()
-        if len(fields) < 3:
-            continue
-        if int(fields[2]) == pgid:
-            members.append(int(entry.name))
+        in_group = int(fields[2]) == pgid
+        in_session = (
+            session_id is not None and len(fields) > 3 and int(fields[3]) == session_id
+        )
+        if in_group or in_session:
+            members.append(pid)
+    return members
+
+
+def process_is_active(*, pid: int, proc_root: Path = Path("/proc")) -> bool:
+    """Return whether one process exists and is not a zombie."""
+    fields = process_stat_fields(pid=pid, proc_root=proc_root)
+    return fields is not None and bool(fields) and fields[0] != "Z"
+
+
+def process_wait_exit_code(*, pid: int, proc_root: Path = Path("/proc")) -> int | None:
+    """Return a zombie's wait status as an exit code, when Linux exposes it."""
+    fields = process_stat_fields(pid=pid, proc_root=proc_root)
+    # Field 52 (exit_code) is index 49 after removing pid and comm. It is
+    # present for zombies on current Linux; older kernels may omit it.
+    if fields is None or fields[0] != "Z" or len(fields) <= 49:
+        return None
+    return os.waitstatus_to_exitcode(int(fields[49]))
+
+
+def process_scope_sigkill_members(
+    *,
+    pgid: int,
+    session_id: int,
+    proc_root: Path = Path("/proc"),
+) -> list[int]:
+    """Return visible group/session zombies whose wait status is SIGKILL."""
+    members: list[int] = []
+    for pid in process_group_members(
+        pgid=pgid, session_id=session_id, proc_root=proc_root
+    ):
+        if process_wait_exit_code(pid=pid, proc_root=proc_root) == -signal.SIGKILL:
+            members.append(pid)
     return members
 
 
 def process_group_active_members(
-    *, pgid: int, proc_root: Path = Path("/proc")
+    *,
+    pgid: int,
+    proc_root: Path = Path("/proc"),
+    session_id: int | None = None,
 ) -> list[int]:
-    """Return group members that are not zombies or already gone."""
-    active: list[int] = []
-    for pid in process_group_members(pgid=pgid, proc_root=proc_root):
-        try:
-            stat = (proc_root / str(pid) / "stat").read_text(encoding="utf-8")
-        except FileNotFoundError, ProcessLookupError:
-            continue
-        fields = stat[stat.rfind(")") + 1 :].split()
-        if fields and fields[0] != "Z":
-            active.append(pid)
-    return active
+    """Return group/session members that are not zombies or already gone."""
+    return [
+        pid
+        for pid in process_group_members(
+            pgid=pgid, session_id=session_id, proc_root=proc_root
+        )
+        if process_is_active(pid=pid, proc_root=proc_root)
+    ]
 
 
 def process_rss_bytes(*, pid: int, proc_root: Path = Path("/proc")) -> int:
@@ -240,11 +296,18 @@ def process_rss_bytes(*, pid: int, proc_root: Path = Path("/proc")) -> int:
     return 0
 
 
-def process_group_rss_bytes(*, pgid: int, proc_root: Path = Path("/proc")) -> int:
-    """Sum the resident set sizes of every process in the group."""
+def process_group_rss_bytes(
+    *,
+    pgid: int,
+    proc_root: Path = Path("/proc"),
+    session_id: int | None = None,
+) -> int:
+    """Sum resident set sizes across the original group and session."""
     return sum(
         process_rss_bytes(pid=pid, proc_root=proc_root)
-        for pid in process_group_members(pgid=pgid, proc_root=proc_root)
+        for pid in process_group_members(
+            pgid=pgid, session_id=session_id, proc_root=proc_root
+        )
     )
 
 
@@ -299,34 +362,72 @@ def spawn_command(
     return process, hard_limit
 
 
-def signal_group(*, pgid: int, sig: signal.Signals) -> None:
-    """Send one signal to the whole process group, ignoring absence."""
+def signal_group(
+    *,
+    pgid: int,
+    sig: signal.Signals,
+    proc_root: Path = Path("/proc"),
+    session_id: int | None = None,
+) -> None:
+    """Signal the original group and any same-session regrouped members."""
     try:
         os.killpg(pgid, sig)
     except ProcessLookupError:
         pass
+    if session_id is None:
+        return
+    for pid in process_group_members(
+        pgid=pgid, session_id=session_id, proc_root=proc_root
+    ):
+        fields = process_stat_fields(pid=pid, proc_root=proc_root)
+        if fields is None or len(fields) < 3 or int(fields[2]) == pgid:
+            continue
+        try:
+            os.kill(pid, sig)
+        except ProcessLookupError:
+            pass
 
 
 def stop_group(
-    *, pgid: int, grace_seconds: float, proc_root: Path = Path("/proc")
+    *,
+    pgid: int,
+    grace_seconds: float,
+    proc_root: Path = Path("/proc"),
+    session_id: int | None = None,
 ) -> bool:
-    """Terminate the group, returning whether SIGKILL was sent."""
-    signal_group(pgid=pgid, sig=signal.SIGTERM)
+    """Stop the scope; return whether SIGKILL targeted a live leader.
+
+    The boolean distinguishes the runner killing the leader from cleaning
+    up only descendants after an external leader death. That distinction
+    lets the caller avoid hiding an external leader OOM behind clean-stop.
+    """
+    signal_group(
+        pgid=pgid, sig=signal.SIGTERM, proc_root=proc_root, session_id=session_id
+    )
     deadline = time.monotonic() + grace_seconds
     while time.monotonic() < deadline:
-        if not process_group_active_members(pgid=pgid, proc_root=proc_root):
+        if not process_group_active_members(
+            pgid=pgid, session_id=session_id, proc_root=proc_root
+        ):
             return False
         time.sleep(0.05)
-    signal_group(pgid=pgid, sig=signal.SIGKILL)
+    leader_was_active = process_is_active(pid=pgid, proc_root=proc_root)
+    signal_group(
+        pgid=pgid, sig=signal.SIGKILL, proc_root=proc_root, session_id=session_id
+    )
     deadline = time.monotonic() + max(grace_seconds, DEFAULT_GRACE_SECONDS)
     while time.monotonic() < deadline:
-        if not process_group_active_members(pgid=pgid, proc_root=proc_root):
-            return True
+        if not process_group_active_members(
+            pgid=pgid, session_id=session_id, proc_root=proc_root
+        ):
+            return leader_was_active
         time.sleep(0.05)
-    remaining = process_group_active_members(pgid=pgid, proc_root=proc_root)
+    remaining = process_group_active_members(
+        pgid=pgid, session_id=session_id, proc_root=proc_root
+    )
     if remaining:
         raise RunnerError(f"active processes survived group cleanup: {remaining}")
-    return True
+    return leader_was_active
 
 
 def run_bounded(
@@ -358,7 +459,10 @@ def run_bounded(
     if not math.isfinite(grace_seconds) or grace_seconds < 0:
         raise RunnerError("grace_seconds must be finite and non-negative")
     cap_bytes = cap_mib * MIB
-    soft_bytes = cap_bytes * soft_fraction
+    try:
+        soft_bytes = cap_bytes * soft_fraction
+    except OverflowError as error:
+        raise RunnerError("cap_mib is too large for a finite threshold") from error
     if not math.isfinite(soft_bytes) or soft_bytes <= 0:
         raise RunnerError("the soft memory threshold must be finite and positive")
     previous_handlers: dict[int, SignalHandler] = {
@@ -370,7 +474,7 @@ def run_bounded(
     peak_bytes = 0
     peak_mib: float | None = None
     stopped_for_memory = False
-    memory_stop_kill_sent = False
+    memory_stop_leader_kill_sent = False
     oom_recorded = False
     handling_cleanup = False
 
@@ -381,6 +485,13 @@ def run_bounded(
                 "oom-suspected", {"peak_rss_mib": peak_mib, "cap_mib": cap_mib}
             )
             oom_recorded = True
+
+    def record_scope_oom() -> None:
+        """Record any visible leader/descendant SIGKILL exactly once."""
+        if pgid is not None and process_scope_sigkill_members(
+            pgid=pgid, session_id=pgid, proc_root=proc_root
+        ):
+            record_oom()
 
     try:
         process, hard_limit_applied = spawn_command(
@@ -404,9 +515,12 @@ def run_bounded(
             record_event("hard-limit-unavailable", {"cap_mib": cap_mib})
         while True:
             returncode = process.poll()
-            resident = process_group_rss_bytes(pgid=pgid, proc_root=proc_root)
+            resident = process_group_rss_bytes(
+                pgid=pgid, session_id=pgid, proc_root=proc_root
+            )
             peak_bytes = max(peak_bytes, resident)
             peak_mib = round(peak_bytes / MIB, 1)
+            record_scope_oom()
             if returncode == -signal.SIGKILL:
                 # Record an observed leader OOM before any later cleanup
                 # or event write can fail.
@@ -417,8 +531,11 @@ def run_bounded(
                 LOGGER.warning(
                     "near the memory cap; stopping the process group cleanly"
                 )
-                memory_stop_kill_sent = stop_group(
-                    pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root
+                memory_stop_leader_kill_sent = stop_group(
+                    pgid=pgid,
+                    grace_seconds=grace_seconds,
+                    proc_root=proc_root,
+                    session_id=pgid,
                 )
                 break
             if returncode is not None:
@@ -426,15 +543,21 @@ def run_bounded(
             time.sleep(poll_interval_seconds)
         returncode = process.wait()
         peak_mib = round(peak_bytes / MIB, 1)
+        if not stopped_for_memory:
+            # A descendant can die by SIGKILL while the leader exits zero.
+            # Inspect still-visible zombies before orphan cleanup reaps them.
+            record_scope_oom()
         if returncode == -signal.SIGKILL and not (
-            stopped_for_memory and memory_stop_kill_sent
+            stopped_for_memory and memory_stop_leader_kill_sent
         ):
-            # poll() may have missed the leader status until wait(). This
-            # is an observed external OOM, not the runner's own SIGKILL.
+            # poll() may have missed the leader status until wait(). If the
+            # runner killed only descendants, the leader's SIGKILL was external.
             stopped_for_memory = False
             record_oom()
-        # Child cleanup: no process of the group may outlive the run.
-        remaining = process_group_members(pgid=pgid, proc_root=proc_root)
+        # Child cleanup: no process of the group/session may outlive the run.
+        remaining = process_group_members(
+            pgid=pgid, session_id=pgid, proc_root=proc_root
+        )
         if remaining:
             record_event(
                 "orphan-cleanup",
@@ -444,7 +567,12 @@ def run_bounded(
                     "cap_mib": cap_mib,
                 },
             )
-            stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
+            stop_group(
+                pgid=pgid,
+                grace_seconds=grace_seconds,
+                proc_root=proc_root,
+                session_id=pgid,
+            )
     except BaseException as error:
         # A second catchable signal must not interrupt cleanup or skip the
         # direct-child reap. Pending duplicates are ignored until the mask
@@ -460,7 +588,12 @@ def run_bounded(
         cleanup_error: Exception | None = None
         if process is not None and pgid is not None:
             try:
-                stop_group(pgid=pgid, grace_seconds=grace_seconds, proc_root=proc_root)
+                stop_group(
+                    pgid=pgid,
+                    grace_seconds=grace_seconds,
+                    proc_root=proc_root,
+                    session_id=pgid,
+                )
             except Exception as stop_error:
                 cleanup_error = stop_error
                 LOGGER.exception("group stop after a failure failed")
@@ -482,6 +615,8 @@ def run_bounded(
                 peak_rss_mib=peak_mib,
                 signal_number=error.signal_number,
             ) from error
+        if isinstance(error, OverflowError):
+            raise RunnerError(str(error), peak_rss_mib=peak_mib) from error
         if isinstance(error, OSError):
             raise RunnerError(str(error), peak_rss_mib=peak_mib) from error
         raise
